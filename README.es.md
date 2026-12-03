@@ -82,9 +82,9 @@ Las reglas, los trasfondos, las tablas y el texto de Cairn 2e y Cairn Barebones 
 Los siete trasfondos de clase del compendio Custom son de Backgrounds for Cairn, de Gordon McCormick, con licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es">Creative Commons Atribución-CompartirIgual 4.0</a>.
 
 </details>
-<details><summary><b>Magia GLOG: CC BY-SA 4.0</b></summary>
+<details><summary><b>Magia GLoG: CC BY-SA 4.0</b></summary>
 
-Los conjuros GLOG, la tabla de percances y los diarios de Magia GLOG son del hack oficial de Magia GLOG para Cairn, publicado en cairnrpg.com, con licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es">Creative Commons Atribución-CompartirIgual 4.0</a>.
+Los conjuros GLoG, la tabla de percances y los diarios de Magia GLoG son del hack oficial de Magia GLoG para Cairn, publicado en cairnrpg.com, con licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es">Creative Commons Atribución-CompartirIgual 4.0</a>.
 
 </details>
 <details><summary><b>Licencias del arte</b></summary>

@@ -64,9 +64,9 @@ The Cairn 2e and Cairn Barebones rules, backgrounds, tables and text are by Yoch
 The seven class backgrounds in the Custom compendium are from Backgrounds for Cairn by Gordon McCormick, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/">Creative Commons Attribution-ShareAlike 4.0</a>.
 
 </details>
-<details><summary><b>GLOG Magic: CC BY-SA 4.0</b></summary>
+<details><summary><b>GLoG Magic: CC BY-SA 4.0</b></summary>
 
-The GLOG spells, the Mishaps table and the GLOG Magic journals are from the official Cairn GLOG Magic hack on cairnrpg.com, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/">Creative Commons Attribution-ShareAlike 4.0</a>.
+The GLoG spells, the Mishaps table and the GLoG Magic journals are from the official Cairn GLoG Magic hack on cairnrpg.com, licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/">Creative Commons Attribution-ShareAlike 4.0</a>.
 
 </details>
 <details><summary><b>Art licensing</b></summary>
