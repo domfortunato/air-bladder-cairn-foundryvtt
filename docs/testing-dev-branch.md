@@ -62,7 +62,7 @@ folder, and rename it `air-bladder-RELEASED`.)
 
 ```sh
 cd <your Data folder>/systems
-git clone -b dev https://github.com/domfortunato/air-bladder.git
+git clone -b dev https://github.com/domfortunato/air-bladder-cairn-foundryvtt.git
 ```
 
 The folder **must** end up named exactly `air-bladder` — that's what the clone does

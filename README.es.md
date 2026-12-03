@@ -54,7 +54,7 @@ Este sistema ya incluye las reglas de Cairn 2e: no necesitas comprar ni subir na
 En Foundry, en **Game Systems → Install System**, pega la URL del manifiesto:
 
 ```
-https://github.com/domfortunato/air-bladder/releases/latest/download/system.json
+https://github.com/domfortunato/air-bladder-cairn-foundryvtt/releases/latest/download/system.json
 ```
 
 ## Qué incluye

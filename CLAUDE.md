@@ -10,7 +10,7 @@ anything a contributor needs to follow a process belongs in `docs/` or
 `CONTRIBUTING.md`.
 
 A Foundry VTT **game system** (not a module) implementing Cairn 2e, an OSR TTRPG by
-Yochai Gal. Published at `domfortunato/air-bladder`, installed from the release
+Yochai Gal. Published at `domfortunato/air-bladder-cairn-foundryvtt`, installed from the release
 manifest. Descends architecturally from a private fork of
 `yochaigal/Cairn-FoundryVTT` (still at `c:\Users\domin\code\Cairn-FoundryVTT`), but
 is an independent system with its own `id`, content and history — **not** a git fork.
@@ -86,7 +86,8 @@ is permanent. Full model in `docs/git-flow.md`; summary in `CONTRIBUTING.md`.
 - `npm run release X.Y.Z -- --dry-run` prints the body and runs on `dev`. **The `--`
   is npm's**; without it npm eats `--dry-run`. (`npm_config_dry_run` is honoured too.)
 - **GITHUB PAGES RETIRED (user, 2026-11-19); the repo is the address.** `system.json`
-  `url` is `https://github.com/domfortunato/air-bladder`, shipped in 0.1.27. **Pages
+  `url` is the repo (`https://github.com/domfortunato/air-bladder` shipped in 0.1.27;
+  the renamed address from the release after 0.1.28). **Pages
   is OFF since 2026-11-24** (after 0.1.27): `domfortunato.github.io/air-bladder/`
   answers 404, and the user set Settings → Pages → Source to None (`has_pages`
   false).
@@ -95,6 +96,15 @@ is permanent. Full model in `docs/git-flow.md`; summary in `CONTRIBUTING.md`.
   `CAIRN.PrintCreditGenerated`; the two setting hints that sent readers "to
   airbladder.xyz under Guides" dropped it 2026-11-19, user-approved). The old github.io page is not
   rebuilt: no `site/`, no `pages.yml`, no `build:site`/`dev:site`.
+- **THE GITHUB REPO WAS RENAMED 2026-12-02**: `domfortunato/air-bladder` →
+  `domfortunato/air-bladder-cairn-foundryvtt`. Gitea keeps `fortunato/air-bladder`
+  (private; the fleet, the nightly gates and the ops scripts name it), and its push
+  mirror was recreated for the new GitHub address. Every release up to 0.1.28 points
+  installed worlds and the Marketplace rows at the OLD address, so they live on
+  GitHub's redirect. **NEVER create a repo, or rename a fork, to
+  `domfortunato/air-bladder`**: GitHub drops the redirect for good the moment that
+  name exists again, and every installed copy that never updated stops seeing
+  releases. The system `id` is unaffected (still `air-bladder`).
 
 ## Architecture
 

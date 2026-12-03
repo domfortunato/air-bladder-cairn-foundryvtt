@@ -55,7 +55,7 @@ Code — MIT
     A note on where to look: src/packs/, tools/ and docs/ are named above for
     provenance and are NOT in the installed system — the release zip carries
     the built packs, not their sources. Find them in the source repository at
-    https://github.com/domfortunato/air-bladder. Every notice that carries an
+    https://github.com/domfortunato/air-bladder-cairn-foundryvtt. Every notice that carries an
     attribution obligation — the CREDITS files, each gallery's license.txt,
     fonts/OFL.txt and logo/README.md — ships with the system.
 

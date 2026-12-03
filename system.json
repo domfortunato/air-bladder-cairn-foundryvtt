@@ -8,12 +8,12 @@
     "verified": "14.371"
   },
   "license": "LICENSE.txt",
-  "url": "https://github.com/domfortunato/air-bladder",
-  "readme": "https://github.com/domfortunato/air-bladder#readme",
-  "bugs": "https://github.com/domfortunato/air-bladder/issues",
-  "changelog": "https://github.com/domfortunato/air-bladder/releases",
-  "manifest": "https://github.com/domfortunato/air-bladder/releases/latest/download/system.json",
-  "download": "https://github.com/domfortunato/air-bladder/releases/latest/download/system.zip",
+  "url": "https://github.com/domfortunato/air-bladder-cairn-foundryvtt",
+  "readme": "https://github.com/domfortunato/air-bladder-cairn-foundryvtt#readme",
+  "bugs": "https://github.com/domfortunato/air-bladder-cairn-foundryvtt/issues",
+  "changelog": "https://github.com/domfortunato/air-bladder-cairn-foundryvtt/releases",
+  "manifest": "https://github.com/domfortunato/air-bladder-cairn-foundryvtt/releases/latest/download/system.json",
+  "download": "https://github.com/domfortunato/air-bladder-cairn-foundryvtt/releases/latest/download/system.zip",
   "authors": [
     {
       "name": "yochaigal",

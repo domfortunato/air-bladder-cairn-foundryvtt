@@ -17,7 +17,7 @@ The full branch model is in [docs/git-flow.md](docs/git-flow.md).
 `dev` is where in-progress work lives, and it is public. To try it:
 
 ```sh
-git clone -b dev https://github.com/domfortunato/air-bladder.git
+git clone -b dev https://github.com/domfortunato/air-bladder-cairn-foundryvtt.git
 cd air-bladder
 npm install
 npm run build:packs

@@ -35,7 +35,7 @@ This system already has the Cairn 2e rules and you do not need to buy or upload 
 In Foundry's **Game Systems → Install System**, paste the manifest URL:
 
 ```
-https://github.com/domfortunato/air-bladder/releases/latest/download/system.json
+https://github.com/domfortunato/air-bladder-cairn-foundryvtt/releases/latest/download/system.json
 ```
 
 ## What you get

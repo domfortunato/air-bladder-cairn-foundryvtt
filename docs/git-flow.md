@@ -128,7 +128,7 @@ merged at every release and cannot be reopened. To see what is queued without on
 compare view, which is always current:
 
 ```
-https://github.com/domfortunato/air-bladder/compare/master...dev
+https://github.com/domfortunato/air-bladder-cairn-foundryvtt/compare/master...dev
 ```
 
 Open a pull request when you actually want review comments on something — not as a
@@ -139,7 +139,7 @@ permanent fixture.
 `dev` is public on GitHub. To run it:
 
 ```sh
-git clone -b dev https://github.com/domfortunato/air-bladder.git
+git clone -b dev https://github.com/domfortunato/air-bladder-cairn-foundryvtt.git
 cd air-bladder
 npm install
 npm run build:packs

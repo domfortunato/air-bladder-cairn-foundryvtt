@@ -19,7 +19,7 @@ run Torch at all is the Warden's call.
 
 1. Install and enable **Torch** (3.3.0 or later) in your world.
 2. Download
-   [`torch-light-sources.json`](https://raw.githubusercontent.com/domfortunato/air-bladder/master/docs/torch-light-sources.json)
+   [`torch-light-sources.json`](https://raw.githubusercontent.com/domfortunato/air-bladder-cairn-foundryvtt/master/docs/torch-light-sources.json)
    and upload it into your Foundry user data — anywhere the file picker can
    reach, for example a `torch/` folder next to `worlds/`. The setting is a
    file picker, so a file elsewhere on your disk will not do.

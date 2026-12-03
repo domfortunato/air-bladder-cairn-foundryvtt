@@ -87,7 +87,7 @@ const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
   return i > -1 ? process.argv[i + 1] : fallback;
 };
-const manifestFor = (tag) => `https://github.com/domfortunato/air-bladder/releases/download/${tag}/system.json`;
+const manifestFor = (tag) => `https://github.com/domfortunato/air-bladder-cairn-foundryvtt/releases/download/${tag}/system.json`;
 
 const URL_BASE = process.env.FOUNDRY_URL ?? "http://localhost:30001";
 const DATA = process.env.FOUNDRY_DATA ?? "C:/Users/domin/foundry/ghtest-data";
