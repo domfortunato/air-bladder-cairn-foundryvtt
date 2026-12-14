@@ -380,18 +380,62 @@ export async function sweepCreatedActors(page) {
  * her on the dev world lost her to the next probe run. A probe that plants
  * namesakes and finds them gone at the end catches that class of cleanup.
  *
- * Plant BEFORE `trackCreatedActors`, so `sweepCreatedActors` never takes them;
- * check them with `missingNamesakes` before the probe's own cleanup runs, and
- * remove them with `removeNamesakes` from the Node `finally`.
+ * Plant BEFORE `trackCreatedActors`, so `sweepCreatedActors` never takes them.
+ * In the Node `finally`, run the probe's own cleanup FIRST, then check them
+ * with `missingNamesakes`, then remove them with `removeNamesakes`: a check
+ * taken before the cleanup would miss a by-name delete inside the cleanup
+ * itself. Each plant is stamped `probeFixture: "kw-namesake"`, so a run killed
+ * before its `finally` leaves plants that `deleteStampedActors` can find.
+ * Throws if any plant was not created: a leg with nothing planted would pass
+ * without checking anything.
  * @param {import("playwright").Page} page
  * @param {string[]} names
  * @returns {Promise<string[]>}  the planted actors' ids
  */
 export async function plantNamesakes(page, names) {
-  return page.evaluate(async (names) => {
-    const made = await Actor.implementation.createDocuments(names.map((name) => ({ name, type: "character" })));
+  const ids = await page.evaluate(async (names) => {
+    const made = await Actor.implementation.createDocuments(names.map((name) => ({
+      name, type: "character", flags: { "air-bladder": { probeFixture: "kw-namesake" } },
+    })));
     return made.map((a) => a.id);
   }, names);
+  if (ids.length !== names.length) throw new Error(`plantNamesakes: planted ${ids.length} of ${names.length}`);
+  return ids;
+}
+
+/**
+ * Stamp every Actor this page's user creates from here on with
+ * `probeFixture: <stamp>`, IN THE CREATE DATA, through a `preCreateActor` hook.
+ * A probe whose fixtures come from a real flow (an import, a generator) can't
+ * pass the flag itself, and a `setFlag` after the create would be a second
+ * write: it bumps `_stats.modifiedTime` and re-renders an open sheet mid-leg.
+ * The stamp is what lets the next run clear a killed run's leftovers with
+ * `deleteStampedActors`, never by name.
+ * @param {import("playwright").Page} page
+ * @param {string} stamp
+ */
+export async function stampNewActors(page, stamp) {
+  await page.evaluate((stamp) => {
+    Hooks.on("preCreateActor", (actor, _data, _options, userId) => {
+      if (userId === game.user.id) actor.updateSource({ "flags.air-bladder.probeFixture": stamp });
+    });
+  }, stamp);
+}
+
+/**
+ * Delete every world actor stamped with one of these `probeFixture` values: a
+ * killed run's leftovers, which its `finally` never reached. By stamp, never by
+ * name, so a Warden's own actor of the same name is never touched.
+ * @param {import("playwright").Page} page
+ * @param {string[]} stamps
+ * @returns {Promise<number>}  how many were deleted
+ */
+export async function deleteStampedActors(page, stamps) {
+  return page.evaluate(async (stamps) => {
+    const ids = game.actors.filter((a) => stamps.includes(a.getFlag("air-bladder", "probeFixture"))).map((a) => a.id);
+    if (ids.length) await Actor.deleteDocuments(ids);
+    return ids.length;
+  }, stamps);
 }
 
 /**

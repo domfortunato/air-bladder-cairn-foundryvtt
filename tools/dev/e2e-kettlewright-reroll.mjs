@@ -13,7 +13,8 @@ import { chromium } from "playwright";
 import path from "node:path";
 import {
   VIEWPORT, joinAsGM, watchErrors, confirmImportOptions, watchdog,
-  plantNamesakes, missingNamesakes, removeNamesakes,
+  plantNamesakes, missingNamesakes, removeNamesakes, trackCreatedActors, sweepCreatedActors,
+  stampNewActors, deleteStampedActors,
 } from "./lib.mjs";
 
 const fixture = path.resolve("tools/dev/fixtures/kettlewright-solene.json");
@@ -27,39 +28,21 @@ const errors = watchErrors(page);
 await joinAsGM(page);
 // A WARDEN'S OWN SOLENE MUST SURVIVE (survey 2026-12-14, PROBE-3). The fixture
 // is a real player's export, so a Warden may hold a Solene of their own.
+// A killed run never reached its finally: clear what it left, BY STAMP.
+await deleteStampedActors(page, ["kw-namesake", "kw-reroll"]);
 const planted = await plantNamesakes(page, ["Solene"]);
-// Clear any Solene a previous run left behind. Without this the import below is
-// unnecessary: waitForFunction sees the STALE actor immediately, the assertions
-// run against it, and a run that imported nothing at all reports success.
-await page.evaluate(async () => {
-  for (const a of game.actors.filter((a) => a.name === "Solene")) await a.delete();
-});
-await page.evaluate(() => ui.sidebar.changeTab?.("actors", "primary") ?? ui.sidebar.activateTab?.("actors"));
-// Wait for the button rather than sleeping at it: a bare click on a not-yet-
-// rendered directory silently no-ops, and every assertion downstream then reads
-// a missing actor as a pass or an opaque TypeError.
-await page.waitForTimeout(600); // the button renders before its listener is bound
-page.on("filechooser", (fc) => fc.setFiles(fixture).catch((e) => console.log("setFiles failed:", e.message)));
-await page.evaluate(() => document.querySelector(".import-kettlewright-button")?.click());
-await confirmImportOptions(page);
-try {
-  // Generous, because resolveGearItem re-reads the gear packs per item: the first
-  // import after a pack rebuild or server restart takes ~25s cold, ~3s warm.
-  await page.waitForFunction(() => !!game.actors.getName("Solene"), null, { timeout: 60000 });
-} catch {
-  console.log("FAIL  the import never produced an actor — nothing below could be tested");
-  await browser.close();
-  process.exit(1);
-}
-// And for its sheet, which the importer renders on its own; the re-roll control
-// lives there.
-// `.app.window-app` was the ApplicationV1 window; V2 frames are `.application`.
-await page.waitForSelector(".application.sheet", { timeout: 15000 }).catch(() => {});
-await page.waitForTimeout(2500);
+// BY ID DIFFERENCE, never by name (survey 2026-12-14, PROBE-3). This probe
+// used to delete every "Solene" in the world before and after the run, so a
+// Warden's own imported Solene went with it. The probe's Solene is now the one
+// whose id is new: a STALE Solene from an aborted run can no longer satisfy the
+// wait below (the reason the by-name clear existed), and the finally sweeps
+// only the actors this page created, whatever a leg threw. Each is stamped
+// kw-reroll at creation, for the clear above.
 
-const out = await page.evaluate(async () => {
+/** The re-roll leg, run in the page against the Solene this run imported. */
+const rerollLeg = async (ids) => {
   const SCOPE = "air-bladder";
-  const a = game.actors.getName("Solene");
+  const a = game.actors.find((x) => x.name === "Solene" && !ids.includes(x.id));
   const srcOf = (i) => i.getFlag(SCOPE, "grantSource") ?? "";
   const snapshot = () => a.items.map((i) => `${i.name} [${srcOf(i)}]`).sort();
 
@@ -109,12 +92,45 @@ const out = await page.evaluate(async () => {
     answerBefore,
     answerAfter: a.system.questions?.[1]?.answer ?? "",
   };
-});
+};
 
-const lostNamesakes = await missingNamesakes(page, planted);
-await page.evaluate(() => game.actors.getName("Solene")?.delete());
-await removeNamesakes(page, planted);
-await browser.close();
+let out, imported = false, lostNamesakes = null;
+try {
+  await stampNewActors(page, "kw-reroll");
+  await trackCreatedActors(page);
+  const beforeIds = await page.evaluate(() => game.actors.map((a) => a.id));
+  await page.evaluate(() => ui.sidebar.changeTab?.("actors", "primary") ?? ui.sidebar.activateTab?.("actors"));
+  // Wait for the button rather than sleeping at it: a bare click on a not-yet-
+  // rendered directory silently no-ops, and every assertion downstream then reads
+  // a missing actor as a pass or an opaque TypeError.
+  await page.waitForTimeout(600); // the button renders before its listener is bound
+  page.on("filechooser", (fc) => fc.setFiles(fixture).catch((e) => console.log("setFiles failed:", e.message)));
+  await page.evaluate(() => document.querySelector(".import-kettlewright-button")?.click());
+  await confirmImportOptions(page);
+  // Generous, because resolveGearItem re-reads the gear packs per item: the first
+  // import after a pack rebuild or server restart takes ~25s cold, ~3s warm.
+  imported = await page.waitForFunction((ids) => game.actors.some((a) => a.name === "Solene" && !ids.includes(a.id)),
+    beforeIds, { timeout: 60000 }).then(() => true, () => false);
+  if (imported) {
+    // And for its sheet, which the importer renders on its own; the re-roll control
+    // lives there.
+    // `.app.window-app` was the ApplicationV1 window; V2 frames are `.application`.
+    await page.waitForSelector(".application.sheet", { timeout: 15000 }).catch(() => {});
+    await page.waitForTimeout(2500);
+    out = await page.evaluate(rerollLeg, beforeIds);
+  }
+} finally {
+  // The probe's own cleanup FIRST, then the check: a by-name delete in the
+  // cleanup itself must still turn the namesake leg red.
+  await sweepCreatedActors(page);
+  lostNamesakes = await missingNamesakes(page, planted).catch(() => null);
+  await removeNamesakes(page, planted);
+  await browser.close();
+}
+if (!imported) {
+  console.log("  FAIL  the import never produced an actor — nothing below could be tested");
+  process.exit(1);
+}
 
 let bad = 0;
 console.log(`Surgeon's Soap grant source after import: ${out.tagged}`);
@@ -146,7 +162,10 @@ if (!out.foundButton) {
   }
 }
 // The Warden's own Solene, planted before the run, is still there.
-if (lostNamesakes.length) {
+if (lostNamesakes === null) {
+  bad++;
+  console.log("  FAIL  could not check the planted Solene (the page was gone)");
+} else if (lostNamesakes.length) {
   bad++;
   console.log(`  FAIL  a Warden's own Solene was deleted by the probe (${lostNamesakes.length} of ${planted.length})`);
 } else {

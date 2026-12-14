@@ -23,7 +23,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   VIEWPORT, joinAsGM, watchErrors, confirmImportOptions, watchdog,
-  plantNamesakes, missingNamesakes, removeNamesakes,
+  plantNamesakes, missingNamesakes, removeNamesakes, trackCreatedActors, sweepCreatedActors,
+  stampNewActors, deleteStampedActors,
 } from "./lib.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -50,94 +51,105 @@ await joinAsGM(page);
 
 // A WARDEN'S OWN SOLENE MUST SURVIVE (survey 2026-12-14, PROBE-3). The fixture
 // is a real player's export, so a Warden may hold a Solene of their own.
+// A killed run never reached its finally: clear what it left, BY STAMP.
+await deleteStampedActors(page, ["kw-namesake", "kw-traits"]);
 const planted = await plantNamesakes(page, ["Solene"]);
 
-// A Solene left over from an aborted run would satisfy every wait below without
-// this run importing anything at all. Start from nothing.
-await page.evaluate(async () => {
-  for (const a of game.actors.filter((a) => a.name === "Solene")) await a.delete();
-});
-await page.evaluate(() => ui.sidebar.changeTab?.("actors", "primary") ?? ui.sidebar.activateTab?.("actors"));
-await page.waitForTimeout(600);
+// BY ID DIFFERENCE, never by name (survey 2026-12-14, PROBE-3). This probe
+// used to delete every "Solene" in the world before and after the run, so a
+// Warden's own imported Solene went with it. The probe's Solene is now the one
+// whose id is new, which also keeps a Solene stranded by an aborted run from
+// satisfying the waits below, and the finally sweeps only the actors this page
+// created (the Shortfall import included), whatever a leg threw. Each is
+// stamped kw-traits at creation, for the clear above.
+let out, short, lostNamesakes = null;
+try {
+  await stampNewActors(page, "kw-traits");
+  await trackCreatedActors(page);
+  const beforeIds = await page.evaluate(() => game.actors.map((a) => a.id));
+  await page.evaluate(() => ui.sidebar.changeTab?.("actors", "primary") ?? ui.sidebar.activateTab?.("actors"));
+  await page.waitForTimeout(600);
 
-page.on("filechooser", (fc) => fc.setFiles(fixture).catch(() => {}));
-await page.evaluate(() => document.querySelector(".import-kettlewright-button")?.click());
-await confirmImportOptions(page);
-// Generous, because resolveGearItem re-reads the gear packs per item: the first
-// import after a pack rebuild or server restart takes ~25s cold, ~3s warm.
-await page.waitForFunction(() => !!game.actors.getName("Solene"), null, { timeout: 60000 }).catch(() => {});
-// Both windows must be on screen before z-order can be judged: the sheet renders
-// asynchronously after create() resolves, so measuring too early reads a missing
-// sheet as z-index 0 and the assertion passes vacuously.
-//
-// The sheet selector is `.application.cairn.sheet`, not AppV1's `.app.window-app`
-// -- and it is qualified with `.cairn` on purpose, since `.application.sheet`
-// alone would also match a core sheet that happened to be open.
-await page.waitForFunction(
-  () => !!document.querySelector(".application.dialog") && !!document.querySelector(".application.cairn.sheet"),
-  null, { timeout: 15000 },
-).catch(() => {});
-await page.waitForTimeout(1200); // let the deferred bringToFront land
+  page.on("filechooser", (fc) => fc.setFiles(fixture).catch(() => {}));
+  await page.evaluate(() => document.querySelector(".import-kettlewright-button")?.click());
+  await confirmImportOptions(page);
+  // Generous, because resolveGearItem re-reads the gear packs per item: the first
+  // import after a pack rebuild or server restart takes ~25s cold, ~3s warm.
+  await page.waitForFunction((ids) => game.actors.some((a) => a.name === "Solene" && !ids.includes(a.id)),
+    beforeIds, { timeout: 60000 }).catch(() => {});
+  // Both windows must be on screen before z-order can be judged: the sheet renders
+  // asynchronously after create() resolves, so measuring too early reads a missing
+  // sheet as z-index 0 and the assertion passes vacuously.
+  //
+  // The sheet selector is `.application.cairn.sheet`, not AppV1's `.app.window-app`
+  // -- and it is qualified with `.cairn` on purpose, since `.application.sheet`
+  // alone would also match a core sheet that happened to be open.
+  await page.waitForFunction(
+    () => !!document.querySelector(".application.dialog") && !!document.querySelector(".application.cairn.sheet"),
+    null, { timeout: 15000 },
+  ).catch(() => {});
+  await page.waitForTimeout(1200); // let the deferred bringToFront land
 
-const out = await page.evaluate(() => {
-  const a = game.actors.getName("Solene");
-  const dlg = document.querySelector(".dialog-v2, .application.dialog, dialog.application");
-  return {
-    created: !!a,
-    traits: a?.system?.traits ?? null,
-    age: a?.system?.age ?? "",
-    // The sentence must NOT also be dumped into Notes once it parsed.
-    notesHasTraitBlob: /Physique/i.test(a?.system?.notes ?? ""),
-    questions: a?.system?.questions ?? [],
-    notes: a?.system?.notes ?? "",
-    // This fixture carries no usable portrait URL, so the import must fall back to
-    // a random shipped portrait + its paired token rather than the blank default.
-    img: a?.img ?? "",
-    tokenImg: a?.prototypeToken?.texture?.src ?? "",
-    summary: dlg?.textContent?.replace(/\s+/g, " ").trim() ?? "",
-    // The summary must sit ABOVE the auto-rendered sheet. The sheet renders after
-    // create() resolves and would otherwise bury it — see showImportSummary.
-    zDialog: Number(getComputedStyle(dlg ?? document.body).zIndex) || 0,
-    zSheet: Number(getComputedStyle(document.querySelector(".application.cairn.sheet") ?? document.body).zIndex) || 0,
-  };
-});
+  out = await page.evaluate((ids) => {
+    const a = game.actors.find((x) => x.name === "Solene" && !ids.includes(x.id));
+    const dlg = document.querySelector(".dialog-v2, .application.dialog, dialog.application");
+    return {
+      created: !!a,
+      traits: a?.system?.traits ?? null,
+      age: a?.system?.age ?? "",
+      // The sentence must NOT also be dumped into Notes once it parsed.
+      notesHasTraitBlob: /Physique/i.test(a?.system?.notes ?? ""),
+      questions: a?.system?.questions ?? [],
+      notes: a?.system?.notes ?? "",
+      // This fixture carries no usable portrait URL, so the import must fall back to
+      // a random shipped portrait + its paired token rather than the blank default.
+      img: a?.img ?? "",
+      tokenImg: a?.prototypeToken?.texture?.src ?? "",
+      summary: dlg?.textContent?.replace(/\s+/g, " ").trim() ?? "",
+      // The summary must sit ABOVE the auto-rendered sheet. The sheet renders after
+      // create() resolves and would otherwise bury it — see showImportSummary.
+      zDialog: Number(getComputedStyle(dlg ?? document.body).zIndex) || 0,
+      zSheet: Number(getComputedStyle(document.querySelector(".application.cairn.sheet") ?? document.body).zIndex) || 0,
+    };
+  }, beforeIds);
 
-const dlg = await page.$(".dialog-v2, .application.dialog, dialog.application");
-if (dlg) await dlg.screenshot({ path: "tools/dev/out/kw-traits-summary.png" });
+  const dlg = await page.$(".dialog-v2, .application.dialog, dialog.application");
+  if (dlg) await dlg.screenshot({ path: "tools/dev/out/kw-traits-summary.png" });
 
-// Shortfall run (2026-09-03): the same export with ONE question's wording
-// drifted past the tolerant matcher ("keepsake" -> "memento" in the notes
-// blob, a WORD change — spacing and punctuation are forgiven, words are not).
-// The summary must then take the warn branch and point at Notes, which the
-// fully-matched run above must NOT mention. Driven through the exported
-// performKettlewrightImport + showImportSummary pair rather than a second
-// file-chooser dance — same code the button path runs after the file is read.
-const fixtureJson = JSON.parse(readFileSync(fixture, "utf8"));
-const short = await page.evaluate(async (json) => {
-  const mod = await import("/systems/air-bladder/module/kettlewright-import.js");
-  const mutated = { ...json, name: "Solene Shortfall", notes: String(json.notes).replaceAll("keepsake", "memento") };
-  const { actor, report } = await mod.performKettlewrightImport(mutated);
-  if (!actor) return { error: "shortfall import created no actor" };
-  await mod.showImportSummary(actor, report);
-  await new Promise((r) => setTimeout(r, 400));
-  const summary = [...document.querySelectorAll(".kwi-summary")].pop();
-  const qs = actor.system.questions ?? [];
-  return {
-    report: { questions: report.questions, questionsTotal: report.questionsTotal },
-    warnTexts: [...(summary?.querySelectorAll("p.kwi-warn") ?? [])].map((p) => p.textContent.replace(/\s+/g, " ").trim()),
-    okTexts: [...(summary?.querySelectorAll("p.kwi-ok") ?? [])].map((p) => p.textContent.replace(/\s+/g, " ").trim()),
-    qCount: qs.length,
-    a0: qs[0]?.answer ?? "",
-    a1: qs[1]?.answer ?? "",
-  };
-}, fixtureJson);
-
-const lostNamesakes = await missingNamesakes(page, planted);
-await page.evaluate(async () => {
-  for (const a of game.actors.filter((a) => a.name.startsWith("Solene"))) await a.delete();
-});
-await removeNamesakes(page, planted);
-await browser.close();
+  // Shortfall run (2026-09-03): the same export with ONE question's wording
+  // drifted past the tolerant matcher ("keepsake" -> "memento" in the notes
+  // blob, a WORD change — spacing and punctuation are forgiven, words are not).
+  // The summary must then take the warn branch and point at Notes, which the
+  // fully-matched run above must NOT mention. Driven through the exported
+  // performKettlewrightImport + showImportSummary pair rather than a second
+  // file-chooser dance — same code the button path runs after the file is read.
+  const fixtureJson = JSON.parse(readFileSync(fixture, "utf8"));
+  short = await page.evaluate(async (json) => {
+    const mod = await import("/systems/air-bladder/module/kettlewright-import.js");
+    const mutated = { ...json, name: "Solene Shortfall", notes: String(json.notes).replaceAll("keepsake", "memento") };
+    const { actor, report } = await mod.performKettlewrightImport(mutated);
+    if (!actor) return { error: "shortfall import created no actor" };
+    await mod.showImportSummary(actor, report);
+    await new Promise((r) => setTimeout(r, 400));
+    const summary = [...document.querySelectorAll(".kwi-summary")].pop();
+    const qs = actor.system.questions ?? [];
+    return {
+      report: { questions: report.questions, questionsTotal: report.questionsTotal },
+      warnTexts: [...(summary?.querySelectorAll("p.kwi-warn") ?? [])].map((p) => p.textContent.replace(/\s+/g, " ").trim()),
+      okTexts: [...(summary?.querySelectorAll("p.kwi-ok") ?? [])].map((p) => p.textContent.replace(/\s+/g, " ").trim()),
+      qCount: qs.length,
+      a0: qs[0]?.answer ?? "",
+      a1: qs[1]?.answer ?? "",
+    };
+  }, fixtureJson);
+} finally {
+  // The probe's own cleanup FIRST, then the check: a by-name delete in the
+  // cleanup itself must still turn the namesake leg red.
+  await sweepCreatedActors(page);
+  lostNamesakes = await missingNamesakes(page, planted).catch(() => null);
+  await removeNamesakes(page, planted);
+  await browser.close();
+}
 
 let bad = 0;
 const check = (label, got, want) => {
@@ -146,7 +158,7 @@ const check = (label, got, want) => {
   console.log(`  ${ok ? "ok  " : "FAIL"}  ${label.padEnd(10)} ${JSON.stringify(got)}${ok ? "" : `  expected ${JSON.stringify(want)}`}`);
 };
 
-if (!out.created) { console.log("FAIL: no actor was created"); process.exit(1); }
+if (!out.created) { console.log("  FAIL  no actor was created"); process.exit(1); }
 for (const [k, v] of Object.entries(EXPECTED)) check(k, out.traits?.[k] ?? "", v);
 check("age", String(out.age), EXPECTED_AGE);
 if (out.notesHasTraitBlob) { bad++; console.log("  FAIL  the trait sentence was ALSO duplicated into Notes"); }
@@ -225,7 +237,10 @@ if (!out.zSheet) {
 
 // The Warden's own Solene, planted before the run, is still there.
 console.log("");
-if (lostNamesakes.length) {
+if (lostNamesakes === null) {
+  bad++;
+  console.log("  FAIL  namesake   could not check the planted Solene (the page was gone)");
+} else if (lostNamesakes.length) {
   bad++;
   console.log(`  FAIL  namesake   a Warden's own Solene was deleted by the probe (${lostNamesakes.length} of ${planted.length})`);
 } else {
