@@ -145,8 +145,6 @@ if (packsChecked < EXPECTED_PACKS) {
 // Both of this file's other one-directional checks were closed after they bit —
 // packFolders when the macros pack sat unfiled for ten days, languages at
 // review #10. This was the last member of that set.
-// Named apart from the `declaredPacks` the packFolders check builds further
-// down: one `const` per scope, and a clash here is a module that will not load.
 const declaredPackNames = new Set((manifest.packs ?? []).map((p) => p.name));
 const packSrc = join(ROOT, "src", "packs");
 const onDiskPacks = existsSync(packSrc)
@@ -204,7 +202,6 @@ for (const pack of (manifest.packs ?? []).filter(isWardenPack)) {
 // ways: the same sync skips a name it cannot resolve (`if (!db.packs.has(id))
 // continue`), so a typo here reads as a filed pack and files nothing there.
 
-const declaredPacks = new Set((manifest.packs ?? []).map((p) => p.name));
 const filed = new Map();
 const walkFolders = (folders, trail = []) => {
   for (const f of folders ?? []) {
@@ -215,7 +212,7 @@ const walkFolders = (folders, trail = []) => {
         fail(`pack "${name}" is named by two packFolders entries ("${filed.get(name)}" and "${label}") — `
           + "the sync files it under whichever it reaches last");
       } else filed.set(name, label);
-      if (!declaredPacks.has(name)) {
+      if (!declaredPackNames.has(name)) {
         fail(`packFolders entry "${label}" names "${name}", which is not a declared pack — `
           + "the folder sync skips a name it cannot resolve, so this line files nothing");
       }
@@ -229,9 +226,9 @@ if (!packFolders.length) {
   fail("no packFolders declared — every pack would sit loose at the root of the Compendium sidebar");
 } else {
   walkFolders(packFolders);
-  const unfiled = [...declaredPacks].filter((n) => !filed.has(n));
+  const unfiled = [...declaredPackNames].filter((n) => !filed.has(n));
   unfiled.length === 0
-    ? ok(`all ${declaredPacks.size} packs are filed, across ${packFolders.length} packFolders`)
+    ? ok(`all ${declaredPackNames.size} packs are filed, across ${packFolders.length} packFolders`)
     : fail(`pack(s) no packFolders entry names, so they sit loose at the sidebar root: ${unfiled.join(", ")}`);
 }
 

@@ -16,6 +16,10 @@
  *
  * Exits with the first non-zero status, so the overwrite guard in either
  * extractor still stops the run.
+ *
+ * Each child gets this process's Node flags too, as `child_process.fork` would
+ * give it: package.json's `--disable-warning` has to reach the extractors,
+ * because they are the ones that load module/i18n-content.js.
  */
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -25,6 +29,6 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 
 for (const script of ["extract-ui.mjs", "extract-content.mjs"]) {
-  const run = spawnSync(process.execPath, [path.join(here, script), ...args], { stdio: "inherit" });
+  const run = spawnSync(process.execPath, [...process.execArgv, path.join(here, script), ...args], { stdio: "inherit" });
   if (run.status !== 0) process.exit(run.status ?? 1);
 }

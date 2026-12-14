@@ -510,5 +510,8 @@ hardware-acceleration warning and the viewport warning. Canvas probes are slow r
 than broken — `dev:icon-canvas` uses a known-good control token precisely so a rendering
 hiccup reports as *inconclusive* rather than as a defect.
 
-**`npm run lint` rewrites files.** It has `--fix` baked in, so it mutates `module/`
-in place rather than reporting. Do not run it casually mid-change.
+**`npm run lint` only reports.** It's `eslint --ext .js module`, with no `--fix`, so
+it writes nothing. It used to fix in place, and it re-sorted `lang/*.json` too,
+translators' files included. `.eslintignore` keeps ESLint out of `lang/` even when
+someone passes `--fix` by hand. It isn't a release gate, and `module/` doesn't
+lint clean today.

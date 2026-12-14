@@ -69,7 +69,7 @@ import { packUuid } from "./uuid.mjs";
 
 const require = createRequire(import.meta.url);
 const yaml = require("js-yaml");
-const load = yaml.load ?? yaml.safeLoad;
+const load = yaml.load;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const dry = process.argv.includes("--dry");
 

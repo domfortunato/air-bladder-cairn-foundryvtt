@@ -126,10 +126,7 @@ if ((!SRC || !fs.existsSync(SRC) || !KW || !fs.existsSync(KW)) && !TO_WEBP) {
   process.exit(1);
 }
 
-// macOS archives ship AppleDouble litter (`__MACOSX/`, `.DS_Store`, `._*`)
-// alongside the real files; none of it is art.
-const isJunk = (name) => name === ".DS_Store" || name.startsWith("._") || name === "__MACOSX";
-const isArt = (name) => !isJunk(name) && /\.(png|webp)$/i.test(name);
+const isArt = (name) => !isJunkName(name) && /\.(png|webp)$/i.test(name);
 
 /** Filenames are numbered (beast2 before beast10), so sort like a human. */
 const natural = (a, b) => a.localeCompare(b, "en", { numeric: true });
@@ -156,7 +153,7 @@ const artIn = (dir) =>
 const fromShipped = TO_WEBP && !SRC;
 
 const itchCats = fs.readdirSync(fromShipped ? OUT_DIR : SRC, { withFileTypes: true })
-  .filter((e) => e.isDirectory() && !isJunk(e.name) && !(fromShipped && e.name === KW_CATEGORY))
+  .filter((e) => e.isDirectory() && !isJunkName(e.name) && !(fromShipped && e.name === KW_CATEGORY))
   .map((e) => e.name)
   .sort(natural);
 if (!itchCats.length) {

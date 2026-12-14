@@ -1,0 +1,4 @@
+# ESLint never reads lang/. A linter must never rewrite a language file (es.json
+# and the other translations are contributors' files), so this refuses even an
+# explicit `npx eslint --fix lang/es.json`.
+lang/

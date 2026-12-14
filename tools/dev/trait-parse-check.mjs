@@ -8,10 +8,13 @@
  * be tested without Foundry — which matters, because the alternative is clicking
  * an import button and eyeballing eight dropdowns.
  *
- * `parseTraitSentence` is imported from the real module. The virtue/vice split is
- * checked separately here against the shipped tables read straight from
- * src/packs/, because `resolveVirtueVice` needs `game.packs` at runtime; this
- * asserts the same decision the tables will drive in Foundry.
+ * `parseTraitSentence`, `parseQuestionAnswers` and `bestTextMatch` are cut from
+ * the module's source text (module/kettlewright-import.js) and loaded through a
+ * data: URL, not imported: the module imports Foundry-only siblings at load
+ * time. The virtue/vice split is checked separately here against the shipped
+ * tables read straight from src/packs/, because `resolveVirtueVice` needs
+ * `game.packs` at runtime; this asserts the same decision the tables will drive
+ * in Foundry.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -203,13 +206,16 @@ const nameOf = (opt) => opt?.items?.[0]?.name ?? "(none)";
 console.log("\nbestTextMatch");
 
 // Every option must match itself, or nothing else here means anything.
+const failuresBeforeSelfMatch = failures;
 for (const table of jongleur.system.tables) {
   for (const opt of table.options) {
     const hit = bestTextMatch(opt.description, table.options, (o) => o.description);
     if (hit !== opt) { failures++; console.log(`  FAIL  self-match   ${nameOf(opt)} -> ${nameOf(hit)}`); }
   }
 }
-console.log(`  ok    self-match   all ${jongleur.system.tables.reduce((n, t) => n + t.options.length, 0)} options`);
+if (failures === failuresBeforeSelfMatch) {
+  console.log(`  ok    self-match   all ${jongleur.system.tables.reduce((n, t) => n + t.options.length, 0)} options`);
+}
 
 // THE BUG: Kettlewright says "dark-grey", our copy says "dark-gray". One letter,
 // and the exact match that used to be the only match silently lost the item.

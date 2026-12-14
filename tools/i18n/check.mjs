@@ -26,9 +26,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT } from "./lib.mjs";
-import { checkPair, flattenLang } from "./validate.mjs";
+import { checkPair, flattenLang, loaderCollisions } from "./validate.mjs";
 import { loadBaseline, classifyDrift } from "./baseline.mjs";
 import { classifyOverlay } from "./orphans.mjs";
+import { hasDebris, repairValue } from "./repair.mjs";
 
 const STRICT = process.argv.includes("--strict");
 const GLOSSARY = process.argv.includes("--glossary");
@@ -183,10 +184,10 @@ if (content) {
     if (!group || typeof group !== "object") continue;
     for (const [k, v] of Object.entries(group)) {
       if (typeof v !== "string") continue;
-      if (v.includes("\t") || (v.startsWith('"') && !v.endsWith('"'))) {
+      if (hasDebris(v)) {
         corruptValues.push(
           `content overlay VALUE — ${ns}: ${v.length} chars of spreadsheet debris; ` +
-          `sentence is "${v.replace(/^"/, "").split("\t")[0].slice(0, 45)}…" (key: ${k.slice(0, 40)})`
+          `sentence is "${(repairValue(v) ?? v.replace(/^"/, "").split("\t")[0]).slice(0, 45)}…" (key: ${k.slice(0, 40)})`
         );
       }
     }
@@ -231,23 +232,9 @@ if (content) {
 // only reachable once a key gains a child, which plural forms are the first
 // thing to want. Found by a probe's console-error watch, which is a long way
 // round for a defect an offline read can see.
-const collisionsIn = (file) => {
-  const raw = JSON.parse(fs.readFileSync(path.join(ROOT, file), "utf8"));
-  const strings = new Set();
-  const parents = new Map();          // prefix -> the key that needs it to be an object
-  const visit = (obj, base = "") => {
-    for (const [k, v] of Object.entries(obj)) {
-      const full = `${base}${k}`;
-      if (v && typeof v === "object") { visit(v, `${full}.`); continue; }
-      strings.add(full);
-      const parts = full.split(".");
-      for (let i = 1; i < parts.length; i++) parents.set(parts.slice(0, i).join("."), full);
-    }
-  };
-  visit(raw);
-  return [...parents].filter(([p]) => strings.has(p))
+const collisionsIn = (file) =>
+  loaderCollisions(JSON.parse(fs.readFileSync(path.join(ROOT, file), "utf8")))
     .map(([p, child]) => `${file}: "${p}" is a string AND the parent of "${child}" — the loader drops the whole file`);
-};
 
 // The same loader, a second way to lose a block of strings — and this one is
 // currently load-bearing rather than hypothetical.

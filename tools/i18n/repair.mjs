@@ -49,13 +49,18 @@ import { pathToFileURL } from "node:url";
 import { normalizeKey } from "./lib.mjs";
 import { classifyOverlay, liveSources, overlayPath } from "./orphans.mjs";
 
+/**
+ * True when a string value carries spreadsheet debris. A tab can never be part
+ * of a translated sentence here, and a value opening with an unmatched double
+ * quote is the residue of CSV cell-wrapping. `i18n:check` reports by this test
+ * and `repairValue` repairs by it, so the gate and the fix never disagree.
+ */
+export const hasDebris = (v) => v.includes("\t") || (v.startsWith('"') && !v.endsWith('"'));
+
 /** A value carrying spreadsheet debris, and the sentence hiding inside it. */
 export const repairValue = (v) => {
   if (typeof v !== "string") return null;
-  // A tab can never be part of a translated sentence here, and a value opening
-  // with an unmatched double quote is the residue of CSV cell-wrapping.
-  const hasDebris = v.includes("\t") || (v.startsWith('"') && !v.endsWith('"'));
-  if (!hasDebris) return null;
+  if (!hasDebris(v)) return null;
   const fixed = v.replace(/^"/, "").split("\t")[0].replace(/\r?\n$/, "");
   return fixed && fixed !== v ? fixed : null;
 };

@@ -238,7 +238,10 @@ Five more are shared by a few features rather than the system:
 2026-11-21), `actor/tab-rail.js` (by the actor sheet and the dashboard, both of which hang its rail, and by `settings.js` for the default side). `settings-menus.js`
 is a leaf of `settings.js` rather than of the system, and `welcome-data.js` a
 leaf of `welcome.js` (it has no Foundry in it, so `tools/build-readme.mjs`
-reads it too: README.md's top and bottom are the welcome window's words). `party-pile.js` is NOT a
+reads it too: README.md's top and bottom are the welcome window's words).
+`i18n-content.js` is read by the tools the same way: its top level has no
+Foundry in it, so `tools/i18n` imports `normalizeKey` and `JOURNAL_BLOCKS` from
+it instead of keeping copies. `party-pile.js` is NOT a
 leaf: the Actor class, its sheet and the Party sheet import it as well as the boot file, because
 the pile's identity test (`isDroppedPile`) and the drop sit under every actor.
 `light-sources.js` isn't one either: it has no imports of its own, and `gear.js`,

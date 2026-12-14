@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { normalizeKey } from "../../module/i18n-content.js";
 
 const require = createRequire(import.meta.url);
 const YAML = require("js-yaml");
@@ -33,31 +34,10 @@ export const readPack = (name) => {
     .filter((e) => e.doc);
 };
 
-/**
- * Frozen English slug from a display name — lowercase, apostrophes/dots dropped,
- * every other run of non-alphanumerics collapsed to a single hyphen. Used by the
- * slug refactor (resolution key) and as a stable identity in tooling. Examples:
- *   "Rations" -> "rations", "Needle-Knife" -> "needle-knife",
- *   "Chain, 10ft" -> "chain-10ft", "Weaver's Kit" -> "weavers-kit".
- */
-export const slugify = (name) =>
-  String(name).trim().toLowerCase()
-    .replace(/['’.]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-
-/**
- * Normalize a source string for KEYING ONLY (collapse all whitespace to single
- * spaces, trim). The stored en/es values keep their full markup — this only
- * decides when two sources are "the same key", so reflowed whitespace or an
- * importer re-wrap doesn't fork a translation. Never store the normalized form.
- *
- * "GLoG" folds to "GLOG" too (2026-11-20): the English moved to the mixed-case
- * spelling (user ruling), and the translations already made are keyed on the
- * old one. One key for both keeps every one of them matching, with no edit to
- * a translator's file. Kept in sync BY HAND with module/i18n-content.js.
- */
-export const normalizeKey = (s) => String(s).replace(/\s+/g, " ").trim().replace(/GLoG/g, "GLOG");
+// The runtime overlay's own keying rule, so a tool keys a string exactly as the
+// browser looks it up. Imported as well as re-exported: `export … from` binds
+// nothing locally, and classifyOverwrite below calls it.
+export { normalizeKey };
 
 /**
  * The source string as the RUNTIME will ask for it.

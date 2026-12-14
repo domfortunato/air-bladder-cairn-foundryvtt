@@ -45,7 +45,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const yaml = require("js-yaml");
-const load = yaml.load ?? yaml.safeLoad;
+const load = yaml.load;
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const verbose = process.argv.includes("--verbose");
 

@@ -19,17 +19,24 @@
  * KEYING is by (namespace, normalized English source) — gettext-style, immune to
  * the importer-regenerated _ids — and a miss returns the English source unchanged,
  * so a partial overlay degrades per-string to English and never blanks or throws.
- * The translatable-field taxonomy is defined by tools/i18n/extract-content.mjs;
+ * The translatable-field taxonomy is defined by tools/i18n/content-strings.mjs;
  * keep the two in step.
+ *
+ * tools/i18n imports this module, so its top level must stay Foundry-free.
  */
 
-// Kept in sync BY HAND with normalizeKey in tools/i18n/lib.mjs (Node vs browser
-// module boundary — the same reason buildGearItem is duplicated in the importer).
-// "GLoG" folds to "GLOG" (2026-11-20): the English moved to the mixed-case
-// spelling (user ruling) and the translations already made are keyed on the old
-// one, so both spellings are one key — every translation keeps matching, and no
-// translator's file is touched.
-const normalizeKey = (s) => String(s).replace(/\s+/g, " ").trim().replace(/GLoG/g, "GLOG");
+/**
+ * Normalize a source string for KEYING ONLY (collapse all whitespace to single
+ * spaces, trim). The stored en/es values keep their full markup — this only
+ * decides when two sources are "the same key", so reflowed whitespace or an
+ * importer re-wrap doesn't fork a translation. Never store the normalized form.
+ *
+ * "GLoG" folds to "GLOG" (2026-11-20): the English moved to the mixed-case
+ * spelling (user ruling) and the translations already made are keyed on the old
+ * one, so both spellings are one key — every translation keeps matching, and no
+ * translator's file is touched.
+ */
+export const normalizeKey = (s) => String(s).replace(/\s+/g, " ").trim().replace(/GLoG/g, "GLOG");
 
 // { [namespace]: { [normalizedEnglish]: spanish } }, or null in an English world /
 // when no overlay ships — in which case every lookup falls back to English.
@@ -300,16 +307,15 @@ export const localizeNameDesc = (obj, { nameNs = "item.name", descNs = "item.des
 
 /**
  * Block-level tags a journal page is translated at, ONE lookup per element.
- * MUST stay identical to BLOCK_TAGS in tools/i18n/content-strings.mjs: the
- * extractor emits `node.innerHTML` for exactly these and the overlay is keyed on
- * it, so a tag in one list and not the other is a key nothing ever asks for.
- * `npm run dev:journal-i18n` is what holds the two honest — it collects the real
- * rendered DOM's keys and checks the extractor emits every one.
+ * tools/i18n/content-strings.mjs splits pages at this same list (it imports
+ * it): the extractor emits `node.innerHTML` for exactly these and the overlay
+ * is keyed on it. `npm run dev:journal-i18n` collects the real rendered DOM's
+ * keys and checks the extractor emits every one.
  *
  * IT LIVES HERE, beside `translationOf`, because two surfaces render journal
  * prose now: the journal sheet (`cairn.js`) and the Vald calendar's festival
- * panel. It moved out of `cairn.js` on 2026-09-10 so the "must stay identical
- * to the extractor" contract has ONE home rather than one per reader.
+ * panel. It moved out of `cairn.js` on 2026-09-10 so the list has ONE home
+ * rather than one per reader.
  */
 export const JOURNAL_BLOCKS = "p, h1, h2, h3, h4, h5, h6, li, td, th, blockquote, figcaption";
 

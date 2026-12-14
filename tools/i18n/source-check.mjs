@@ -40,7 +40,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ROOT } from "./lib.mjs";
-import { duplicateKeys } from "./validate.mjs";
+import { duplicateKeys, flattenLang } from "./validate.mjs";
 
 const VERBOSE = process.argv.includes("--verbose");
 
@@ -56,19 +56,10 @@ const walk = (dir, ext, out = []) => {
 const rel = (f) => path.relative(ROOT, f).replace(/\\/g, "/");
 const lineOf = (src, i) => src.slice(0, i).split("\n").length;
 
-const flattenKeys = (o, prefix = "") =>
-  Object.entries(o).flatMap(([k, v]) =>
-    v && typeof v === "object" ? flattenKeys(v, `${prefix}${k}.`) : [`${prefix}${k}`]);
-
-const flattenEntries = (o, prefix = "") =>
-  Object.entries(o).flatMap(([k, v]) =>
-    v && typeof v === "object" ? flattenEntries(v, `${prefix}${k}.`) : [[`${prefix}${k}`, v]]);
-
 /** en key → en value, for checks that care what a key SAYS, not just that it
- *  exists (the bare-key data-tooltip exemption below). Built here, next to its
- *  sibling, so the two can never parse different files. */
-const EN_VALUES = new Map(flattenEntries(
-  JSON.parse(fs.readFileSync(path.join(ROOT, "lang/en.json"), "utf8"))));
+ *  exists (the bare-key data-tooltip exemption below). */
+const EN_VALUES = new Map(Object.entries(flattenLang(
+  JSON.parse(fs.readFileSync(path.join(ROOT, "lang/en.json"), "utf8")))));
 
 const JS_FILES = walk(path.join(ROOT, "module"), /\.js$/);
 const TPL_FILES = walk(path.join(ROOT, "templates"), /\.(html|hbs)$/);
@@ -390,7 +381,7 @@ const scanJs = () => {
 // Report
 // ---------------------------------------------------------------------------
 
-const en = flattenKeys(JSON.parse(fs.readFileSync(path.join(ROOT, "lang/en.json"), "utf8")));
+const en = Object.keys(flattenLang(JSON.parse(fs.readFileSync(path.join(ROOT, "lang/en.json"), "utf8"))));
 const enSet = new Set(en);
 const { used, prefixes, suffixes } = collectKeys();
 

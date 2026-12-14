@@ -18,8 +18,9 @@
 
 import { parse as parseHTML } from "node-html-parser";
 import { domSourceKey } from "./lib.mjs";
+import { JOURNAL_BLOCKS as BLOCK_TAGS } from "../../module/i18n-content.js";
 
-const ACTOR_TYPES = new Set(["character", "npc", "container", "hireling"]);
+const ACTOR_TYPES = new Set(["character", "npc", "hireling"]);
 
 /**
  * Journal packs whose text is translatable. Ruled 2026-08-14: the PLAYER-FACING
@@ -38,8 +39,9 @@ const ACTOR_TYPES = new Set(["character", "npc", "container", "hireling"]);
  */
 const TRANSLATABLE_JOURNAL_PACKS = new Set(["journals-2e", "journals-glog", "journals-vald"]);
 
-/**
- * Block-level tags a journal page is split at, one overlay entry per element.
+/*
+ * BLOCK_TAGS (imported above) — the block-level tags a journal page is split
+ * at, one overlay entry per element.
  *
  * PARAGRAPH-level rather than page-level, ruled 2026-08-14. A page here is a
  * single `text.content` string of up to 14,000 characters; keying the overlay on
@@ -56,13 +58,11 @@ const TRANSLATABLE_JOURNAL_PACKS = new Set(["journals-2e", "journals-glog", "jou
  * also exists as its children, so translating the child would leave the parent's
  * copy of it English and the two would fight at render time.
  *
- * MUST STAY IDENTICAL to `JOURNAL_BLOCKS` in `module/i18n-content.js` — a tag in
- * one list and not the other is a key nothing ever asks for. (That constant
- * lived in `module/cairn.js` until 2026-09-10; it moved beside `translationOf`
- * when the Vald calendar became a second reader of journal prose.)
- * `npm run dev:journal-i18n` holds the two honest.
+ * It is the runtime's own `JOURNAL_BLOCKS` (module/i18n-content.js), so the
+ * extractor splits a page at exactly the tags the journal sheet translates at.
+ * `npm run dev:journal-i18n` collects the rendered DOM's keys and checks the
+ * extractor emits every one.
  */
-const BLOCK_TAGS = "p, h1, h2, h3, h4, h5, h6, li, td, th, blockquote, figcaption";
 
 /**
  * A block carrying Foundry ENRICHMENT — `@UUID[…]{…}`, `@Actor[…]`, `[[/roll]]`,

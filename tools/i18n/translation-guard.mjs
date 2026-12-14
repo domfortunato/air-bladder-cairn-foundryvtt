@@ -54,40 +54,15 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { ROOT } from "./lib.mjs";
+import { flattenLang, loaderCollisions } from "./validate.mjs";
 
-const ROOT = new URL("../..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 const LANG = join(ROOT, "lang");
 const SHRINK_TOLERANCE = 20;
 
 let failed = false;
 const ok = (m, d = "") => console.log(`  ok    ${m}${d ? "  " + d : ""}`);
 const fail = (m, d = "") => { console.error(`  FAIL  ${m}${d ? "  " + d : ""}`); failed = true; };
-
-const flat = (obj, prefix = "", out = {}) => {
-  for (const [k, v] of Object.entries(obj)) {
-    const key = prefix + k;
-    if (v && typeof v === "object") flat(v, key + ".", out);
-    else out[key] = v;
-  }
-  return out;
-};
-
-/** Rule 2: a STRING stored at a path some other entry needs as an OBJECT. */
-const loaderCollisions = (obj) => {
-  const strings = new Set(), parents = new Set();
-  const walk = (o, prefix = "") => {
-    for (const [k, v] of Object.entries(o)) {
-      const key = prefix + k;
-      // A dotted literal key contributes every ancestor as an object path.
-      const parts = key.split(".");
-      for (let i = 1; i < parts.length; i++) parents.add(parts.slice(0, i).join("."));
-      if (v && typeof v === "object") { parents.add(key); walk(v, key + "."); }
-      else strings.add(key);
-    }
-  };
-  walk(obj);
-  return [...strings].filter((s) => parents.has(s));
-};
 
 const gitShow = (ref, path) => {
   try {
@@ -104,7 +79,13 @@ const lastTag = (() => {
   catch { return null; }
 })();
 
-const en = flat(JSON.parse(readFileSync(join(LANG, "en.json"), "utf8")));
+// flattenLang keeps an array as one leaf. This guard walks into it instead
+// (K.0, K.1), so a string a translator turned into an array counts as GONE
+// under rule 3: Foundry's localize() treats any non-string as missing and
+// shows English.
+const parseLang = (raw) => JSON.parse(raw, (_k, v) => (Array.isArray(v) ? { ...v } : v));
+
+const en = flattenLang(parseLang(readFileSync(join(LANG, "en.json"), "utf8")));
 
 /**
  * Rule 3 exemptions — keys a RULING removed from a translator's file while
@@ -130,8 +111,8 @@ const DELIBERATE_DROPS = {
 const checkInterfaceFile = (name, raw, baselineRaw, label = name,
   excused = DELIBERATE_DROPS[lastTag]?.[label] ?? []) => {
   let parsed;
-  try { parsed = JSON.parse(raw); } catch (e) { fail(`${label} parses`, String(e.message).slice(0, 80)); return; }
-  const keys = flat(parsed);
+  try { parsed = parseLang(raw); } catch (e) { fail(`${label} parses`, String(e.message).slice(0, 80)); return; }
+  const keys = flattenLang(parsed);
   const keyList = Object.keys(keys);
 
   // Rule 1 — identity.
@@ -142,7 +123,7 @@ const checkInterfaceFile = (name, raw, baselineRaw, label = name,
     : fail(`${label} is an interface file`, `only ${known}/${keyList.length} keys exist in en.json — this looks like the WRONG FILE at this path (the PR-#14 clobber class)`);
 
   // Rule 2 — loadability.
-  const coll = loaderCollisions(parsed);
+  const coll = loaderCollisions(parsed).map(([path]) => path);
   coll.length === 0
     ? ok(`${label} has no string/object path collisions`)
     : fail(`${label} has no string/object path collisions`, `${coll.slice(0, 5).join(", ")} — Foundry drops the WHOLE file on this shape (review #7)`);
@@ -151,7 +132,7 @@ const checkInterfaceFile = (name, raw, baselineRaw, label = name,
   if (baselineRaw === undefined) return;               // witness mode supplies its own
   if (baselineRaw === null) { ok(`${label} shrink check`, `no baseline at ${lastTag ?? "(no tag)"} — new file, rules 1+2 only`); return; }
   let baseKeys;
-  try { baseKeys = Object.keys(flat(JSON.parse(baselineRaw))); } catch { ok(`${label} shrink check`, "baseline unparseable — rules 1+2 only"); return; }
+  try { baseKeys = Object.keys(flattenLang(parseLang(baselineRaw))); } catch { ok(`${label} shrink check`, "baseline unparseable — rules 1+2 only"); return; }
   const gone = baseKeys.filter((k) => k in en && !(k in keys));
   const excusedHits = gone.filter((k) => excused.includes(k));
   if (excusedHits.length) ok(`${label} ruled drops excused against ${lastTag}`, excusedHits.join(", "));
@@ -163,12 +144,12 @@ const checkInterfaceFile = (name, raw, baselineRaw, label = name,
 
 const checkOverlayFile = (name, raw, baselineRaw, label = name) => {
   let parsed;
-  try { parsed = JSON.parse(raw); } catch (e) { fail(`${label} parses`, String(e.message).slice(0, 80)); return; }
-  const count = Object.keys(flat(parsed)).length;
+  try { parsed = parseLang(raw); } catch (e) { fail(`${label} parses`, String(e.message).slice(0, 80)); return; }
+  const count = Object.keys(flattenLang(parsed)).length;
   if (baselineRaw === undefined) return;
   if (baselineRaw === null) { ok(`${label} shrink check`, `no baseline at ${lastTag ?? "(no tag)"}`); return; }
   let base;
-  try { base = Object.keys(flat(JSON.parse(baselineRaw))).length; } catch { ok(`${label} shrink check`, "baseline unparseable"); return; }
+  try { base = Object.keys(flattenLang(parseLang(baselineRaw))).length; } catch { ok(`${label} shrink check`, "baseline unparseable"); return; }
   count >= base - SHRINK_TOLERANCE
     ? ok(`${label} did not collapse since ${lastTag}`, `${count} entries (baseline ${base})`)
     : fail(`${label} did not collapse since ${lastTag}`, `${base} -> ${count} entries — a translator's file shrinking past ${SHRINK_TOLERANCE} is a LOSS, not housekeeping`);
@@ -213,6 +194,10 @@ if (process.argv.includes("--witness")) {
     if (failed) missed.push("exemption-pass"); else witnessed++;
     failed = was;
   }
+  // 3c. A string turned into an array is a lost translation (localize shows
+  //     English), so it must count as gone, not as still present.
+  expectFail("string turned into an array", () =>
+    checkInterfaceFile("array", JSON.stringify({ ...baseline, [enSample[0]]: ["x"] }), JSON.stringify(baseline), "witness:array"));
   // 4. The overlay collapse.
   expectFail("overlay collapse", () =>
     checkOverlayFile("collapse", JSON.stringify({ a: "1" }), JSON.stringify(Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`k${i}`, "v"]))), "witness:collapse"));

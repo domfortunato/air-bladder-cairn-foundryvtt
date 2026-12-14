@@ -232,8 +232,8 @@ Commit messages — long, explaining *why*; treat `git log` as the design record
 - **Journals are translatable only if player-facing**: `journals-2e`,
   `journals-glog`; not `journals-docs`. List: `TRANSLATABLE_JOURNAL_PACKS` in
   `tools/i18n/content-strings.mjs` (a new journal pack must be added). Split at
-  paragraph level; blocks with `@UUID` are not translatable; `BLOCK_TAGS` and
-  `JOURNAL_BLOCKS` must stay identical. Gate `dev:journal-i18n`.
+  paragraph level; blocks with `@UUID` are not translatable; content-strings
+  imports `JOURNAL_BLOCKS` from `i18n-content.js`. Gate `dev:journal-i18n`.
 - Interface keys with markup (`<strong>`) are set with `innerHTML`; `dev:dialogs`
   asserts the element.
 

@@ -113,6 +113,40 @@ export const flattenLang = (obj, prefix = "", out = {}) => {
   }
   return out;
 };
+
+/**
+ * Foundry's loader rule for one lang JSON object: every path that holds a STRING
+ * while another entry needs it to be an OBJECT, as `[stringPath, childPath]`
+ * pairs (`childPath` is the last entry found under it).
+ *
+ * The loader expands dotted keys into nested objects (`expandObject`), so
+ * `"CAIRN.X": "…"` beside `"CAIRN.X.Y": "…"` throws "Cannot create property 'Y'
+ * on string" and Foundry abandons the WHOLE file: every label falls back to
+ * English, or to a raw key. A dotted literal key contributes every ancestor as
+ * an object path, and an object value counts as one itself even when it holds
+ * no string, so `"CAIRN.X": "…"` beside `"CAIRN.X.Y": {}` collides too.
+ *
+ * One copy for the two gates that ask: `check:translations` (rule 2) and
+ * `i18n:check`.
+ * @param {Object} obj  a parsed lang file
+ * @returns {[String, String][]}
+ */
+export const loaderCollisions = (obj) => {
+  const strings = new Set();
+  const parents = new Map();          // object path -> the entry that needs it to be one
+  const walk = (o, prefix = "") => {
+    for (const [k, v] of Object.entries(o)) {
+      const key = prefix + k;
+      const parts = key.split(".");
+      for (let i = 1; i < parts.length; i++) parents.set(parts.slice(0, i).join("."), key);
+      if (v && typeof v === "object") { parents.set(key, key); walk(v, key + "."); }
+      else strings.add(key);
+    }
+  };
+  walk(obj);
+  return [...strings].filter((s) => parents.has(s)).map((s) => [s, parents.get(s)]);
+};
+
 /**
  * Duplicate keys inside one object of a raw lang JSON, as
  * `{key, line, first}` rows (`first` is the line the winner was declared on).

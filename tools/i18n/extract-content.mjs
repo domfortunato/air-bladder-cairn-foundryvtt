@@ -18,6 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ROOT, listPacks, readPack, writeTSV, normalizeKey, domSourceKey, guardOverwrite } from "./lib.mjs";
 import { stringsFromDoc } from "./content-strings.mjs";
+import { overlayPath } from "./orphans.mjs";
 
 const outArg = process.argv.indexOf("--out");
 const OUT = outArg === -1 ? path.join(ROOT, "tools", "i18n", "tsv") : process.argv[outArg + 1];
@@ -29,8 +30,8 @@ const FORCE = process.argv.includes("--force");
 // Pre-fill the translation column from the existing content overlay so a re-extract after
 // a pack edit carries prior translations forward (idempotent, loss-free) rather
 // than handing the translator blank cells — mirrors extract-ui.mjs's prefill.
-const overlayPath = path.join(ROOT, "lang", "content", `${LANG}.json`);
-const OVERLAY = fs.existsSync(overlayPath) ? JSON.parse(fs.readFileSync(overlayPath, "utf8")) : {};
+const overlayFile = overlayPath(LANG);
+const OVERLAY = fs.existsSync(overlayFile) ? JSON.parse(fs.readFileSync(overlayFile, "utf8")) : {};
 
 // A second index of the same overlay, keyed by the ENTITY-DECODED form of each
 // stored key. Without it the entity re-keying loses work rather than fixing it:

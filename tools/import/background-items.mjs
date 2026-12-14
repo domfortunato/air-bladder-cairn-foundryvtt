@@ -83,7 +83,37 @@ if (!keep.size) {
     + "Relocating on this basis would move shop gear into the background pack.");
   process.exit(1);
 }
-try { const h = JSON.parse(fs.readFileSync(path.join(ROOT,"module","npc-careers-2e.json"),"utf8")); const walk=(o)=>{ if(Array.isArray(o))o.forEach(walk); else if(o&&typeof o==="object"){ if(typeof o.name==="string"&&(o.uses!==undefined||o.tags!==undefined||o.equipped!==undefined))addKeep(o.name); Object.values(o).forEach(walk);} }; walk(h);} catch {}
+// The hireling careers' gear is a NON-background consumer too. This read sat in
+// a `catch {}`, so a missing or unparseable file quietly widened "special"
+// exactly as the marketplace floor above describes. A failed read stops the run
+// now, and so does a walk that finds no names.
+const CAREERS = "module/npc-careers-2e.json";
+let careers;
+try {
+  careers = JSON.parse(fs.readFileSync(path.join(ROOT, CAREERS), "utf8"));
+} catch (e) {
+  console.error(`could not read ${CAREERS} (${e.message}). Its gear is part of what stays in the `
+    + "type packs, so relocating without it would move hireling gear into the background pack.");
+  process.exit(1);
+}
+let careerNames = 0;
+const walk = (o) => {
+  if (Array.isArray(o)) o.forEach(walk);
+  else if (o && typeof o === "object") {
+    if (typeof o.name === "string" && (o.uses !== undefined || o.tags !== undefined || o.equipped !== undefined)) {
+      addKeep(o.name);
+      careerNames++;
+    }
+    Object.values(o).forEach(walk);
+  }
+};
+walk(careers);
+if (!careerNames) {
+  console.error(`${CAREERS} contributed no item names — its gear schema has moved under this `
+    + "importer, so it is reading nothing rather than finding nothing. "
+    + "Relocating on this basis would move hireling gear into the background pack.");
+  process.exit(1);
+}
 ["Rations","Torch"].forEach(addKeep);
 for (const t of GEAR_ALIASES.values()) addKeep(t);
 
