@@ -77,7 +77,7 @@ const world = await page.evaluate(() => {
   const taken = new Set(Object.keys(hotbar));
   const free = [];
   for (let s = 1; s <= 50 && free.length < 8; s++) if (!taken.has(String(s))) free.push(s);
-  return { hotbar, free, macroIds: game.macros.map((m) => m.id) };
+  return { hotbar, free, macroIds: game.macros.map((m) => m.id), page: ui.hotbar.page };
 });
 check("precondition: eight EMPTY hotbar slots to work in", world.free.length === 8,
   `free=${JSON.stringify(world.free)} of the 50 — the bar is the Warden's, and a probe that writes over an `
@@ -173,6 +173,11 @@ try {
     const before = game.macros.size;
     const slotBefore = game.user.hotbar[slot] ?? null;
     const beforeSlot = slotBefore;
+    // Only the viewed page's ten slots are rendered, so turn to the slot's
+    // page first: a free slot can be on page 2 (slot 11 was, on the fleet).
+    // The page is client state, not the user's; the teardown turns it back.
+    const onPage = Math.ceil(slot / 10);
+    if (ui.hotbar.page !== onPage) await ui.hotbar.changePage(onPage);
     await ui.hotbar.render(true);
     const el = ui.hotbar.element.querySelector(`.slot[data-slot="${slot}"]`);
     if (!el) return { error: "no slot element" };
@@ -267,6 +272,7 @@ try {
       const desc = Object.getOwnPropertyDescriptor(proto, "isAuthor");
       Object.defineProperty(proto, "isAuthor", { get: () => true, configurable: true });
       try {
+        if (ui.hotbar.page !== Math.ceil(slot / 10)) await ui.hotbar.changePage(Math.ceil(slot / 10));
         await ui.hotbar.render(true);
         const el = ui.hotbar.element.querySelector(`.slot[data-slot="${slot}"]`);
         const dt = new DataTransfer();
@@ -356,8 +362,9 @@ try {
     JSON.stringify(refusals));
   const refused = async (label, uuid, want) => {
     const r = await dropWarned(SLOT_REFUSE, JSON.stringify({ type: "Item", uuid }));
-    check(label, r.after === r.before && r.unchanged && r.warns.includes(want),
-      `macros ${r.before} -> ${r.after} slot ${r.slotBefore} -> ${r.slotId} warns=${JSON.stringify(r.warns)} `
+    check(label, !r.error && r.after === r.before && r.unchanged && r.warns.includes(want),
+      `${r.error ? `error=${r.error} ` : ""}macros ${r.before} -> ${r.after} slot ${r.slotBefore} -> ${r.slotId} `
+      + `warns=${JSON.stringify(r.warns)} `
       + `want=${JSON.stringify(want)}`);
   };
   await refused("a world item no actor owns is refused, saying why", fx.looseUuid, refusals.owned);
@@ -562,10 +569,11 @@ try {
     // Restore the bar to its SNAPSHOT and delete only the id DIFFERENCE. Never "the
     // macro that is in the slot I used" — that is how the first draft deleted the
     // Warden's world copy of the shipped Toggle Change Log macro.
-    const swept = await page.evaluate(async ({ fx, hotbar, macroIds }) => {
+    const swept = await page.evaluate(async ({ fx, hotbar, macroIds, viewed }) => {
       const known = new Set(macroIds);
       const made = game.macros.filter((m) => !known.has(m.id)).map((m) => m.id);
       await game.user.update({ hotbar }, { diff: false, recursive: false });
+      if (ui.hotbar.page !== viewed) await ui.hotbar.changePage(viewed).catch(() => {});
       for (const id of made) await game.macros.get(id)?.delete();
       await game.tables.get(fx.tableId)?.delete();
       await game.actors.get(fx.actorId)?.delete();
@@ -576,7 +584,7 @@ try {
         restored: JSON.stringify(foundry.utils.deepClone(game.user.hotbar)) === JSON.stringify(hotbar),
         kept: game.macros.size,
       };
-    }, { fx, hotbar: world.hotbar, macroIds: world.macroIds });
+    }, { fx, hotbar: world.hotbar, macroIds: world.macroIds, viewed: world.page });
     console.log(`  note  cleanup: removed ${swept.made} macro(s) this run created; ${swept.kept} pre-existing kept`);
     check("the Warden's hotbar is exactly as it was found", swept.restored,
       `snapshot=${JSON.stringify(world.hotbar)} — the bar is user content, not scratch space`);
