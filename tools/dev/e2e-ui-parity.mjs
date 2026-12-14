@@ -9,8 +9,8 @@
  * SINCE 2026-11-19 the header and stat block are the sheet's CHARACTER PAGE
  * (page 1 of five, turned from a thumb-tab rail hung outside the frame, laid
  * out after Base Knavery's): a head (portrait + name and background) over
- * abilities and the Gold/Deprived/Panicked band on the left and the vitals
- * column (Armor, HP, slots, the three buttons) on the right. The legs that
+ * abilities and the Gold band on the left and the vitals column (Armor, HP,
+ * Deprived and Panicked, slots, the three buttons) on the right. The legs that
  * measured the old header grid — HP above STR, Gold beside HP, the 70/30
  * counter split — measure the same promises against that layout: the stat
  * rows stand in one even column, the band's controls line up, the vitals stand

@@ -65,7 +65,8 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   `data-always-live`; `_onRender` re-enables them after core's `_toggleDisabled`
   on a sheet the viewer cannot edit (turning a page is a read).
 - Growth = Cairn's own "Growth" principle sentence (quoted), the Scars (moved off
-  Description: `scar-block.html`, `showScars` false on a character) and a journal,
+  Description: Growth includes `scar-block.html` directly, so a character sets no
+  `showScars`, which only gates the npc bio-block) and a journal,
   `system.growth` (HTMLField, in `system.json` htmlFields; `dev:sanitize` writes
   it as a player). Cairn has no XP: do not add a level ladder.
 - The rail's burst and page 1's Attack button (under Die of Fate) open the
@@ -91,7 +92,8 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   footer.
 - Third round (user asks, 2026-11-19): a character's Pronouns and Age stand
   under the name (`.identity-bio-line`, a row of the identity grid) and its trait
-  sentence under Gold; `bioOnPageOne` keeps them off the Description bio-block.
+  sentence under Gold; `bioOnPageOne` (since gone) kept them off the Description
+  bio-block.
   The npc sheet is unchanged. Trait pick-lists opened by default on EVERY sheet
   (`_traitsCollapsed ?? false`, ruled for all sheets); the toggle and the flag
   are gone since the Traits window took the pick-lists (round 4, and a
@@ -99,7 +101,8 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
 - Fourth round (user asks, 2026-11-19). **The Description page is RETIRED**:
   the sentence went to the top of page 1's left column (above STR, 13px, the
   background description's size), its pick-lists into the TRAITS WINDOW, Omen
-  (`parts/omen-row.html`, shared with the npc bio-block) and the character's
+  (`parts/omen-row.html`, the character's alone: the npc bio-block's copy was
+  never drawn and went on 2026-12-14) and the character's
   own Description editor onto Background & Notes, in that order before the
   notes. A remembered `description` tab lands on Character (`_getTabsConfig`'s
   vanished-tab reset). `bioOnPageOne`, `showNotesDivider` and the character's
@@ -298,7 +301,8 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   `generationEnabled`, which the pen reads), so a person gets the stat
   block's "Traits" sentence and, in CharGen, the pen and the Traits window (ten
   selects on an npc, eight on a hireling). The Description page keeps Scars and
-  the prose (user pick A); `bio-block.html` is Omen/Scars only, and
+  the prose (user pick A); `bio-block.html` is Scars only (its Omen arm, which
+  an npc never drew, went on 2026-12-14), and
   `toggleTraits` / `traitsCollapsed` and the die-less grid are gone. No name
   pick-list: `#onPickName` refuses npc and hireling by design. Gate
   `dev:sheet-rail` leg 24.

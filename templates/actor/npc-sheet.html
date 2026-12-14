@@ -287,12 +287,11 @@
             <div class="tab cairn-page cairn-page-description {{tabs.description.cssClass}}" data-group="primary" data-tab="description">
                 <div class="description">
                     {{!-- A PERSON (role npc or hireling) gets the bio-block, which
-                          here is Scars alone: Omen stays a player-character
-                          thing (showOmen false inside). Pronouns, Age and the
-                          trait sentence left it for page 1 on 2026-11-20, the
-                          pick-lists for the Traits window, as a character's
-                          had. Gated by showBiography, so a monster or a crate
-                          renders none of it. --}}
+                          is Scars alone: Omen stays a player-character thing.
+                          Pronouns, Age and the trait sentence left it for
+                          page 1 on 2026-11-20, the pick-lists for the Traits
+                          window, as a character's had. Gated by showBiography,
+                          so a monster or a crate renders none of it. --}}
                     {{#if showBiography}}
                     {{> "systems/air-bladder/templates/parts/bio-block.html"}}
                     {{/if}}

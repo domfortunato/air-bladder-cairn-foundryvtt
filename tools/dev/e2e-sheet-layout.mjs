@@ -65,11 +65,12 @@ try {
     };
 
     /**
-     * Check one open sheet. Returns the overlapping pairs and the regions whose
-     * own content is taller than their box.
+     * Check one open item sheet (the only sheets still laid out on a grid).
+     * Returns the overlapping pairs and the regions whose own content is
+     * taller than their box.
      */
     window.__abLayout = (root) => {
-      const grid = root.querySelector(".charater-sheet-grid, .container-sheet-grid, .item-sheet-grid");
+      const grid = root.querySelector(".item-sheet-grid");
       if (!grid) return { error: "no sheet grid" };
       const children = [...grid.children].filter((el) => {
         const r = el.getBoundingClientRect();
@@ -114,9 +115,10 @@ try {
       // the grid and nothing collides — the void is INSIDE it. The container
       // sheet's Type row shipped that way, its label taking 33px of text width
       // and its select 89px inside a 213px counter, because the row carried no
-      // width modifier (`middle-counter`) and `large-resource-label` — which
-      // looks like it sizes the label — is styled nowhere, in any of its 38 uses.
-      // Widths come from the COUNTER class, never the label class.
+      // width modifier (a counter class such as `long-counter`, which splits
+      // label and input 70/30) and `large-resource-label` — which looks like it
+      // sizes the label — is styled nowhere, in any of its uses. Widths come
+      // from the COUNTER class, never the label class.
       //
       // 12px of slack absorbs the ~3px of border/padding every counter carries.
       const underfilled = [];
@@ -152,7 +154,7 @@ try {
      * The CHARACTER sheet, since 2026-11-19. It has no `.charater-sheet-grid`
      * any more: five pages turned from a thumb-tab rail hung outside the frame
      * (laid out after Base Knavery's), page 1 a head (portrait | name and
-     * background) over a body (abilities + the Gold/Deprived/Panicked band |
+     * background) over a body (abilities + the Gold band |
      * the vitals column). The mechanism this probe was written for has the
      * same shape there — a head grown by a long background description, a
      * fixed-row name grid (`.cairn-identity`'s 46px / 24px / auto) spilling

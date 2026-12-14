@@ -744,7 +744,7 @@ export const rollGold = async (formula) => evaluateFormula(formula);
  * below for why the validator cannot be trusted about that class.
  *
  * ROLLS ONLY, and deliberately. Age is a free-text input on the sheet
- * (templates/parts/bio-block.html) with this die beside it, so a hand-typed
+ * (templates/parts/identity-bio-line.html) with this die beside it, so a hand-typed
  * age is nobody's business but the player's — the old bounds never
  * constrained it and the formula does not either. Since 2026-08-21 an
  * IMPORTED age is verbatim too (kettlewright-import.js): parsed, not rolled.

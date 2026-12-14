@@ -1,8 +1,9 @@
-{{!-- The Omen row. ONE COPY, rendered in two places (round 4, 2026-11-19):
-      the npc sheet's bio-block and the character's Background & Notes page.
-      Callers gate it on `showOmen`. Laid out like a Bond since 2026-11-20
-      (user ask): a heading row (the checkbox and "Omen", then the die and the
-      list), the text under it. --}}
+{{!-- The Omen row, a player character's alone: character-sheet.html renders
+      it on Background & Notes (round 4, 2026-11-19), inside `.notes-omen`,
+      behind `showOmen`. The npc bio-block included it too, behind a flag the
+      npc path always set false, until 2026-12-14. Laid out like a Bond since
+      2026-11-20 (user ask): a heading row (the checkbox and "Omen", then the
+      die and the list), the text under it. --}}
 <div class="omen-row {{#if system.omenEnabled}}omen-enabled{{/if}}">
     <div class="omen-head">
         <label class="omen-label">

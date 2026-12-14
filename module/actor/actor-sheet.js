@@ -122,6 +122,8 @@ const CHARACTER_RAIL = {
 const NPC_RAIL = {
   items: CHARACTER_RAIL.items,
   description: { label: "CAIRN.Description", icon: "fa-solid fa-book-open" },
+  // Plain "Notes" on every role (user ruling 2026-08-08): a person once read
+  // the character's "Background & Notes", which was noise on an NPC.
   notes: { label: "CAIRN.Notes", icon: "fa-solid fa-feather-pointed" },
 };
 const ROLE_PAGE = {
@@ -1263,10 +1265,6 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       // Background is a RollTable result, a Career a catalogue entry. Its submit
       // half is in _processFormData beside the career's.
       context.backgroundDisplay = t("table.result", this.actor.system.background);
-      // Every role says plain "Notes" (user ruling 2026-08-08). The person role
-      // used to mirror the character sheet's "Background & Notes" wording; that
-      // parity read as noise on an NPC, so only the character sheet keeps it.
-      context.notesTabLabel = game.i18n.localize("CAIRN.Notes");
       // The connection line under the header (2026-08-02): the child end's ONE
       // upward edge, expressed as a field rather than a tab — any child role
       // has at most one keeper, so the Connections tab this sheet used to carry
@@ -1598,8 +1596,9 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       // showBiography false keeps all of it out of the render. Since
       // 2026-11-20 Pronouns and Age stand under the name and the trait
       // sentence over STR, as a character's do; the Description page's
-      // bio-block keeps Scars. Omen stays a player-character thing — it is
-      // the youngest PARTY member's burden, and no npc is one.
+      // bio-block keeps Scars, behind `showScars`. Omen stays a
+      // player-character thing — it is the youngest PARTY member's burden,
+      // and no npc is one — so nothing on this sheet draws it.
       context.showBiography = PERSON_ROLES.includes(this.actor.npcRole);
       if (context.showBiography) {
         await this._prepareBiographyContext(context);
@@ -1608,7 +1607,6 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         // planning, 2026-09-07) — npc and hireling included.
         context.showAge = traitsVisible();
         context.showTraits = traitsVisible();
-        context.showOmen = false;
       }
     }
 
@@ -1992,7 +1990,6 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // is a header rather than a free-text field; a hand-made character keeps the
     // editable input.
     context.is2eBackground = this.actor.system.contentSource === "2e";
-    context.isBarebonesBackground = this.actor.system.contentSource === "barebones";
     context.hasGeneratedBackground = !!this.actor.system.backgroundUuid;
     // `showBackgroundNotesLabel` lived here (the Notes tab renamed itself
     // "Background & Notes" once a background was attached). Retired 2026-08-01:
@@ -2006,15 +2003,13 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // Scars are never generated — a player fills them in by hand after the
     // fact — so they are NOT edition-specific and show on both. Only
     // character CREATION differs between 2e and Barebones (see CLAUDE.md,
-    // "One system, two generators"). Age and the trait rows ride the
-    // Warden's show-traits switch instead (2026-09-07, also edition-blind);
-    // render-only like showOmen below, and for the same reasons.
-    // FALSE HERE, and not because a character lacks them: a character's Scars
-    // are on its Growth page (2026-11-19), which includes scar-block.html
-    // itself. `showScars` is the bio-block's flag; the character sheet no
-    // longer renders that block (round 4), and the npc sheet's people still
-    // show their Scars in it.
-    context.showScars = false;
+    // "One system, two generators"). A character's Scars live on its Growth
+    // page (2026-11-19), which includes scar-block.html directly and needs no
+    // flag: `showScars` gates only the npc sheet's bio-block, which the
+    // character sheet stopped rendering in round 4, so none is set here. Age
+    // and the trait rows ride the Warden's show-traits switch instead
+    // (2026-09-07, also edition-blind); render-only like showOmen below, and
+    // for the same reasons.
     context.showAge = traitsVisible();
     context.showTraits = traitsVisible();
     // Omen is the one exception, and it is a CONTENT question rather than a rule:

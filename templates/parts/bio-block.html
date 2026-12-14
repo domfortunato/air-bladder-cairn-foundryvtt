@@ -1,24 +1,15 @@
-{{!-- The biography block on a person npc's Description page: Omen
-      (showOmen, a character's only, so off here) and Scars (showScars, the
-      scar-block.html partial). It held Pronouns, Age, the trait sentence and
-      the collapsible pick-lists too, MOVED from character-sheet.html
-      (2026-08-01) when role-npc PEOPLE got the block; the character's left it
-      in round 4 (2026-11-19) and a person npc's on 2026-11-20 (user ask: an
-      NPC's page 1 "look and act like the PC sheets"): Pronouns and Age stand
-      under the name (identity-bio-line.html), the sentence above STR
-      (stat-block.html) and the pick-lists in the Traits window
-      (trait-grid.html). Context comes from `_prepareBiographyContext` plus
-      the flags the npc sheet sets. --}}
-                        {{#if (or showOmen showScars)}}
+{{!-- A person npc's Scars, on its Description page: the scar-block.html
+      checklist in its `.character-omen-scar` wrapper, behind `showScars`,
+      which the npc path of _prepareContext sets. npc-sheet.html is the only
+      caller, inside `showBiography`, so a monster or a thing never gets here.
+      A character's Scars are on its Growth page, which includes scar-block
+      directly. No Omen: it's a player character's alone (the youngest PARTY
+      member's burden, and no npc is one), and the Omen arm this block carried,
+      never drawn on an npc, went on 2026-12-14. Pronouns, Age, the trait
+      sentence and the pick-lists all lived here once and moved out (to
+      identity-bio-line.html, stat-block.html and the Traits window). --}}
+                        {{#if showScars}}
                         <div class="character-omen-scar">
-                            {{#if showOmen}}
-                            {{> "systems/air-bladder/templates/parts/omen-row.html"}}
-                            {{/if}}
-                            {{!-- The Scars checklist lives in its own partial since
-                                  2026-11-19: the character sheet shows it on its
-                                  Growth page, the npc sheet here, as before. --}}
-                            {{#if showScars}}
                             {{> "systems/air-bladder/templates/parts/scar-block.html"}}
-                            {{/if}}
                         </div>
                         {{/if}}

@@ -516,7 +516,6 @@ try {
       await this._prepareBiographyContext(ctx);
       ctx.showScars = true;
       ctx.showAge = true;
-      ctx.showOmen = false;
       return ctx;
     };
     const gateControlActor = await CONFIG.Actor.documentClass.create({

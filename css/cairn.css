@@ -329,23 +329,6 @@
     grid-template-columns: 1fr 1fr;
 }
 
-/* Dead since 1d2a2149 (2026-07-29, the hireling folded into the npc sheet):
-   no template has an `.npc-name-section` now, so these two rules match
-   nothing. They pinned two counters to row 4 of the shared name grid above
-   (issue #7), back when the npc sheet's header laid out by those rows. HP
-   sits in the stat block now, and the npc sheet's name block is a flex stack
-   (`.cairn-npc-sheet .character-sheet-section-name`). Deleting the rules is
-   a code change, left for a batch that allows one. */
-.npc-name-section .hp-counter {
-    grid-row: 4;
-    grid-column: 1;
-}
-
-.npc-name-section .deprived-counter {
-    grid-row: 4;
-    grid-column: 2;
-}
-
 /* The three buttons stack flush as one evenly-spaced set. They are a touch
    shorter than a counter row (32px) so the stack has a little slack at its foot
    rather than crowding the tabs below. Row 2 is `auto`, not a fixed 112px (see
@@ -375,71 +358,6 @@
 
 #die-of-fate-button:hover {
     text-shadow: 0 0 12px var(--ab-accent);
-}
-
-/******************************************************************************
- * Container sheet grid.                                                      * 
- ******************************************************************************/
-
-.container-sheet-grid {
-    display: grid;
-    gap: 8px;
-    grid-template-columns: 140px 1fr 1fr;
-    /* `auto`, not a hard 140px, for the reason spelled out on the character grid
-       above: a fixed track cannot grow for its content, so the name section spills
-       out of it. This was fine until the Type control joined the container's name
-       section (Item Piles) and pushed it to 148px inside a 140px track — an 8px
-       overflow that `npm run dev:sheet-layout` reports on the `container` type.
-       The 140px floor is not lost; the portrait in column 1 sets it. */
-    grid-template-rows: auto 1fr;
-    height: 100%;
-}
-
-/* A container's name section reuses the character grid (name / line / 1fr /
-   bottom-row), but a container only has name, owner, slots and cost — with no
-   explicit placement the Slots counter jammed into the 24px owner line at the
-   top-right. Place owner across the width and drop Slots + Cost into the bottom
-   row (row 4), like the character's HP + Gold, so the 1fr row 3 absorbs the slack
-   and they sit flush with the portrait's foot. */
-.container-sheet-grid .background-input {
-    grid-column: 1 / 3;
-    grid-row: 2;
-    align-self: center;
-}
-.container-sheet-grid .slots-counter {
-    grid-row: 4;
-    align-self: end;
-}
-
-/* Type sits in row 3 -- the 1fr slack row -- in the left column, directly under
-   the class line. Putting it in row 4 with Slots and Cost gives the two-column
-   grid an implicit THIRD column and squeezes all three, which clipped "Mount"
-   to "Moun". Its own row also lets the select take a real width, which the
-   longest option ("Item Pile") needs. */
-.container-sheet-grid .container-type-counter {
-    grid-row: 3;
-    grid-column: 1;
-    align-self: start;
-}
-
-.container-sheet-grid .container-type-counter select {
-    background: none;
-    border: none;
-    width: 100%;
-    color: inherit;
-    font-family: inherit;
-}
-
-/* What the container IS ("Horse", "Item Pile"), then who keeps it -- a pile has
-   no keeper, so the second half is simply absent rather than an empty gap. */
-.container-sheet-grid .container-class {
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif;
-    font-variant: small-caps;
-    font-size: 18px;
-}
-
-.container-sheet-grid .container-owner::before {
-    content: " · ";
 }
 
 /******************************************************************************
@@ -651,10 +569,14 @@
     font-variant: small-caps;
 }
 
-/* Roll Character is always rendered so the Randomization toggle can show/hide it
-   in place; Foundry has renamed the header-button element across versions, so
-   match both. */
-.window-header .header-button.cairn-header-hidden,
+/* Frame buttons hidden in place. A frame is built once and its buttons can't
+   come and go after that, so a button that's sometimes wrong for the viewer is
+   built anyway and wears .cairn-header-hidden while it is. On the actor sheet
+   #syncGenerationButtons decides Roll Character (Roll NPC, Roll Monster), the
+   CharGen toggle and Print, and #syncPopOut decides Pop Out; on the Warden's
+   Dashboard its own #syncPopOut decides Pop Out. Every one is an AppV2 frame
+   button, which core draws with .header-control
+   (templates/generic/frame-buttons.hbs). */
 .header-control.cairn-header-hidden {
     display: none;
 }
@@ -953,54 +875,14 @@
 }
 
 /******************************************************************************
- * Stacked resources counters style.                                          * 
- ******************************************************************************/
-
-.stacked-counter {
-    flex-direction: column;
-    height: auto;
-}
-
-.stacked-input-wrapper {
-    display: flex;
-    line-height: 19px;
-}
-
-.stacked-input-wrapper input {
-    background: none !important;
-    border: none !important;
-    margin: auto;
-    text-align: center !important;
-    height: 19px !important;
-    width: 100%;
-}
-
-.stacked-input-wrapper input:focus {
-    box-shadow: none;
-}
-
-.stacked-input-wrapper span {
-    margin: auto;
-    text-align: center;
-}
-
-/******************************************************************************
  * Specific resources counters style.                                         * 
  ******************************************************************************/
 
-.hp-counter label,
-.slots-counter label,
-.STR-counter a,
-.DEX-counter a,
-.WIL-counter a {
+.hp-counter label {
     width: 50%;
 }
 
-.hp-counter .resource-input-wrapper,
-.slots-counter .resource-input-wrapper,
-.STR-counter .resource-input-wrapper,
-.DEX-counter .resource-input-wrapper,
-.WIL-counter .resource-input-wrapper {
+.hp-counter .resource-input-wrapper {
     width: 50%;
 }
 
@@ -1010,14 +892,6 @@
 
 .long-counter .resource-input-wrapper {
     width: 30%;
-}
-
-.middle-counter label {
-    width: 50%;
-}
-
-.middle-counter .resource-input-wrapper {
-    width: 50%;
 }
 
 .short-counter label {
@@ -1037,9 +911,7 @@
     padding-right: 4px;
 }
 
-.hp-counter,
-.deprived-counter,
-.slots-counter {
+.hp-counter {
     align-self: end;
 }
 
@@ -1997,26 +1869,6 @@
     background: var(--ab-wash);
 }
 
-.grey-comment {
-    font-size: smaller;
-    color: var(--ab-muted);
-    font-style: italic;
-}
-
-.indent {
-    margin-left: 16px;
-}
-
-.compact-check {
-    text-align: end;
-    margin-right: 8px;
-    line-height: 1em !important;
-}
-
-.hidden {
-    display: none;
-}
-
 /* Container/transport actors (packs, mounts, vehicles) show grayscale art on
    their sheet; the actor-directory thumbnail is grayed to match, so the same
    actor never reads colour in the list and grey on its sheet. Set in
@@ -2243,7 +2095,8 @@
 }
 
 .character-traits .trait-grid .trait-label {
-    min-width: auto;
+    font-weight: bold;
+    margin-bottom: 0;
     text-align: right;
 }
 
@@ -2253,9 +2106,9 @@
 .cairn-trait-editor .cairn-trait-editor-grid { padding: 4px 2px 8px; }
 .cairn-trait-editor .cairn-trait-editor-grid .trait-grid { margin-top: 0; }
 
-/* The Omen/Scar block opens a person npc's Description page since its
-   traits left it (2026-11-20), so the rule that parted it from them is
-   drawn only with something above it. */
+/* The Scars block (bio-block.html, still `.character-omen-scar`) opens a
+   person npc's Description page since its traits left it (2026-11-20), so
+   the rule that parted it from them is drawn only with something above it. */
 .character-omen-scar:not(:first-child) {
     margin-top: 12px;
     padding-top: 12px;
@@ -2281,52 +2134,34 @@
     font-style: italic;
 }
 
-/* Label on the left, control on the right (not stacked). */
-.character-traits .trait-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 4px;
-}
-
 /* Omen laid out like a Bond (2026-11-20, user ask): a heading row — the
    checkbox and label, then the die and the list — and the text under it. */
-:is(.character-omen-scar, .notes-omen) .omen-row {
+.notes-omen .omen-row {
     display: flex;
     flex-direction: column;
     align-items: stretch;
     gap: 2px;
     margin-bottom: 4px;
 }
-:is(.character-omen-scar, .notes-omen) .omen-head {
+.notes-omen .omen-head {
     display: flex;
     align-items: center;
     gap: 6px;
 }
 
-/* The grid supplies row spacing; drop the per-row margin inside it. */
-.character-traits .trait-row {
-    margin-bottom: 0;
-}
-
-.character-traits .trait-label,
-:is(.character-omen-scar, .notes-omen) .omen-label {
+/* On its heading row the die follows the label, as a Bond's does: the label
+   keeps its own width and never shrinks. */
+.notes-omen .omen-label {
     flex: 0 0 auto;
-    min-width: 96px;
     font-weight: bold;
     margin-bottom: 0;
-}
-/* On its heading row the die follows the label, as a Bond's does. */
-:is(.character-omen-scar, .notes-omen) .omen-head .omen-label { min-width: 0; }
-
-:is(.character-omen-scar, .notes-omen) .omen-label {
     display: flex;
     align-items: center;
     gap: 4px;
 }
 
 .character-traits .trait-input,
-:is(.character-omen-scar, .notes-omen) .omen-input {
+.notes-omen .omen-input {
     flex: 1 1 auto;
     min-width: 0;
 }
@@ -2336,8 +2171,8 @@ textarea.omen-input {
     font-family: inherit;
 }
 
-:is(.character-omen-scar, .notes-omen) .omen-roll,
-:is(.character-omen-scar, .notes-omen) .omen-pick,
+.notes-omen .omen-roll,
+.notes-omen .omen-pick,
 .character-traits .trait-roll {
     flex: 0 0 auto;
     cursor: pointer;
@@ -3688,10 +3523,6 @@ ol.combat-tracker li.combatant.cairn-drop-below {
     font-style: italic;
 }
 
-.container-empty-shop {
-    font-weight: bold;
-}
-
 /* Fatigue fills inventory slots; give those rows the Die of Fate's teal
    signature (an --ab-accent-wash tint plus the same --ab-accent glow) so a
    player can see at a glance how much of their load is fatigue. */
@@ -3707,12 +3538,6 @@ ol.combat-tracker li.combatant.cairn-drop-below {
 .cairn .description,
 .cairn .tab[data-tab="notes"] {
     padding-top: 12px;
-}
-
-:is(.character-omen-scar, .notes-omen) .omen-roll.disabled {
-    opacity: 0.4;
-    pointer-events: none;
-    cursor: default;
 }
 
 /* "Compatible with Cairn" badge + CC BY-SA attribution at the foot of the
@@ -5774,8 +5599,7 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
    as one (2026-11-20, user ask): page 1's Background label, and on Background
    & Notes the Bond heading, each question, the Description heading and Omen's
    label (it read in its own bold sans beside them), so each stands apart from
-   the text under it. Layout stays with each element; the npc bio-block's Omen
-   row, the same partial, is not under this sheet class and keeps its look. */
+   the text under it. Layout stays with each element. */
 .cairn-character-sheet .background-line .background-label,
 .cairn-character-sheet .cairn-left > .trait-sentence > .traits-label,
 .cairn-character-sheet :is(.bond-line, .question-line) > strong,
@@ -5972,7 +5796,8 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
 .cairn-character-sheet .cairn-ability.peril .cairn-ability-circle { border-color: var(--ab-peril); }
 .cairn-character-sheet .cairn-ability.peril .cairn-ability-circle input { color: var(--ab-peril); }
 
-/* The band under the abilities: Gold, Deprived, Panicked. */
+/* The band under the abilities: Gold alone (Deprived and Panicked sit in
+   .cairn-states in the vitals column since 2026-11-19). */
 .cairn-character-sheet .cairn-band {
     margin-top: 10px; padding-top: 8px; border-top: 2px solid var(--ab-line);
     display: flex; flex-direction: column; gap: 6px;
@@ -5981,8 +5806,6 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
 .cairn-character-sheet .cairn-band .band-row { display: flex; align-items: center; gap: 8px; }
 .cairn-character-sheet .cairn-band .band-label { flex: 0 0 84px; margin: 0; font-weight: bold; font-variant: small-caps; }
 .cairn-character-sheet .cairn-band .gold-input { width: 96px; text-align: right; font-size: 16px; }
-.cairn-character-sheet .cairn-band .deprived-check,
-.cairn-character-sheet .cairn-band .panicked-check { margin: 0; }
 /* The trait sentence, first in the left column: under the full-width rule
    and above STR (round 4, user ask 2026-11-19; under Gold in round 3), in
    the background description's size and face (13px; dev:sheet-rail compares

@@ -263,7 +263,8 @@ table above changes in one column: **Gold now follows the role too.**
   the vitals and the row below. Fix: the vitals line takes `margin-top: auto`,
   pinning HP/Gold flush with the portrait's foot exactly the way the character
   sheet's 1fr slack row already does. (The `.npc-name-section` grid-pinning
-  rules in cairn.css are dead — no template renders that class.)
+  rules in cairn.css were dead — no template rendered that class — and were
+  deleted in the 2026-12-14 refactor survey, batch 3.)
 - **Edges are managed from either end, by the Warden only.** A thing's (and
   mount's) Connections tab shows its upward keeper as a row, gains a
   "Connect to…" picker while unconnected (= attach ME to a keeper: same edge,
