@@ -23,7 +23,7 @@
  */
 
 import { chromium } from "playwright";
-import { FOUNDRY_URL, VIEWPORT, dismissChrome, joinAsGM, watchErrors, watchdog } from "./lib.mjs";
+import { VIEWPORT, dismissChrome, joinAsGM, watchErrors, watchdog } from "./lib.mjs";
 
 const ok = (label, detail = "") => console.log(`  ok    ${label.padEnd(28)} ${detail}`);
 const fail = (label, detail = "") => { console.log(`  FAIL  ${label.padEnd(28)} ${detail}`); failures++; };
@@ -32,11 +32,8 @@ let failures = 0;
 const browser = await chromium.launch();
 
 // The fleet's hang guard (review #34 finding 25): without it a hang runs to
-
 // the runner's 65-minute cap, skips every restore, and the box is never
-
 // marked suspect. A bound on a hang, not a timing claim.
-
 watchdog(600000, "content-overlay probe", () => browser.close());
 const page = await browser.newPage({ viewport: VIEWPORT });
 const errors = watchErrors(page);

@@ -410,7 +410,30 @@ export const explodingDamageFormula = (formula) => {
  * @param {Roll} roll  an evaluated roll
  * @returns {Promise<Roll>}
  */
-export const explodeKeptPoolDie = async (roll) => keptPoolExplosion(roll);
+const explodeKeptPoolDie = async (roll) => {
+  const { OperatorTerm, PoolTerm } = foundry.dice.terms;
+  const pool = roll?.terms?.length === 1 ? roll.terms[0] : null;
+  if (!(pool instanceof PoolTerm)) return roll;
+  const kept = pool.results.findIndex((r) => r?.active);
+  const member = pool.rolls?.[kept];
+  const die = member?.dice?.length === 1 ? member.dice[0] : null;
+  const faces = Number(die?.faces);
+  const cap = explosionCap(faces);
+  // EVERY die of the kept member at its maximum (review #35): a summed member
+  // (`{2d6,1d4}kh`, a hand-written additive weapon) shares ONE cap between its
+  // dice, as the same 2d6 does unshielded (`2d6x2`); reading only its first
+  // die lost a six on the second. Each maximum spends one of the cap and adds
+  // one die; the rest of the cap is the chain's.
+  const tops = (die?.results ?? []).filter((r) => r?.active && r.result === faces).slice(0, Math.max(0, cap));
+  if (!tops.length || cap < 1) return roll;
+  for (const top of tops) top.exploded = true;
+  const rest = cap - tops.length;
+  const n = tops.length;
+  const chain = await new Roll(rest > 0 ? `${n}d${faces}x${rest}=${faces}` : `${n}d${faces}`).evaluate();
+  // An OperatorTerm is born evaluated (dice/terms/operator.mjs), so the three
+  // are all evaluated, which is what Roll.fromTerms requires.
+  return Roll.fromTerms([pool, new OperatorTerm({ operator: "+" }), ...chain.terms]);
+};
 
 /**
  * Settle a keep-highest pool after it is rolled: on a TIE the FIRST member
@@ -438,32 +461,7 @@ export const settleKeptPool = async (roll, { explode = false } = {}) => {
       [a.discarded, b.discarded] = [b.discarded, a.discarded];
     }
   }
-  return explode ? keptPoolExplosion(roll) : roll;
-};
-
-const keptPoolExplosion = async (roll) => {
-  const { OperatorTerm, PoolTerm } = foundry.dice.terms;
-  const pool = roll?.terms?.length === 1 ? roll.terms[0] : null;
-  if (!(pool instanceof PoolTerm)) return roll;
-  const kept = pool.results.findIndex((r) => r?.active);
-  const member = pool.rolls?.[kept];
-  const die = member?.dice?.length === 1 ? member.dice[0] : null;
-  const faces = Number(die?.faces);
-  const cap = explosionCap(faces);
-  // EVERY die of the kept member at its maximum (review #35): a summed member
-  // (`{2d6,1d4}kh`, a hand-written additive weapon) shares ONE cap between its
-  // dice, as the same 2d6 does unshielded (`2d6x2`); reading only its first
-  // die lost a six on the second. Each maximum spends one of the cap and adds
-  // one die; the rest of the cap is the chain's.
-  const tops = (die?.results ?? []).filter((r) => r?.active && r.result === faces).slice(0, Math.max(0, cap));
-  if (!tops.length || cap < 1) return roll;
-  for (const top of tops) top.exploded = true;
-  const rest = cap - tops.length;
-  const n = tops.length;
-  const chain = await new Roll(rest > 0 ? `${n}d${faces}x${rest}=${faces}` : `${n}d${faces}`).evaluate();
-  // An OperatorTerm is born evaluated (dice/terms/operator.mjs), so the three
-  // are all evaluated, which is what Roll.fromTerms requires.
-  return Roll.fromTerms([pool, new OperatorTerm({ operator: "+" }), ...chain.terms]);
+  return explode ? explodeKeptPoolDie(roll) : roll;
 };
 
 /**
@@ -518,8 +516,9 @@ export const explosionCap = (faces) => Math.max(0, Math.floor(Number(faces) / 2)
  * @param {Object} [o]
  * @param {Boolean} [o.pc]    a player character's roll
  * `explodeKept` is true for a keep-highest pool under the exploding option:
- * the caller rolls `formula` and hands the roll to `explodeKeptPoolDie`
- * (keep first, then explode — user ruling 2026-11-20).
+ * the caller rolls `formula` and hands the roll to `settleKeptPool` with
+ * `explode`, which explodes the kept die (`explodeKeptPoolDie`; keep first,
+ * then explode — user ruling 2026-11-20).
  *
  * @return {{formula: String, maneuver: Boolean, explodeKept: Boolean}}
  */
@@ -2159,40 +2158,6 @@ export const formatCount = (key, n, data = {}) => {
     : inLang(key) ? key
       : game.i18n.has(specific) ? specific : key;
   return game.i18n.format(chosen, { n, ...data });
-};
-
-/**
- * @param {String} str
- * @param {Object} data
- * @return {String}
- */
-export const formatString = (str, data = {}) => {
-  const fmt = /\{[^}]+\}/g;
-  str = str.replace(fmt, (k) => {
-    return data[k.slice(1, -1)];
-  });
-  return str;
-};
-
-/* V10/V9 compatibility */
-/**
- * @param {Object} dropData
- * @return {Promise<{actor: CairnActor, item: CairnItem}>}
- */
-export const getInfoFromDropData = async (dropData) => {
-  const itemFromUuid = dropData.uuid ? await fromUuid(dropData.uuid) : null;
-  const actor = itemFromUuid
-    ? itemFromUuid.actor
-    : dropData.sceneId
-    ? game.scenes.get(dropData.sceneId).tokens.get(dropData.tokenId).actor
-    : game.actors.get(dropData.actorId);
-
-  const item = actor
-    ? itemFromUuid
-      ? itemFromUuid
-      : actor.items.get(dropData.data._id)
-    : itemFromUuid;
-  return { actor, item };
 };
 
 /**

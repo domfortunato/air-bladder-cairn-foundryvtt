@@ -109,11 +109,6 @@ export const containerClassSlots = (cls) => CONTAINER_CLASSES[cls]?.slots ?? 0;
  *  Lives on the same table as art, label and capacity so they cannot drift. */
 export const containerClassRole = (cls) => CONTAINER_CLASSES[cls]?.role ?? "";
 
-/** Is this class a CREATURE? Derived from role, not stored beside it — a second
- *  boolean saying "companion" would be a second thing to drift. A mule gets a
- *  stat block, a barrel gets 0/0. */
-export const containerClassAnimate = (cls) => containerClassRole(cls) === "companion";
-
 /**
  * Classify a container / transport. Keyed on the NAME first (so "Handcart" and
  * "Cart" differ), then falling back on transportKind for exotic names — the
@@ -234,8 +229,6 @@ export const SPELLBOOK_ICON = P("spellbook");
  * 2026-07-28 SVG swap.
  */
 export const TOOLS_ICON = P("tools");
-/** Default art for a bare, hand-made container actor. */
-export const CONTAINER_ICON = P("chest");
 
 /**
  * Actor art by type, for the PACK IMPORTER (tools/import/item-icons.mjs) — the

@@ -5,20 +5,20 @@
  * the sheet because nothing here has a UI: the hook is the whole feature.
  *
  *   1. A text, URL or file dragged onto the bar THREW. `getDragEventData`
- *      returns `{}` for anything that is not JSON (text-editor.mjs:875-885),
- *      `getInfoFromDropData` initialises the resolved document to NULL, and the
+ *      returns `{}` for anything that is not JSON (TextEditor.getDragEventData),
+ *      the drop's resolved document is NULL when there is no uuid, and the
  *      guard tested `!== undefined` — so null passed it and `.name` was read off
  *      null. The call was unawaited, so it surfaced as an unhandled rejection
  *      naming nothing.
  *   2. A RollTable got a macro that opens its SHEET. Core branches on RollTable
- *      and builds one that DRAWS (`Hotbar#_onDrop`); the system's catch-all
+ *      and builds one that DRAWS (`Hotbar#onDragDrop`); the system's catch-all
  *      swallowed that branch. This system ships encounter, spell and Scars
  *      tables.
  *   3. A LOCKED bar accepted the drop. Before 14.368 core tested the hook's
  *      return value BEFORE its own lock check and `assignHotbarMacro` never
  *      consults `locked`, so `return false` skipped the only enforcement there
  *      was. Core tests the lock first on every supported build (14.368 on,
- *      `Hotbar#_onDrop`), so a locked bar never reaches the hook and the
+ *      `Hotbar#onDragDrop`), so a locked bar never reaches the hook and the
  *      system's own guard is gone (review #36). The REAL drop below now
  *      witnesses core's lock end to end: it has no system fix to defeat.
  *
@@ -218,7 +218,7 @@ try {
   check("...that DRAWS from the table, not one that opens its sheet",
     /\.draw\(\)/.test(table.command ?? "") && !/toggleDocumentSheet/.test(table.command ?? ""),
     `command=${JSON.stringify(String(table.command).replace(/\n/g, " ").slice(0, 110))} — core branches on `
-    + "RollTable (Hotbar#_onDrop); the system's catch-all swallowed the branch, and this system ships "
+    + "RollTable (Hotbar#onDragDrop); the system's catch-all swallowed the branch, and this system ships "
     + "encounter, spell and Scars tables");
 
   /* ------------------------------------------------------------ 3. the lock */
@@ -238,7 +238,7 @@ try {
   check("a locked bar takes nothing",
     lockedDrop.after === lockedDrop.before && lockedDrop.unchanged,
     `macros ${lockedDrop.before} -> ${lockedDrop.after} slot ${lockedDrop.slotBefore} -> ${lockedDrop.slotId} `
-    + "— core tests the lock before it calls the hotbarDrop hook (Hotbar#_onDrop, 14.368 on), so the "
+    + "— core tests the lock before it calls the hotbarDrop hook (Hotbar#onDragDrop, 14.368 on), so the "
     + "system's hook should never have seen this drop; if this is red, core's order has moved again");
 
   /* ------------------------------------- 4. the positive controls still work */
@@ -256,7 +256,7 @@ try {
   // the same weapon handed the Warden a slot whose script the player controls,
   // run with the Warden's privileges on the next click. Core never finds
   // another user's macro by lookup: its derived drops always create a fresh one
-  // (Hotbar#_onDrop). The lookup now asks `isAuthor`, so this Warden drop must
+  // (Hotbar#onDragDrop). The lookup now asks `isAuthor`, so this Warden drop must
   // create the Warden's own macro and leave the planted one off the bar.
   check("precondition: a player to author the planted macro", !!fx.foreignId,
     "the world needs one non-GM user; without one this leg proves nothing");

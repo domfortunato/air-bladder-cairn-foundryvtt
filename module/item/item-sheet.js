@@ -430,8 +430,7 @@ export class CairnItemSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
     if (this.item.type === "background") {
       context.isGM = game.user.isGM;
       if (this.isEditable) await this._prepareBackgroundEditor(context);
-      // Only reachable when the sheet is NOT editable, so the flag was always true.
-      else await this._prepareBackgroundReadOnly(context, true);
+      else await this._prepareBackgroundReadOnly(context);
     }
     return context;
   }
@@ -443,15 +442,15 @@ export class CairnItemSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
    * from the frozen copy it carries. Unresolvable names still list, tagless.
    * @private
    */
-  async _prepareBackgroundReadOnly(context, localize) {
+  async _prepareBackgroundReadOnly(context) {
     context.startingGearRows = await Promise.all(
       (this.item.system.startingGear ?? []).map(async (g) => {
         if (g.itemData) {
-          return { name: localize ? t("item.name", g.name) : g.name, tags: gearTags(g.itemData.system, g.uses) };
+          return { name: t("item.name", g.name), tags: gearTags(g.itemData.system, g.uses) };
         }
         const doc = await resolveGearItem(g.name, { uses: g.uses });
         const tags = doc ? gearTags(doc.system, g.uses) : [];
-        return { name: localize ? t("item.name", g.name) : g.name, tags };
+        return { name: t("item.name", g.name), tags };
       })
     );
     // The Details tab's questions and options, localized — the template used to

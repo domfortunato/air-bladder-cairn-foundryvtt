@@ -1,4 +1,4 @@
-import { evaluateFormula, getInfoFromDropData, askDamageQuality, damageFormulaFor, damageQualityLabel, damageQualityKind, combatDamageFormula, settleKeptPool } from "./utils.js";
+import { evaluateFormula, askDamageQuality, damageFormulaFor, damageQualityLabel, damageQualityKind, combatDamageFormula, settleKeptPool } from "./utils.js";
 import { SETTINGS_NS } from "./settings.js";
 import { t, actorDisplayName, itemNamespaces } from "./i18n-content.js";
 import { handsBlock } from "./gear.js";
@@ -9,13 +9,21 @@ import { handsBlock } from "./gear.js";
  * @return {Promise.<void>}
  */
 export const createCairnMacro = async (data, slot) => {
-  const { item, actor } = await getInfoFromDropData(data ?? {});
+  // The dropped document, resolved by uuid alone: every drag of a stored
+  // document v14 core makes carries one. A drag with none (a FilePicker tile,
+  // a compendium pack, an unsaved document's `data`) reads as null, and so
+  // does a uuid that no longer resolves, never a throw.
+  // Not core's fromDropData, which builds a temporary document out of a
+  // `data` payload and would change what a uuid-less drop does.
+  const doc = data?.uuid ? await resolveUuid(data.uuid) : null;
+  const item = doc;
+  const actor = doc?.actor ?? null;
 
   if (data?.type !== "Item") {
-    // TRUTHINESS, not `!== undefined`. `getInfoFromDropData` initialises the
-    // resolved document to NULL when there is no uuid to resolve, and a text,
-    // URL or file dragged onto the hotbar reaches this hook as an object with
-    // no `type` and no `uuid` at all — so `null !== undefined` was true and the
+    // TRUTHINESS, not `!== undefined`. The resolved document is NULL when
+    // there is no uuid to resolve, and a text, URL or file dragged onto the
+    // hotbar reaches this hook as an object with no `type` and no `uuid` at
+    // all. The guard used to test `!== undefined`, so null passed it and the
     // next line read `.name` off null. It threw out of an unawaited call, which
     // is why it surfaced as an unhandled rejection naming nothing rather than
     // as a message anyone could act on (review #14).
@@ -61,7 +69,7 @@ export const createCairnMacro = async (data, slot) => {
   // name and command alone handed the Warden's bar a player-authored script the
   // player could then edit, run as the Warden on the next click; and the other
   // way round handed a player the Warden's macro they may not execute. Core
-  // never finds another user's macro by lookup (Hotbar#_onDrop's derived drops
+  // never finds another user's macro by lookup (Hotbar#onDragDrop's derived drops
   // always create one), and `isAuthor` is core's own test
   // (client/documents/macro.mjs). Script type too: a chat macro with this text
   // would post the command instead of running it.

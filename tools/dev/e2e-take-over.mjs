@@ -175,14 +175,6 @@ const fresh = (before) => page.evaluate(async ({ before, WORLD_BG_PACK }) => {
   };
 }, { before, WORLD_BG_PACK });
 
-/** Raise a tab and return its rendered root, the way a Warden reaches it. */
-const showTab = (tab) => page.evaluate(async (tab) => {
-  ui.sidebar.expand();
-  ui.sidebar.changeTab(tab, "primary");
-  await ui[tab].render({ force: true });
-  await new Promise((r) => setTimeout(r, 400));
-}, tab);
-
 /** Open one door and wait for ITS confirm (found by instance-id difference, never
  *  the first DialogV2 in the map — a closing one lingers there for its animation). */
 const openConfirm = (kind) => page.evaluate(async ({ kind, tab }) => {

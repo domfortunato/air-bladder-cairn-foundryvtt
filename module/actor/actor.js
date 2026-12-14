@@ -1085,7 +1085,6 @@ export class CairnActor extends Actor {
   prepareData() {
     super.prepareData();
 
-    this.system.useItemIcons = game.settings.get(SETTINGS_NS, "use-item-icons");
     // Who shows the Connections tab. CHARACTERS ONLY consume this now
     // (2026-08-02): the child end's single upward edge became a header line on
     // the npc sheet, and a tab whose count could only ever read (0) or (1) went
@@ -1126,16 +1125,6 @@ export class CairnActor extends Actor {
     // KEEP IT: they are creatures with stat blocks, and taking Fatigue off them
     // is a separate ruling nobody has made.
     this.system.showFatigue = !this.isThing;
-    // Both of these are now PERMANENTLY TRUE and no template reads either. They
-    // date from template.json, where `biography`/`description` could be absent or
-    // null; a TypeDataModel HTMLField initialises to "", which is neither. That is
-    // how the NPC sheet ended up rendering two editors on its Description tab (an
-    // always-true `{{#if system.showBio}}` above an always-true
-    // `{{#if system.showDesc}}`) — fixed 2026-07-29 by rendering one, ungated.
-    // Do not build a new conditional on these; they cannot be false.
-    this.system.showBio = (this.system.biography !== undefined && this.system.biography !== null);
-    this.system.showDesc = (this.system.description !== undefined && this.system.description !== null);
-
 
     // A hireling shares the character's inventory/armor/HP model wholesale --
     // slots, coins-as-slots, encumbrance, derived armor. Only the sheet differs.
@@ -1180,11 +1169,12 @@ export class CairnActor extends Actor {
       : Math.min(3, Math.max(derivedArmor, storedBase));
     this.system.slotsUsed = this.calcSlotsUsed();
     this.system.slotsMax = this.calcCurrentMaxSlots();
-    this.system.encumbered =
-      this.system.slotsUsed >= this.calcCurrentMaxSlots();
+    this.system.encumbered = this.system.slotsUsed >= this.system.slotsMax;
     this.system.maybeTooMuchGold = false;
 
-    this.system.containerObjects = this.connectedActors();
+    // The Connected list is not derived here: the sheet asks connectedActors()
+    // at render time, since nothing re-prepares this actor when another one
+    // connects to it or is deleted.
     // The connection-line label ("Hired by…" / "Connected to…" / "Formerly
     // connected to…") is NOT derived here any more (2026-08-02): it names the
     // KEEPER, and nothing re-prepares this document when the keeper is renamed,
@@ -1212,7 +1202,6 @@ export class CairnActor extends Actor {
       ? game.i18n.format("CAIRN.GoldTip", { n: this.system.coinsPerSlot })
       : game.i18n.localize("CAIRN.GoldTipWeightless");
     this.system.goldSlots = this._calcGoldSlots();
-    this.system.hasGoldThreshold = this.system.coinsPerSlot > 0;
 
     if (this.system.encumbered) {
       // Being encumbered zeroes HP (Cairn 2e) — for whoever lives by the
@@ -1785,7 +1774,8 @@ export class CairnActor extends Actor {
    * Computing the list from the child's own `connectedTo` deletes that entire
    * class: there is one place the fact is stored, so it cannot disagree with
    * itself, and a deleted actor simply stops appearing. It costs one pass over
-   * `game.actors` per prepare, which is nothing next to the bookkeeping it removes.
+   * `game.actors` per call (the sheet makes one a render), which is nothing next
+   * to the bookkeeping it removes.
    *
    * The legacy `system.containers` array used to be unioned in for worlds built
    * before this. It went with `keeper` when the `container` type was retired

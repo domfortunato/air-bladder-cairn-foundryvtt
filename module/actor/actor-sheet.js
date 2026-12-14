@@ -494,7 +494,6 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       rollAge: owned(mayRandomize(CairnActorSheet.#onRollAge)),
       rollOmen: owned(mayRandomize(CairnActorSheet.#onRollOmen)),
       pickOmen: owned(mayRandomize(CairnActorSheet.#onPickOmen)),
-      rollTrait: owned(mayRandomize(CairnActorSheet.#onRollTrait)),
       // The Traits window (round 4, 2026-11-19; a person npc's too since
       // 2026-11-20): the pen at the end of the trait sentence. Creation
       // surface like the dice it holds, so mayRandomize as well as owned (the
@@ -1166,28 +1165,28 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
     // Live model, not `toObject(false)`: a TypeDataModel resolves that against the
     // SCHEMA, so prepareData's derived values (slotsUsed, slotsMax, encumbered,
-    // armor, coinsPerSlot, containerObjects, goldSlots, showBio…) never reach the
-    // template and each renders blank with no error anywhere. Spreading the live
+    // armor, coinsPerSlot, goldSlots…) never reach the template and each
+    // renders blank with no error anywhere. Spreading the live
     // model yields stored + derived together as one plain object.
     //
     // Plain COPIES, deliberately: the content-localization pass below rewrites
     // item names and descriptions for display, and must never touch the documents.
     context.system = { ...this.actor.system };
-    // Recomputed at RENDER time, not taken from prepareDerivedData.
+    // Asked for at RENDER time; prepareData doesn't derive it.
     //
     // The Connected list is derived from other actors' `connectedTo`, and nothing
     // re-prepares THIS actor when a different one is created, connected or
-    // deleted — Foundry only re-prepares the document that changed. So the
-    // prepared copy goes stale the moment a background grants a mount or a
-    // purchase lands, and the tab shows the previous state until something else
-    // happens to touch the owner. Rebuilding it here costs one pass over
-    // game.actors per render and cannot be stale by construction.
+    // deleted — Foundry only re-prepares the document that changed. So a copy
+    // prepared there would go stale the moment a background grants a mount or
+    // a purchase lands, and the tab would show the previous state until
+    // something else happened to touch the owner. Asking here costs one pass
+    // over game.actors per render and cannot be stale by construction.
     context.system.containerObjects = this.actor.connectedActors();
     // The Connections rows, decorated with what THIS user may do to each —
     // unlink needs both ends (the sheet actor and the row's), so it is a
     // per-row fact no single context flag can carry. The template iterates
-    // these; containerObjects above stays because other derived surfaces
-    // (slot math, worn rows) still read it.
+    // these; containerObjects above stays for the Connections tab's count
+    // (the tab tips, below).
     context.connectionRows = context.system.containerObjects.map((c) => ({
       uuid: c.uuid,
       // Display-only: a connected Sack/Mule is an Actor doc, which the extractor
@@ -1644,9 +1643,8 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         tab.tip = game.i18n.format("CAIRN.Tab.InventoryCount",
           { used: this.actor.system.slotsUsed, max: context.slotsMaxLabel });
       } else if (tab.id === "containers") {
-        // context.system's list, re-derived for THIS render: the actor's own
-        // copy is from its last prepareData, and a mount connecting writes
-        // nothing to the keeper, so it would read the old count.
+        // context.system's list, asked for in THIS render: a mount connecting
+        // writes nothing to the keeper, so no prepared copy could keep count.
         tab.tip = `${game.i18n.localize(tab.label)} (${context.system.containerObjects?.length ?? 0})`;
       } else {
         tab.tip = game.i18n.localize(tab.label);
@@ -5885,35 +5883,6 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   }
 
   /**
-   * Die beside each trait pick-list (2026-09-05, user ask): re-roll ONE trait
-   * off the same table its <select> lists — the row's key travels on the
-   * anchor, and the table comes from the same role mapping the rows were
-   * built from (_traitTableMapping), so the die and the dropdown cannot
-   * disagree about a trait's source. rollTextItems is generation's own path,
-   * so a per-row roll and a full generate are the same event one trait wide.
-   * A missing or exhausted table answers "" — bail rather than blanking the
-   * stored trait (the omen die's review-#21 rule).
-   *
-   * NOTHING REACHES THIS NOW. No sheet template has drawn a trait die since
-   * 2026-11-20, when a person npc's pick-lists followed the character's into
-   * the Traits window, and that window's die is its own action
-   * (#onEditTraits). Removing it is a change of its own, not made yet.
-   * @this {CairnActorSheet}
-   */
-  static async #onRollTrait(event, target) {
-    event.preventDefault();
-    const key = target?.dataset.key;
-    const ref = this._traitTableMapping()[key];
-    if (!ref) return;
-    const rolled = (await rollTextItems({ [key]: ref }))[key];
-    if (!rolled) return;
-    // A ROLL, not a hand edit, so no change-log card (review #34 finding 57):
-    // the Roll Character checklist writes the same field with the same flag,
-    // and the setting's hint promises rolled generation is never logged.
-    await this.actor.update({ [`system.traits.${key}`]: rolled }, { abNoStatusCard: true });
-  }
-
-  /**
    * The Traits window (round 4, user ask 2026-11-19, for the character; a
    * person npc's since 2026-11-20): the pen at the end of the trait sentence
    * opens every trait's picker and die, templates/parts/trait-grid.html
@@ -5923,18 +5892,20 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    * traits the window is about to write.
    *
    * A DIE IN THE WINDOW WRITES NOTHING: it rolls its row's table through
-   * generation's own path (rollTextItems, the #onRollTrait logic), sets the
-   * window's select (adding the option when the value is off its list) and
-   * marks the key rolled. Save then writes what changed in up to two updates:
-   * the rolled keys with `abNoStatusCard` (review #34 finding 57 — a roll is
-   * never logged), the hand-picked ones without it, logged as the old select
-   * edit was. A hand pick on a rolled row makes it hand-picked again.
+   * generation's own path (rollTextItems), sets the window's select (adding
+   * the option when the value is off its list) and marks the key rolled.
+   * Save then writes what changed in up to two updates: the rolled keys with
+   * `abNoStatusCard` (review #34 finding 57 — a roll is never logged), the
+   * hand-picked ones without it, logged as the old select edit was. A hand
+   * pick on a rolled row makes it hand-picked again.
    *
    * Content: an ELEMENT, so DialogV2 takes our own rendered template without
    * cleanHTML; its nodes are serialized, so the change listener is wired in
    * `render` (the documented route). The die's `data-action="rollTrait"` is
-   * the window's own action (DialogV2 takes `actions` like any application):
-   * a click in the dialog never reaches the sheet's `rollTrait`.
+   * the window's own action (DialogV2 takes `actions` like any application).
+   * The sheet has no action of that name: no sheet template has drawn a
+   * trait die since 2026-11-20, and the sheet's own handler went with the
+   * refactor survey of 2026-12-14.
    *
    * Consequence, stated: with Creation Mode off (or player creation tools
    * off for a player) there is no pen, so a person's traits cannot be
@@ -5962,14 +5933,24 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       modal: true,
       content,
       actions: {
-        /** @this {foundry.applications.api.DialogV2} */
+        /**
+         * The die beside each pick-list (2026-09-05, user ask) rolls ONE trait
+         * off the same table its <select> lists: the row's key travels on the
+         * anchor, and the table comes from the role mapping the rows were
+         * built from (_traitTableMapping), so the die and the dropdown can't
+         * disagree about a trait's source. rollTextItems is generation's own
+         * path, so a per-row roll and a full generate are the same event one
+         * trait wide.
+         * @this {foundry.applications.api.DialogV2}
+         */
         async rollTrait(ev, target) {
           ev.preventDefault();
           const key = target?.dataset.key;
           const ref = sheet._traitTableMapping()[key];
           if (!ref) return;
           const value = (await rollTextItems({ [key]: ref }))[key];
-          // A missing or exhausted table answers "": keep the select as it is.
+          // A missing or exhausted table answers "": keep the select as it is,
+          // rather than blanking the trait (the omen die's review-#21 rule).
           if (!value) return;
           const select = [...this.element.querySelectorAll("select")].find((s) => s.name === `${FIELD}.${key}`);
           if (!select) return;
@@ -6834,6 +6815,12 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         ? game.items.fromCompendium(originalItem, { clearFolder: true, keepId })
         : originalItem.toObject();
       data.sort = 0;
+      // A drop that makes a new row lands unequipped, onto any actor (a unit
+      // that joins a stack above takes that stack's state). A thing's rows
+      // offer no hand to equip it: item.js derives isEquipable false there,
+      // and the weapon, armor and spellbook sheets disable their box on it
+      // (the plain item sheet's box isn't gated). A mount's barding arrives
+      // unworn and the recipient puts it on.
       foundry.utils.setProperty(data, "system.equipped", false);
       // The pile's "Where?" note is written only by the pile's own Drop
       // (review #34 finding 157), so a drag carries none in — off the pile, or
@@ -6845,12 +6832,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         ui.notifications.warn(game.i18n.localize("CAIRN.Notify.DropFailed"));
         return null;
       }
-      // Items inside a thing are stowed, never equipped. A mount is excluded on
-      // purpose — barding is equipped armor on a creature that has a stat block
-      // (barding handed over from another actor arrives unworn anyway, above,
-      // and the recipient puts it on).
       const patch = { "system.quantity": 1 };
-      if (this.actor.isThing) patch["system.equipped"] = false;
       // HANDED OVER, NOT GRANTED (review #34 finding 172). Core creates the
       // source's toObject() verbatim, grant tag included, and the recipient's
       // background/bond/question re-rolls delete tagged items with no

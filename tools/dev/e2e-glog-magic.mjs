@@ -74,7 +74,6 @@
 import { chromium } from "playwright";
 import { VIEWPORT, joinAsGM, watchErrors, watchdog, withSettings } from "./lib.mjs";
 
-const NS = "air-bladder";
 const CANON = "air-bladder.spellbooks";
 const GLOG = "air-bladder.spellbooks-glog";
 

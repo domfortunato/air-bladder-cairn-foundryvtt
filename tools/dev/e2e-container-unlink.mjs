@@ -97,7 +97,7 @@ try {
 
     /* ---- unlink: survives, disconnected, remembers whose it was ---- */
     const a = await mk();
-    const listedBefore = a.owner.system.containerObjects.length;
+    const listedBefore = a.owner.connectedActors().length;
     await a.owner.unlinkOwnedContainer(a.cart.uuid);
     a.owner.prepareData();
     const survivor = game.actors.get(a.cart.id);
@@ -106,7 +106,7 @@ try {
       askedOnce: asked === 1,
       stillExists: !!survivor,
       listedBefore,
-      listedAfter: a.owner.system.containerObjects.length,
+      listedAfter: a.owner.connectedActors().length,
       connectedTo: survivor?.system.connectedTo,
       formerly: survivor?.system.formerlyBelongedTo,
       label: await headerLabel(survivor),

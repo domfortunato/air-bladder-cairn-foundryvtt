@@ -64,7 +64,6 @@ const fail = (m) => { console.error(`  FAIL  ${m}`); failed = true; };
 const ok = (m) => console.log(`  ok    ${m}`);
 let priorSwitch = null;
 
-const NS = "air-bladder";
 const sampleJson = (patch = {}) => ({
   name: "ZZ KW Player E2E", background: "Kettlewright",
   strength: 10, strength_max: 10, dexterity: 8, dexterity_max: 8, willpower: 9, willpower_max: 9,

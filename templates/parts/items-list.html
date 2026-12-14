@@ -203,16 +203,15 @@
       </a>
       {{/if}}
 
-      {{! Equipping is a character-only affordance -- gear stowed in a container
-          is not to hand, so a container's rows never offer the toggle. }}
-      {{#unless container}}
+      {{! The hand shows only where item.system.isEquipable is true (item.js):
+          false on a thing's row (gear stowed in a container isn't to hand), on
+          a bound Grimoire page, and on a broken item. }}
       {{#if item.system.isEquipable}}
       <a class="item-control item-toggle-equipped {{ifPrint item.system.equipped 'equipped'}}" data-action="itemToggleEquipped"
         title="{{ifPrintElse item.system.equipped (localize 'CAIRN.ItemUnequip') (localize 'CAIRN.ItemEquip')}}">
         <i class="fas fa-hand-paper"></i>
       </a>
       {{/if}}
-      {{/unless}}
 
       {{#if item.system.canGive}}
       <a class="item-control item-give" data-action="itemGive" title="{{ localize 'CAIRN.Offer.GiveHint' }}"><i class="fas fa-hand-holding"></i></a>

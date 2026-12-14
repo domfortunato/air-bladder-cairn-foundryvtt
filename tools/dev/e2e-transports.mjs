@@ -132,7 +132,7 @@ try {
       // one of them landing. The owner's list is derived from `connectedTo`, so
       // "linked" and "listed" are the same fact read twice.
       keeperLinked: muleActor?.system.connectedTo === buyer.uuid,
-      listedOnBuyer: (buyer.system.containerObjects ?? []).some((c) => c.id === muleActor?.id),
+      listedOnBuyer: buyer.connectedActors().some((c) => c.id === muleActor?.id),
       paid: buyer.system.gold === goldBefore - mule.system.cost,
       // A mount carries its own pool: the buyer's own load must not change.
       buyerSlotsUnchanged: buyer.system.slotsUsed === slotsBefore,

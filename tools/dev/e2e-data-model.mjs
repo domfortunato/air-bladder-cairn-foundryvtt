@@ -15,7 +15,7 @@
  */
 
 import { chromium } from "playwright";
-import { FOUNDRY_URL, VIEWPORT, dismissChrome, joinAsGM, watchErrors, watchdog, trackCreatedActors, sweepCreatedActors } from "./lib.mjs";
+import { VIEWPORT, dismissChrome, joinAsGM, watchErrors, watchdog, trackCreatedActors, sweepCreatedActors } from "./lib.mjs";
 
 const ok = (label, detail = "") => console.log(`  ok    ${label.padEnd(20)} ${detail}`);
 const fail = (label, detail = "") => { console.log(`  FAIL  ${label.padEnd(20)} ${detail}`); failures++; };
@@ -24,11 +24,8 @@ let failures = 0;
 const browser = await chromium.launch();
 
 // The fleet's hang guard (review #34 finding 25): without it a hang runs to
-
 // the runner's 65-minute cap, skips every restore, and the box is never
-
 // marked suspect. A bound on a hang, not a timing claim.
-
 watchdog(600000, "data-model probe", () => browser.close());
 const page = await browser.newPage({ viewport: VIEWPORT });
 const errors = watchErrors(page);
@@ -68,7 +65,6 @@ const gen = await page.evaluate(async () => {
   return out;
 });
 
-const missing = (k) => gen.filter((g) => !g[k] && g[k] !== 0);
 if (gen.some((g) => g.error)) fail("all generated", gen.filter((g) => g.error).map((g) => g.bg).join(", "));
 else ok("all generated", `${gen.length} backgrounds`);
 

@@ -581,7 +581,7 @@ export const kettlewrightToActorData = async (json, { labels = null } = {}) => {
   for (const bond of bonds) {
     const entry = await findBondEntry(bond.description);
     if (entry) {
-      report.regranted = (report.regranted ?? 0) + retagGranted(items, entry.items, `bond:${bond.id}`);
+      retagGranted(items, entry.items, `bond:${bond.id}`);
     }
   }
   const omens = String(json.omens ?? "");
@@ -630,7 +630,7 @@ export const kettlewrightToActorData = async (json, { labels = null } = {}) => {
       bgTables.forEach((table, i) => {
         const opt = bestTextMatch(qa.answers[i], table?.options ?? [], (o) => o?.description ?? "");
         if (!opt) return;
-        report.regranted = (report.regranted ?? 0) + retagGranted(items, opt.items, `question:${i}`);
+        retagGranted(items, opt.items, `question:${i}`);
       });
     }
   }
@@ -641,7 +641,7 @@ export const kettlewrightToActorData = async (json, { labels = null } = {}) => {
   // Starting gear re-tags to the source generation gives it (`background`, or
   // `background-mundane` for Rations and light — backgroundGearSource), so a
   // Background re-roll replaces it instead of adding a second set beside it.
-  report.regranted = (report.regranted ?? 0) + retagGranted(items, bgGear, backgroundGearSource);
+  retagGranted(items, bgGear, backgroundGearSource);
   // A Barebones character's Rations, Torch, weapon, armor and additional gear
   // are its KIT (BAREBONES_KIT_SOURCE), which a Background or Starting gear
   // re-roll re-deals (redealBarebonesKit) — and which it deals a SECOND copy of
@@ -652,7 +652,7 @@ export const kettlewrightToActorData = async (json, { labels = null } = {}) => {
   // generator, so an item named on those tables IS its kit, not gear the player
   // chose. An item no table names stays `imported` and is never removed.
   if (contentSource === "barebones") {
-    report.regranted = (report.regranted ?? 0) + retagGranted(items, await barebonesKitNames(), BAREBONES_KIT_SOURCE);
+    retagGranted(items, await barebonesKitNames(), BAREBONES_KIT_SOURCE);
   }
 
   // Kettlewright's traits blob is a parseable sentence, not opaque prose: it maps

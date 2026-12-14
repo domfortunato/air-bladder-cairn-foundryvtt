@@ -33,11 +33,8 @@ let failures = 0;
 const browser = await chromium.launch();
 
 // The fleet's hang guard (review #34 finding 25): without it a hang runs to
-
 // the runner's 65-minute cap, skips every restore, and the box is never
-
 // marked suspect. A bound on a hang, not a timing claim.
-
 watchdog(600000, "container-link probe", () => browser.close());
 
 // Separate contexts: Foundry's session cookie is per origin, so two pages in one
@@ -150,7 +147,7 @@ const claim = await alicePage.evaluate(async ({ pcId, muleUuid }) => {
     return {
       isOwnerOfMule: (await fromUuid(muleUuid))?.isOwner ?? null,
       // The DERIVED list — there is no owner-side array to inspect any more.
-      connected: (pc.system.containerObjects ?? []).map((a) => a.uuid),
+      connected: pc.connectedActors().map((a) => a.uuid),
       notices,
       threw,
     };
@@ -236,7 +233,7 @@ try {
     // `connectedTo` write and nothing is written to the owner at all, so the
     // tab's contents are computed, never stored.
     pc.prepareData();
-    const container = (pc.system.containerObjects ?? []).at(-1) ?? null;
+    const container = pc.connectedActors().at(-1) ?? null;
     // A PLAYER's purchase cannot write ownership (server wall), so it rides the
     // sync flag: the live GM client answers with the CONNECTED shape. Poll for
     // the settled state — default OBSERVER, Alice OWNER, flag gone — not the
@@ -469,7 +466,7 @@ const connected = await gmPage.evaluate(async () => {
   });
   const stranger = await Cls.create({ name: "ZZ Unconnected", type: "npc" });
   owner.prepareData();
-  const listed = (owner.system.containerObjects ?? []).map((a) => a.name);
+  const listed = owner.connectedActors().map((a) => a.name);
   // The SOURCE, not the prepared object: prepareData is free to hang anything
   // it likes on `system`, so only `_source` answers "is this in the schema".
   const legacyField = "containers" in (owner._source.system ?? {});
@@ -477,16 +474,16 @@ const connected = await gmPage.evaluate(async () => {
   // Disconnecting must remove it with no second write anywhere.
   await horse.update({ "system.connectedTo": "" });
   owner.prepareData();
-  const afterUnlink = (owner.system.containerObjects ?? []).map((a) => a.name);
+  const afterUnlink = owner.connectedActors().map((a) => a.name);
 
   // And a DELETED actor must simply stop appearing -- the case that used to
   // leave a dangling uuid rendering as a blank row.
   await horse.update({ "system.connectedTo": owner.uuid });
   owner.prepareData();
-  const beforeDelete = (owner.system.containerObjects ?? []).length;
+  const beforeDelete = owner.connectedActors().length;
   await horse.delete();
   owner.prepareData();
-  const afterDelete = (owner.system.containerObjects ?? []).length;
+  const afterDelete = owner.connectedActors().length;
 
   const ids = [owner.id, stranger.id];
   for (const id of ids) await game.actors.get(id)?.delete().catch(() => {});

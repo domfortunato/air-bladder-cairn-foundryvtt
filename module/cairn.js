@@ -243,14 +243,14 @@ Hooks.once("ready", () => {
   if (game.user.isGM) setTimeout(() => { prewarmGenerationPacks(); }, 3000);
   Hooks.on("hotbarDrop", (bar, data, slot) => {
     // A locked bar never reaches this hook: core tests the lock and returns
-    // before it calls `hotbarDrop` (`Hotbar#_onDrop`) on every supported build,
+    // before it calls `hotbarDrop` (`Hotbar#onDragDrop`) on every supported build,
     // so the lock is core's rule alone and nothing here repeats it.
     // Let Foundry place an existing Macro normally; only Items (and other
     // documents) get a Cairn hotbar wrapper. Without this, dragging a Macro made
     // a wrapper that opened the macro's own edit sheet instead of running it.
     if (data?.type === "Macro") return true;
     // A RollTable too, and it is the same bug one document type along: core
-    // builds a macro that DRAWS from the table (`Hotbar#_onDrop`), the wrapper
+    // builds a macro that DRAWS from the table (`Hotbar#onDragDrop`), the wrapper
     // below builds one that opens its SHEET. This system ships encounter, spell
     // and Scars tables, so a Warden dragging one to the bar wants to roll it.
     // Nothing ever recorded a reason to override core here — the wrapper's
@@ -4608,20 +4608,11 @@ Hooks.on("renderChatMessageHTML", (message, html, data) => {
   }
 });
 
+// The sheets' partials are not preloaded here: the actor sheet's
+// _configureRenderParts lists them under its form part's `templates`, which
+// core loads before each render (HandlebarsApplicationMixin#_preRender), and
+// no other template includes them.
 const configureHandleBar = () => {
-  // Pre-load templates
-  const templatePaths = [
-    "systems/air-bladder/templates/parts/items-list.html",
-    "systems/air-bladder/templates/parts/container-list.html",
-    "systems/air-bladder/templates/parts/bio-block.html",
-  ];
-
-  foundry.applications.handlebars.loadTemplates(templatePaths);
-
-  Handlebars.registerHelper("toLowerCase", function (str) {
-    return str.toLowerCase();
-  });
-
   Handlebars.registerHelper("boldIf", function (cond, options) {
     return cond
       ? "<strong>" + options.fn(this) + "</strong>"
@@ -4660,10 +4651,6 @@ const configureHandleBar = () => {
 
   Handlebars.registerHelper("isNotNull", function (val) {
     return val !== null && val != undefined;
-  });
-
- Handlebars.registerHelper("isFatigue", function (val) {
-    return val === FATIGUE_NAME;
   });
 
   // The display prefix for a spellbook row — "Spellbook — " for a book,
@@ -4745,11 +4732,6 @@ const configureHandleBar = () => {
       options.fn(this) +
       "</span>"
       : options.fn(this);
-  });
-
-  Handlebars.registerHelper("hidden", function (val) {
-    if (val) return "display: none";
-    return "";
   });
 };
 

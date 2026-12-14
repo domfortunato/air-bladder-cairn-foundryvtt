@@ -21,6 +21,11 @@
  * localize output is not the served file's value means that part of the file
  * did not load. Asserted over the whole file, plus a floor on its size so an
  * emptied-but-valid file cannot pass (witness: --min-keys 99999 must red).
+ *
+ * And the CONTENT overlay (lang/content/es.json, item, monster and table text)
+ * must load through the system's own fetch: off in English, on after the
+ * reload, and off again for one load pointed at a missing file (refactor
+ * survey 2026-12-14, OFFER-15).
  */
 import { chromium } from "playwright";
 import { FOUNDRY_URL, VIEWPORT, joinAsGM, watchErrors, watchdog } from "./lib.mjs";
@@ -36,8 +41,26 @@ let failures = 0;
 const ok = (l, d = "") => console.log(`  ok    ${l.padEnd(44)} ${d}`);
 const fail = (l, d = "") => { console.log(`  FAIL  ${l.padEnd(44)} ${d}`); failures++; };
 
+// The CONTENT overlay (lang/content/es.json) is a second fetch, made by
+// loadContentOverlay on i18nInit (refactor survey 2026-12-14, OFFER-15: no
+// probe read the real fetch; the overlay probes plant theirs). Read through the
+// system's own module instance: the same URL the system loaded resolves to it.
+const overlayLoaded = () => page.evaluate(async () => {
+  const { contentLocalized } = await import(`/systems/${game.system.id}/module/i18n-content.js`);
+  for (let i = 0; i < 50 && !contentLocalized(); i++) await new Promise((r) => setTimeout(r, 200));
+  return contentLocalized();
+});
+
 try {
   await joinAsGM(page);
+  const overlayInEnglish = await page.evaluate(async () => {
+    const { contentLocalized } = await import(`/systems/${game.system.id}/module/i18n-content.js`);
+    return { lang: game.i18n.lang, loaded: contentLocalized() };
+  });
+  overlayInEnglish.lang === "en" && overlayInEnglish.loaded === false
+    ? ok("precondition: no content overlay in English", JSON.stringify(overlayInEnglish))
+    : fail("precondition: no content overlay in English", `${JSON.stringify(overlayInEnglish)} — the leg below `
+      + "can't tell a loaded overlay from one that was never off");
   await page.evaluate(() => game.settings.set("core", "language", "es"));
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForFunction(() => globalThis.game?.ready === true, null, { timeout: 90000 });
@@ -78,9 +101,38 @@ try {
   r.differing > r.count / 2
     ? ok("the translations are actually Spanish", `${r.differing}/${r.count} differ from en`)
     : fail("the translations are actually Spanish", `only ${r.differing}/${r.count} differ from en — an en copy loaded`);
+
+  (await overlayLoaded())
+    ? ok("the content overlay loaded", "lang/content/es.json, by the system's own fetch")
+    : fail("the content overlay loaded", "contentLocalized() stayed false — item, monster and table text stays English");
   errors.length === 0
     ? ok("zero console errors")
     : fail("zero console errors", errors.slice(0, 5).join(" | "));
+
+  // WITNESS, in-page, AFTER the console check (its 404 logs one): with the
+  // overlay file missing, the same load must leave the overlay off, so the leg
+  // above reads the real fetch and nothing else. `foundry.utils` is a module
+  // namespace and can't be shadowed, so the LANGUAGE is: a plain property on
+  // game.i18n, pointed at a file that doesn't exist for one load, put back and
+  // the overlay reloaded from a finally. Nothing in the world is written.
+  const witness = await page.evaluate(async () => {
+    const mod = await import(`/systems/${game.system.id}/module/i18n-content.js`);
+    const real = game.i18n.lang;
+    let off;
+    try {
+      game.i18n.lang = "zz-probe-none";
+      await mod.loadContentOverlay();
+      off = mod.contentLocalized() === false;
+    } finally {
+      game.i18n.lang = real;
+      await mod.loadContentOverlay();
+    }
+    return { off, back: mod.contentLocalized(), lang: game.i18n.lang };
+  });
+  witness.off && witness.back && witness.lang === "es"
+    ? ok("witness: a missing overlay file leaves it off", JSON.stringify(witness))
+    : fail("witness: a missing overlay file leaves it off", `${JSON.stringify(witness)} — the leg above would pass `
+      + "whatever the fetch did");
 } catch (e) {
   fail("probe threw", `${e.name}: ${e.message}`);
 } finally {

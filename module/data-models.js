@@ -17,7 +17,7 @@
  *
  * 2. **Derived values are NOT declared and must not be.** `prepareData` assigns
  *    around thirty computed properties onto `this.system` (`slotsUsed`, `encumbered`,
- *    `armor`, `coinsPerSlot`, `containerObjects`, …). Assigning a non-schema property
+ *    `armor`, `coinsPerSlot`, `goldSlots`, …). Assigning a non-schema property
  *    onto a DataModel instance is the documented Foundry pattern; `toObject()`
  *    serialises schema fields only, so derived values correctly never persist.
  *    Declaring one would turn it into stored state and reintroduce the

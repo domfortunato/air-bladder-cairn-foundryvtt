@@ -46,9 +46,7 @@ export const loadContentOverlay = async () => {
   if (lang === "en") return;
   const url = `systems/${game.system.id}/lang/content/${lang}.json`;
   try {
-    const data = foundry.utils?.fetchJsonWithTimeout
-      ? await foundry.utils.fetchJsonWithTimeout(url)
-      : await (await fetch(url)).json();
+    const data = await foundry.utils.fetchJsonWithTimeout(url);
     if (data && typeof data === "object") OVERLAY = data;
   } catch (_) {
     OVERLAY = null; // no overlay for this language yet — English everywhere

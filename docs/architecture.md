@@ -150,7 +150,7 @@ learning:
 |---|---|---|
 | 24 | `i18n-content.js` | the content-translation overlay; every displayed name goes through it |
 | 19 | `settings.js` | every behavioural switch |
-| 19 | `utils.js` | dice formulas, damage helpers, drag-and-drop plumbing, the Attack window and the "which one?" picker |
+| 19 | `utils.js` | dice formulas, damage helpers, the Attack window and the "which one?" picker |
 | 13 | `compendium.js` | every lookup into a compendium pack |
 | 12 | `gear.js` | gear resolution, loadout order, capacity verdicts, and what's in hand: held lights and books, Hands full, lighting and its chat card |
 | 10 | `character-generator.js` | generation, and the helpers other features borrow from it |
@@ -199,7 +199,7 @@ Six things carry roughly half the logic, and nothing routes around them.
    where Foundry's document model has to be understood properly rather than
    worked around.
 
-5. **`module/actor/actor-sheet.js` — the actor sheet.** 2,923 code lines,
+5. **`module/actor/actor-sheet.js` — the actor sheet.** 2,920 code lines,
    about 15% of all the logic in the system, in one class, and since
    2026-11-20 the one sheet every actor type and role opens in. It is the
    largest single thing to learn and the one most changes touch.
@@ -387,7 +387,7 @@ because they are the highest consequence per line.
 
 One thing worth reading early for its own sake: the two guard wrappers near the
 top of `actor-sheet.js`, `mayRandomize` and `owned`. Each takes a function and
-returns a wrapped one, and between them they are applied seventy-nine times,
+returns a wrapped one, and between them they are applied seventy-seven times,
 every one of them in the single action table just below.
 They are ordinary functions rather than arrow functions, deliberately, because
 the wrapped call needs Foundry's `this`. That one pattern explains a large
