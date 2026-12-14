@@ -115,7 +115,8 @@ const du = (dir) => {
 const mb = (bytes) => `${(bytes / 1048576).toFixed(1)} MB`;
 
 /**
- * Recursive copy that SKIPS what it cannot read instead of aborting.
+ * Recursive copy that SKIPS what it cannot read instead of aborting, and says
+ * exactly what it skipped.
  *
  * Foundry holds an exclusive handle on each pack's `LOCK` file while the server
  * runs, and `fs.cpSync` on the tree dies with EPIPE on the first one — which
@@ -123,21 +124,47 @@ const mb = (bytes) => `${(bytes / 1048576).toFixed(1)} MB`;
  * data is least likely to be at risk and least likely to be remembered. A
  * LevelDB `LOCK` is a zero-byte mutex and carries no data, so skipping it costs
  * nothing; the `.ldb`, `.log`, `MANIFEST` and `CURRENT` files are the content
- * and they copy fine open. A partial snapshot is a floor under the loss, not a
- * transactionally perfect image, and that is the right trade for a safety net.
+ * and they copy fine open.
+ *
+ * ANY OTHER SKIP IS DATA (refactor survey 2026-12-14, TOOLS-14). This used to
+ * catch every failure, count it as "locked" and exit 0, so a pack file that did
+ * not copy printed as a harmless lock, and `build:packs` went ahead on a
+ * snapshot missing part of the only copy of a Warden's edits (since review #34
+ * finding 19 the backup is the build's only protection on some branches). So
+ * every skip is recorded with its path and error code: a file named exactly
+ * `LOCK` is a lock skip; anything else, including a directory that could not be
+ * created or read, is a data skip, and a data skip under `packs/` fails the
+ * snapshot (see the end of this file).
+ * @returns {{locks: string[], data: {path: string, code: string}[]}}
  */
 const copyTree = (from, to) => {
-  let skipped = 0;
-  fs.mkdirSync(to, { recursive: true });
-  for (const e of fs.readdirSync(from, { withFileTypes: true })) {
-    const src = path.join(from, e.name);
-    const dst = path.join(to, e.name);
+  const skipped = { locks: [], data: [] };
+  const walk = (src, dst) => {
+    let entries;
     try {
-      if (e.isDirectory()) skipped += copyTree(src, dst).skipped;
-      else if (e.isFile()) fs.copyFileSync(src, dst);
-    } catch { skipped++; }
-  }
-  return { skipped };
+      fs.mkdirSync(dst, { recursive: true });
+      entries = fs.readdirSync(src, { withFileTypes: true });
+    } catch (err) {
+      skipped.data.push({ path: src, code: err.code ?? String(err) });
+      return;
+    }
+    for (const e of entries) {
+      const s = path.join(src, e.name);
+      const d = path.join(dst, e.name);
+      if (e.isDirectory()) { walk(s, d); continue; }
+      // A link (a junction too) or anything else that isn't a plain file isn't
+      // followed: recorded, never dropped without a word.
+      if (!e.isFile()) { skipped.data.push({ path: s, code: e.isSymbolicLink() ? "LINK, not followed" : "not a file" }); continue; }
+      try {
+        fs.copyFileSync(s, d);
+      } catch (err) {
+        if (e.name === "LOCK") skipped.locks.push(s);
+        else skipped.data.push({ path: s, code: err.code ?? String(err) });
+      }
+    }
+  };
+  walk(from, to);
+  return skipped;
 };
 
 const snapshots = () =>
@@ -147,16 +174,40 @@ const snapshots = () =>
     .sort()
     .reverse();
 
+// A snapshot that failed for missing pack data is renamed with this suffix (see
+// the end of this file), so neither the pruning below nor a person restoring
+// "the newest one" can take it for a complete one.
+const PARTIAL = "_PARTIAL";
+const isPartial = (name) => name.endsWith(PARTIAL);
+
 if (has("--list")) {
   const all = snapshots();
   if (!all.length) console.log(`no snapshots under ${DEST}`);
-  for (const s of all) console.log(`  ${s.padEnd(40)} ${mb(du(path.join(DEST, s)))}`);
+  for (const s of all) {
+    console.log(`  ${s.padEnd(40)} ${mb(du(path.join(DEST, s)))}${isPartial(s) ? "  PARTIAL, see its README.txt" : ""}`);
+  }
   process.exit(0);
 }
 
-const prune = () => {
+/**
+ * KEEP COMPLETE snapshots, and never fewer. A partial one doesn't count toward
+ * KEEP: counted, it would push a complete snapshot out on the next good run,
+ * and a few refused builds in a row would push out several. Partials are kept
+ * while they are newer than the oldest complete snapshot kept, and KEEP of
+ * them at most, so refused retries can't fill the disk.
+ * @param {boolean} [partialsOnly] a failed run's prune: partials beyond KEEP
+ *   go, and nothing complete is touched
+ */
+const prune = (partialsOnly = false) => {
   const all = snapshots();
-  for (const old of all.slice(KEEP)) {
+  const complete = all.filter((s) => !isPartial(s));
+  const partials = all.filter(isPartial);
+  const oldestKept = complete.length >= KEEP ? complete[KEEP - 1] : null;
+  const drop = [
+    ...(partialsOnly ? [] : complete.slice(KEEP)),
+    ...partials.filter((s, i) => i >= KEEP || (!partialsOnly && oldestKept && s < oldestKept)),
+  ];
+  for (const old of drop) {
     fs.rmSync(path.join(DEST, old), { recursive: true, force: true });
     console.log(`  pruned   ${old}`);
   }
@@ -176,17 +227,44 @@ const dir = path.join(DEST, label ? `${stamp}_${label}` : stamp);
 fs.mkdirSync(dir, { recursive: true });
 if (!VALIDATION) console.log(`  warning  no validation world found under ${GHTEST_WORLDS}`);
 let total = 0;
+// Every data file that did not copy, by source. Any under packs/ makes this a
+// PARTIAL snapshot of the one source the pack build relies on.
+const missed = [];
 for (const { name, from } of SOURCES) {
   if (!fs.existsSync(from)) { console.log(`  skipped  ${name.padEnd(28)} (not present: ${from})`); continue; }
   const to = path.join(dir, name);
-  const { skipped } = copyTree(from, to);
+  const { locks, data } = copyTree(from, to);
   const size = du(to);
   total += size;
-  console.log(`  saved    ${name.padEnd(28)} ${mb(size)}${skipped ? `  (${skipped} locked file(s) skipped)` : ""}`);
+  console.log(`  saved    ${name.padEnd(28)} ${mb(size)}${locks.length ? `  (${locks.length} LOCK file(s) skipped)` : ""}`);
+  for (const d of data) {
+    const rel = path.relative(from, d.path).split(path.sep).join("/");
+    missed.push({ source: name, rel: rel ? `${name}/${rel}` : `${name}/`, code: d.code });
+    console.log(`  MISSED   ${missed.at(-1).rel}  (${d.code})`);
+  }
 }
+const packsMissing = missed.filter((m) => m.source === "packs");
+const worldsMissing = missed.filter((m) => m.source !== "packs");
+
+// A data file under packs/ that did not copy fails the snapshot: exit 1, which
+// packs.mjs's backupOrRefuse turns into REFUSING TO BUILD. The partial snapshot
+// is kept (it is still a floor under the loss) under a name ending _PARTIAL,
+// and only older partials are pruned, so it never rotates a complete snapshot
+// out of the last KEEP, on this run or a later one. A world file that did not
+// copy is named above and in README.txt and leaves the exit code alone: the
+// pack build does not rely on the world copies.
+const partial = packsMissing.length > 0;
 
 fs.writeFileSync(path.join(dir, "README.txt"),
   `Air Bladder snapshot ${stamp}${label ? ` (${label})` : ""}\n\n`
+  + (partial
+    ? "PARTIAL SNAPSHOT: these files under packs/ could not be copied:\n"
+      + packsMissing.map((d) => `  ${d.rel}  (${d.code})\n`).join("") + "\n"
+    : "")
+  + (worldsMissing.length
+    ? "INCOMPLETE WORLD COPY: these world files could not be copied:\n"
+      + worldsMissing.map((d) => `  ${d.rel}  (${d.code})\n`).join("") + "\n"
+    : "")
   + "packs/                  -> copy back into the repo as packs/, then run\n"
   + "                           `npm run extract:packs` to fold the content into\n"
   + "                           src/packs/ YAML where git can see it.\n"
@@ -197,5 +275,30 @@ fs.writeFileSync(path.join(dir, "README.txt"),
   + "Stop Foundry before restoring anything: LevelDB holds a lock and a restore\n"
   + "under a running server produces a corrupt mix of both states.\n");
 
+if (partial) {
+  // Renamed so --list, the pruning and a person restoring "the newest one" all
+  // see what it is. If the rename itself fails, README.txt still says so.
+  let kept = dir;
+  try {
+    fs.renameSync(dir, `${dir}${PARTIAL}`);
+    kept = `${dir}${PARTIAL}`;
+  } catch { /* kept under its plain name; README.txt says PARTIAL */ }
+  console.log(`snapshot ${path.relative(FOUNDRY, kept)} — ${mb(total)}`);
+  const codes = new Set(packsMissing.map((d) => d.code));
+  const hints = [
+    (codes.has("EBUSY") || codes.has("EPERM") || codes.has("EACCES"))
+      && "  EBUSY/EPERM/EACCES: something holds those files or denies reading them. Close what holds them and retry.",
+    codes.has("ENOSPC") && `  ENOSPC: the disk under ${DEST} is full. Free space there and retry.`,
+    codes.has("ENOENT")
+      && "  ENOENT: files changed while they were copied (Foundry compacting a pack). Stop Foundry and retry.",
+    [...codes].some((c) => /LINK|not a file/.test(c))
+      && "  LINK / not a file: something in packs/ isn't a plain folder or file. Replace it with the real thing.",
+  ].filter(Boolean);
+  console.error(`\nPARTIAL SNAPSHOT — ${packsMissing.length} data file(s) under packs/ could not be copied (listed above`
+    + " as MISSED packs/...). The snapshot is kept but proves nothing about those files, and no complete snapshot"
+    + ` was pruned.${hints.length ? `\n\n${hints.join("\n")}` : ""}`);
+  prune(true);
+  process.exit(1);
+}
 console.log(`snapshot ${path.relative(FOUNDRY, dir)} — ${mb(total)}`);
 prune();

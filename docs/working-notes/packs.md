@@ -13,6 +13,11 @@ The rule itself, and EXTRACT BEFORE YOU BUILD, stay in CLAUDE.md (Deliberate dev
     doesn't read the pack), so the refusal survives the extract its advice asks
     for. An unreadable one (an empty or half-deleted folder) says to move it out
     of `packs/` by hand, not to `--force`.
+  - The backup the build relies on fails (exit 1) when any data file under
+    `packs/` doesn't copy; a skipped `LOCK` file is harmless and doesn't count.
+    The failed snapshot is kept as `<stamp>_PARTIAL` and doesn't count toward the
+    24 complete ones kept. A world file that doesn't copy is named in README.txt
+    and leaves the exit code alone.
   - Drift that survives normalization is a REAL write — classify it before
     `--force`. A probe updating a pack doc in place leaves schema defaults; fix the
     data, do not widen `FOUNDRY_FILLED`.
