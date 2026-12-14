@@ -27,9 +27,12 @@
  *   suppression — a flagged update posts nothing; regenerateNpc (the real
  *                 machinery path: deleteAll + create + update) posts nothing.
  *                 The DAMAGE path is not driven here: its writes carry
- *                 abNoStatusCard at source (damage.js:125,149,487 — the same
- *                 flag this probe proves suppresses), and clicking the real
- *                 Apply button is dev:enc-damage / dev:hazard territory.
+ *                 abNoStatusCard at source, the same flag this probe proves
+ *                 suppresses (`Damage.applyToTarget`'s ability-pool and HP/STR
+ *                 writes, and `_rollScarsTable`'s scar checklist write;
+ *                 `_showDetails` and `_showAbilityDetails` post the status
+ *                 card after the damage card), and clicking the real Apply
+ *                 button is dev:enc-damage / dev:hazard territory.
  *   action header — Rest and Restore, driven through the REAL button and
  *                 confirm dialog, name themselves on the card; a hand edit
  *                 stays anonymous; a non-whitelisted key renders no header

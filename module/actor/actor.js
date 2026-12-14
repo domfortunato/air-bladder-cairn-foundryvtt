@@ -38,7 +38,7 @@ const confirmDelete = (name, { windowId, type = "Item" } = {}) =>
   });
 
 /**
- * The three status bars that announce themselves in chat.
+ * The five status bars that announce themselves in chat.
  *
  * The SHEETS already render exactly these conditions as filled bars
  * (`.status-banner` + `.status-<key>`, `css/cairn.css`, built for
@@ -81,6 +81,30 @@ const STATUS_CARDS = {
 };
 
 /**
+ * A status card's line (its label and banner text, through
+ * `CAIRN.StatusBannerLine`) in the current client's language.
+ * @param {Object} spec  one STATUS_CARDS entry
+ * @returns {string}
+ */
+const statusBannerLine = (spec) =>
+  game.i18n.format("CAIRN.StatusBannerLine", { label: spec.label(), text: game.i18n.localize(spec.text) });
+
+/**
+ * Rebuild a status card's line in THIS viewer's language (renderChatMessageHTML).
+ * The flag is a KIND, looked up with hasOwn so a crafted value — "constructor",
+ * "__proto__" — finds no spec rather than an Object member; the strings come
+ * from the language files, never from the message.
+ * @param {ChatMessage} message
+ * @param {HTMLElement} html
+ */
+export const localizeStatusCard = (message, html) => {
+  const kind = message.getFlag("air-bladder", "statusCard");
+  if (typeof kind !== "string" || !Object.hasOwn(STATUS_CARDS, kind)) return;
+  const span = html.querySelector(".status-banner > span");
+  if (span) span.innerHTML = statusBannerLine(STATUS_CARDS[kind]);
+};
+
+/**
  * Post one status bar to chat.
  *
  * ONE builder with TWO callers, and that is deliberate rather than a compromise.
@@ -102,28 +126,12 @@ const STATUS_CARDS = {
  * world actor would miss.
  *
  * @param {Actor} actor
- * @param {"critical"|"stabilized"|"dead"} kind
+ * @param {"critical"|"stabilized"|"dead"|"paralyzed"|"delirious"} kind  a
+ *   STATUS_CARDS key
  * @param {TokenDocument|null} [token]  the token the caller acted on, which
  *   names and conceals the card; defaults to a synthetic actor's own
+ * @returns {Promise<ChatMessage|undefined>}
  */
-const statusBannerLine = (spec) =>
-  game.i18n.format("CAIRN.StatusBannerLine", { label: spec.label(), text: game.i18n.localize(spec.text) });
-
-/**
- * Rebuild a status card's line in THIS viewer's language (renderChatMessageHTML).
- * The flag is a KIND, looked up with hasOwn so a crafted value — "constructor",
- * "__proto__" — finds no spec rather than an Object member; the strings come
- * from the language files, never from the message.
- * @param {ChatMessage} message
- * @param {HTMLElement} html
- */
-export const localizeStatusCard = (message, html) => {
-  const kind = message.getFlag("air-bladder", "statusCard");
-  if (typeof kind !== "string" || !Object.hasOwn(STATUS_CARDS, kind)) return;
-  const span = html.querySelector(".status-banner > span");
-  if (span) span.innerHTML = statusBannerLine(STATUS_CARDS[kind]);
-};
-
 export const postStatusCard = async (actor, kind, token = actor?.token ?? null) => {
   const spec = STATUS_CARDS[kind];
   if (!spec || !actor) return;
@@ -436,7 +444,8 @@ export const localizeChangeLogCard = (message, html) => {
 };
 
 /**
- * Extend the base Actor entity by defining a custom roll data structure which is ideal for the Simple system.
+ * The system's Actor document class, one for every actor type (cairn.js sets
+ * it as `CONFIG.Actor.documentClass`).
  * @extends {Actor}
  */
 export class CairnActor extends Actor {
@@ -1031,10 +1040,15 @@ export class CairnActor extends Actor {
    * a scene are their own documents and are left alone.
    */
   #applyNpcTokenDefaults(changed) {
-    // flattenObject, so this reads the same whether the caller passed
-    // `{system: {role: "npc"}}` (the sheet, via expandObject) or the flat
-    // `{"system.role": "npc"}` (any API caller). getProperty would miss the
-    // second: it walks dot paths and cannot see a key that CONTAINS the dots.
+    // flattenObject is a leaf-key reader here, nothing more. A caller may write
+    // `{"system.role": "npc"}` flat, but v14 expands it before any `_preUpdate`
+    // sees it: `#preUpdateDocumentArray` runs the update through `cleanData`
+    // (client/data/client-backend.mjs:231, ahead of `_preUpdate` at :238),
+    // whose `expand` defaults to true (common/abstract/data.mjs:320), and every
+    // SchemaField level expands its dotted keys (common/data/fields.mjs:1084).
+    // Read in the shipped client, 14.368 to 14.371 (lines are 14.371's); not
+    // measured in-page. So `changed` arrives nested either way, and getProperty
+    // would read it just as well.
     const flat = foundry.utils.flattenObject(changed);
     // EITHER person role since 2026-08-20: an NPC and a hireling are both
     // somebody, and a Warden re-roling a monster into either wants the same
@@ -1065,7 +1079,8 @@ export class CairnActor extends Actor {
   }
 
   /**
-   * Augment the basic actor data with additional dynamic data.
+   * Derive the sheet-facing facts that follow from settings and role, then
+   * hand the character, hireling and npc types to `_prepareCharacterData`.
    */
   prepareData() {
     super.prepareData();
@@ -1133,7 +1148,11 @@ export class CairnActor extends Actor {
   }
 
   /**
-   * Prepare Character type specific data
+   * The rules model the character, hireling and npc types share, named for
+   * the character but run for all three: armor, slots, encumbrance and coin
+   * weight. Panic zeroes HP on all three while the panic rule is on;
+   * encumbrance zeroes it only for whoever lives by the player rules
+   * (`livesByPlayerRules`).
    */
   _prepareCharacterData() {
     // Armor is derived from equipped gear (calcArmor, capped at 3). A player can
@@ -1894,22 +1913,51 @@ export class CairnActor extends Actor {
   }
 
   /**
-   * Two jobs, in the one `_preUpdate` this class is allowed to have.
+   * Everything an update needs before it's written, in the one `_preUpdate`
+   * this class is allowed to have. The steps, in order:
    *
-   * **npc / hireling** — `#applyNpcTokenDefaults`, above (picking the NPC role
-   * gets the token defaults `_preCreate` gives one created that way),
-   * and the Kind defaults: typing a KNOWN `containerClass` brings its art and
-   * capacity, because `img` is a stored copy that no amount of derived data will
-   * move. Touch our own `icons/*.svg` and nothing else, so a Warden who picked
-   * their own art keeps it; idempotent, since a correct path is left alone.
-   * The Career defaults ride the same dispatch: a profession the 2e catalogue
-   * knows fills a still-zero day rate.
+   *  1. `super._preUpdate`, core's own (a new `img` carries into the
+   *     prototype token's art while that art is still the default,
+   *     common/documents/actor.mjs:171-175). A refusal ends it here.
+   *  2. Import Data: a wholesale `items` replacement (`recursive: false`)
+   *     goes through the item seam's arrival rules (`arrivingItemSources`).
+   *  3. `repointWholeWrite`: the same wholesale write's moved gallery art.
+   *  4. npc / hireling types only: `#applyNpcTokenDefaults`, above (becoming
+   *     a person gets the token defaults `_preCreate` gives one created as
+   *     one).
+   *  5. npc / hireling types only: the Kind defaults. Typing a KNOWN
+   *     `containerClass` brings its art and capacity, because `img` is a
+   *     stored copy that no amount of derived data will move. The art only
+   *     replaces one of our Kind glyphs (a CONTAINER_CLASSES icon) or
+   *     Foundry's default token, and only when the same update doesn't set
+   *     `img`, so a Warden who picked their own keeps it; the capacity only
+   *     fills a still-zero `slots` the update doesn't set. A synthetic actor
+   *     re-arted this way stashes its former picture (`formerKindArt`) for
+   *     `#restampMatchingTokenArt`.
+   *  6. npc / hireling types only: the Career default. A profession the 2e
+   *     catalogue knows fills a hireling's still-zero day rate.
+   *  7. The stashes `_onUpdate` reads back on every client, kept per document
+   *     id on `options.airBladder`: the former name (the rename also carries a
+   *     prototype still wearing the old name, in this same write), the former
+   *     prototype art, the former owner, the status transitions (alive,
+   *     critical, DEX and WIL above 0), the change log's old values, and the
+   *     change log's parent-carried item diffs.
    *
-   * **any type** — stash the former owner so `_onUpdate` can re-render the sheet
-   * a broken link just vanished from; and on Import Data's wholesale `items`
-   * replacement, the item seam's arrival rules (`arrivingItemSources`).
+   * The order matters in four places:
+   *  - The Kind defaults (5) come before the art stash (7). The stash only
+   *    sees a `prototypeToken.texture.src` already in `changed`, so the Kind's
+   *    new art has to be there for placed tokens to follow it.
+   *  - Import Data (2) comes before the item-diff stash (7), so the change log
+   *    reads the items this write will actually carry, not the file's.
+   *  - Every write into `changed` (steps 1 to 6, and the rename's prototype
+   *    name) comes before the status and change-log stashes flatten it. That
+   *    flatten is a snapshot, so a key set after it is invisible to both.
+   *  - The Career default (6) is awaited. It imports the catalogue
+   *    dynamically, and core awaits this method and then diffs `changed`
+   *    (client/data/client-backend.mjs:238, then the dry-run `updateSource` at
+   *    :248), so a day rate set after this method returns misses the write.
    *
-   * The `container` type had a third job here (re-art on a `transportKind`
+   * The `container` type had a job here too (re-art on a `transportKind`
    * change); it went with the type.
    * @override
    */
@@ -1937,8 +1985,10 @@ export class CairnActor extends Actor {
     // silently won — a duplicate method in a class body is not an error, the later
     // definition simply replaces the earlier, so the first became dead code that
     // still read like working code. Caught only by instrumenting the loaded
-    // prototype and seeing the wrong function body come back. The two concerns are
-    // type-exclusive, so they dispatch here rather than each owning a hook.
+    // prototype and seeing the wrong function body come back. (The two were the
+    // npc/hireling token defaults and the retired `container` type's re-art.)
+    // So every concern dispatches from here, by type where it needs to, rather
+    // than owning a hook of its own.
     if (["npc", "hireling"].includes(this.type)) {
       this.#applyNpcTokenDefaults(changed);
 
@@ -2046,9 +2096,10 @@ export class CairnActor extends Actor {
     // prototype-art change carries every placed token still wearing the FORMER
     // art, and a token whose picture someone set on purpose keeps it. Stashed
     // here for the same reason as formerName — by _onUpdate the old value is
-    // gone. Flattened because the sheet's art setters send the dotted key
-    // while the Kind stamp above sets the nested one; a transition, not a
-    // presence.
+    // gone. A transition, not a presence. The sheet's art setters send the
+    // dotted key, but by here it's nested like the Kind stamp's write above:
+    // v14's cleanData expands dotted keys before `_preUpdate` (see
+    // #applyNpcTokenDefaults). flattenObject just reads the leaf key.
     const protoArt = foundry.utils.flattenObject(changed ?? {})["prototypeToken.texture.src"];
     if (typeof protoArt === "string" && protoArt !== this.prototypeToken?.texture?.src) {
       stash.formerTokenArt = this.prototypeToken?.texture?.src;
@@ -2066,8 +2117,11 @@ export class CairnActor extends Actor {
     //
     // Death is the awkward one: there is NO dead flag — `dead` is DERIVED as
     // `STR <= 0` (the sheets compute it that way) — so "was it alive?" cannot be
-    // read back in _onUpdate and has to be captured here. Flattened for the
-    // reason the Kind block above flattens: an update may arrive keyed either way.
+    // read back in _onUpdate and has to be captured here. The flatten is a
+    // leaf-key reader: an update arrives nested whichever way its caller keyed
+    // it, because v14's cleanData expands dotted keys before `_preUpdate` (see
+    // #applyNpcTokenDefaults). It's taken after every write into `changed`
+    // above, and the change-log stash below reads it too.
     const statusFlat = foundry.utils.flattenObject(changed);
     if ("system.abilities.STR.value" in statusFlat) {
       stash.wasAlive = Number(this.system.abilities?.STR?.value) > 0;
@@ -2149,23 +2203,6 @@ export class CairnActor extends Actor {
       .catch((e) => console.error("Air Bladder | token art change after prototype art change failed", e));
   }
 
-  /**
-   * After a rename, carry every placed token still wearing the FORMER name
-   * along to the new one — every scene, linked or unlinked — and leave any
-   * token someone named on purpose alone (user ruling 2026-08-23; see the
-   * stash in _preUpdate). One batched write per scene, from the client that
-   * made the change: a token's permission level IS its actor's
-   * (common/documents/token.mjs:939-942, client token.mjs:272), so a player
-   * renaming their own character renames its tokens with no GM relay, and the
-   * `isOwner` filter drops the rare token this user could not write anyway.
-   * The target is the token's OWN actor's name — for an unlinked token that is
-   * the synthetic actor, refreshed by super._onUpdate before this runs, so a
-   * token wearing its delta's name is never "still the old name" and is
-   * skipped by the same test. A SYNTHETIC actor renamed through its token's
-   * sheet reaches here too (see _preUpdate) and owns exactly one token, its
-   * own. The three re-roll paths that used to rename the ACTIVE scene's
-   * tokens by hand ride this instead.
-   */
   /** This client's token renames still running, by actor id (`_onUpdate`). */
   static #tokenRenames = new Map();
 
@@ -2186,6 +2223,26 @@ export class CairnActor extends Actor {
     await Promise.all(ids.map((id) => CairnActor.#tokenRenames.get(id)));
   }
 
+  /**
+   * After a rename, carry every placed token still wearing the FORMER name
+   * along to the new one — every scene, linked or unlinked — and leave any
+   * token someone named on purpose alone (user ruling 2026-08-23; see the
+   * stash in _preUpdate). One batched write per scene, from the client that
+   * made the change: a token's permission level IS its actor's
+   * (common/documents/token.mjs:939-942, client token.mjs:272), so a player
+   * renaming their own character renames its tokens with no GM relay, and the
+   * `isOwner` filter drops the rare token this user could not write anyway.
+   * The target is the token's OWN actor's name — for an unlinked token that is
+   * the synthetic actor, refreshed by super._onUpdate before this runs, so a
+   * token wearing its delta's name is never "still the old name" and is
+   * skipped by the same test. A SYNTHETIC actor renamed through its token's
+   * sheet reaches here too (see _preUpdate) and owns exactly one token, its
+   * own. The three re-roll paths that used to rename the ACTIVE scene's
+   * tokens by hand ride this instead.
+   * @param {Object} stash  this document's `options.airBladder` entry
+   * @param {string} userId  the user who made the update
+   * @returns {Promise<void>}
+   */
   async #renameMatchingTokens(stash, userId) {
     const former = stash.formerName;
     if (former === undefined || former === this.name) return;
@@ -2357,9 +2414,9 @@ export class CairnActor extends Actor {
    * ticks (review #13 #21, user ruling — a torch marked down a tick belongs on
    * the ledger like a torch dropped), and since 2026-11-21 every other action
    * on an item (user ask, REVERSING review #13's exclusion of equipped and
-   * renames): Mark broken / repaired, equip / unequip (the hand, Hold shield,
-   * Hold light), a rename, the Bulky / Weightless / Shield boxes, a book bound
-   * into the Grimoire (AUDIT_ITEM_FLAGS). NOT a reorder (`sort`) or a
+   * renames): Mark broken / repaired, equip / unequip (the hand, or any of the
+   * three Equip badges), a rename, the Bulky / Weightless / Shield boxes, a
+   * book bound into the Grimoire (AUDIT_ITEM_FLAGS). NOT a reorder (`sort`) or a
    * description save — the user's two exclusions. Quantity rides the shared
    * Field line with the item's overlay name as the label; the rest have their
    * own keys. Old values come from the per-id stash

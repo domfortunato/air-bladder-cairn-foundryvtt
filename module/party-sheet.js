@@ -13,8 +13,9 @@
  * A PAGE OF THE WARDEN'S DASHBOARD since 2026-11-21 (user ask: the Party
  * sheet, Warden's Damage and the Dashboard in one window). This file holds the
  * table's data and the page's behaviour (`PartyPage`); the window, its rail,
- * the Dashboard's button and the hooks that redraw the page are
- * warden-dashboard.js's.
+ * the Dashboard's button, the hooks that redraw the page and three action
+ * handlers (a name opens its sheet, a held light's button puts it out, the
+ * bulk buttons hand over to `PartyPage#runBulk`) are warden-dashboard.js's.
  *
  * WARDEN ONLY. The button is drawn for a GM alone and `openWardenDashboard`
  * refuses a player — the missing button is the affordance, the refusal the
@@ -53,6 +54,9 @@ const CONNECTION_COLUMNS = [
   { role: "transport", col: "transports", key: "CAIRN.PartySheet.Transports", icon: "fa-horse" },
 ];
 
+/** A character, or a person npc (npc or hireling): the kinds that join. */
+export const isPartyKind = (a) => a?.type === "character" || PERSON_ROLES.includes(a?.npcRole);
+
 /**
  * The party: every character filed in the Party folder, and every NPC or
  * hireling filed there (2026-11-21, user ask: "If an NPC or Hireling is in
@@ -67,9 +71,6 @@ const CONNECTION_COLUMNS = [
  * own predicate rather than by type alone, as `isDroppedPile`'s callers do.
  * @returns {Actor[]}
  */
-/** A character, or a person npc (npc or hireling): the kinds that join. */
-export const isPartyKind = (a) => a?.type === "character" || PERSON_ROLES.includes(a?.npcRole);
-
 export const partyMembers = () => {
   const folder = findPartyFolder();
   if (!folder) return [];

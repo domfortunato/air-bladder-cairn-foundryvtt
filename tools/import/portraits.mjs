@@ -7,15 +7,17 @@
  * Two sibling folders hold the art, one image per character with matching
  * filenames in each:
  *
- *   character_portraits/<name>.webp   shown on the actor sheet (actor.img)
- *   character_tokens/<name>.webp      prepped token art (prototypeToken texture)
+ *   art/jon-aspeheim/portraits/<name>.webp   shown on the actor sheet (actor.img)
+ *   art/jon-aspeheim/tokens/<name>.webp      prepped token art (prototypeToken texture)
  *
- * The manifest is a plain list of the paired basenames. It exists because the
- * client cannot enumerate a server folder without the FILES_BROWSE permission,
- * and character generation runs player-side; shipping the list as data means
- * generation and the portrait gallery never need to browse the filesystem.
+ * The manifest is the two folders' system paths plus a plain list of the
+ * paired basenames. It exists because the client cannot enumerate a server
+ * folder without the FILES_BROWSE permission, and character generation runs
+ * player-side; shipping the list as data means generation and the portrait
+ * gallery never need to browse the filesystem.
  *
- * Art: CC BY 4.0, artist Jon Aspeheim (see the license.txt in each folder).
+ * Art: CC BY 4.0, artist Jon Aspeheim (see the one license.txt at
+ * art/jon-aspeheim/, which covers both folders).
  *
  * Re-runnable and byte-stable: the output is the sorted list of every portrait
  * that has a matching token, so adding art later is just a rerun. Any portrait

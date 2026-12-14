@@ -18,7 +18,7 @@
  * UNLIKE its siblings `game-icons.mjs` and `tlomdev.mjs`, these galleries are
  * PAIRED: every drawing ships twice, as a square portrait and as the
  * circle-cropped token drawn from it, exactly like Jon Aspeheim's
- * character_portraits/ + character_tokens/. That is the whole reason each is a
+ * art/jon-aspeheim/portraits/ + tokens/. That is the whole reason each is a
  * gallery of its own rather than another tlomdev-shaped category tree — a
  * tlomdev pick is its own token because there is no square to pair with, and
  * Lydia's circles have black corners that make a poor `actor.img`.
@@ -56,8 +56,9 @@
  * artwork — ShareAlike requires adaptations carry her licence, NC keeps
  * every use noncommercial.
  *
- * So the reason nothing here crops, rescales or recolours is HOUSE PRACTICE,
- * not a licence term. Keep it anyway. It is someone's original artwork, the
+ * So the reason nothing here crops or recolours, and only the token half is
+ * rescaled (down to TOKEN_SIZE, by user ruling), is HOUSE PRACTICE, not a
+ * licence term. Keep it anyway. It is someone's original artwork, the
  * artist is reachable, and "the licence would let us" is a poor answer to give
  * her. What it is NOT is a rule this file may cite as external.
  *
@@ -73,12 +74,12 @@
  *
  * SHIPPED SHAPE (what the picker browses):
  *
- *   lydia-comer/portraits/<Name>.webp            characters set
- *   lydia-comer/tokens/<Name>.webp
- *   lydia-comer/portraits-monsters/<Name>.webp   monsters set
- *   lydia-comer/tokens-monsters/<Name>.webp
- *   lydia-comer/CREDITS.md                       both sets' contents + attribution
- *   module/lydia-manifest.json                   { sets: { characters, monsters } }
+ *   art/lydia-comer/portraits/<Name>.webp            characters set
+ *   art/lydia-comer/tokens/<Name>.webp
+ *   art/lydia-comer/portraits-monsters/<Name>.webp   monsters set
+ *   art/lydia-comer/tokens-monsters/<Name>.webp
+ *   art/lydia-comer/CREDITS.md                       both sets' contents + attribution
+ *   module/lydia-manifest.json                       { sets: { characters, monsters } }
  *
  * Both halves are the same extension, so a set's `pairs` could in principle be
  * a bare name list the way portrait-manifest.json is. It stays a pair list: the
@@ -92,12 +93,14 @@
  * reason: an operation that is a pure function of the shipped files should not
  * depend on finding the original download again.)
  *
- * IT NEVER TOUCHES lydia-comer/ ITSELF, only the four subfolders. The parent
- * holds the LOGO — Airbladder01/02/06.webp (02 and 06 are the welcome window's
- * and the README's; the landing page that used 01 was retired 2026-11-19); the unused variants (03, 04, and the 07.jpg
- * wordmark) were removed 2026-08-04 by user ruling — and her licence file.
- * tlomdev.mjs rmSyncs its whole output folder; doing that here would delete
- * the logo, the licence and the site's header image. Airbladder* is excluded
+ * IT NEVER CLEARS art/lydia-comer/ ITSELF, only the four subfolders; the one
+ * file it writes in the parent is CREDITS.md. The parent also holds her licence
+ * file, welcome/ (the welcome window's two portraits) and the LOGO —
+ * Airbladder01/02/06.webp (02 and 06 are the welcome window's and the
+ * README's; the landing page that used 01 was retired 2026-11-19). The unused
+ * variants (03, 04, and the 07.jpg wordmark) were removed 2026-08-04 by user
+ * ruling. tlomdev.mjs rmSyncs its whole output folder; doing that here would
+ * delete the logo, the licence and those two portraits. Airbladder* is excluded
  * from ingest by name for the same reason — a wordmark is not gallery art.
  * The logo also stays ALL RIGHTS RESERVED: the CC relicence covers the
  * galleries, not the mark.

@@ -349,15 +349,17 @@ const reconcilePiles = async (canonical) => {
 
 /**
  * The pile, making it if it is not there yet. GM ONLY — every caller is already
- * running on the active GM's client, because that is the only client that can
- * write to it.
+ * running on a GM client (a GM's own drop, or the drop query's handler), because
+ * a GM is the only user who can write to it.
  *
- * IT CONVERGES, because "the active GM's client" is not one client. The guard
- * every broker here uses is `game.users.activeGM !== game.user`, which tests the
- * USER — and Foundry lets one Warden hold several sessions at once (a desktop
- * and a laptop, or two tabs), each of which answers `true` and each of which
- * runs this. Measured: with two Warden sessions open, one player's drop made
- * TWO piles and put a copy of the item in each; with three, three.
+ * IT CONVERGES, because more than one GM client can run it at once. A GM's own
+ * drop runs it on that GM's client, and a player's drop is a query to the active
+ * GM — a USER, whom Foundry lets hold several sessions at once (a desktop and a
+ * laptop, or two tabs); every session that runs `handlePileQuery` competes for
+ * the claim. Measured on the socket broadcast that query replaced in review #33,
+ * whose guard was `game.users.activeGM !== game.user`: with two Warden sessions
+ * open, one player's drop made TWO piles and put a copy of the item in each;
+ * with three, three.
  *
  * The create cannot be made safe on its own — see the fixed-id note below — so
  * this converges AFTERWARDS instead, through `reconcilePiles`. That matters

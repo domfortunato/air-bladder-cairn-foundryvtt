@@ -1,11 +1,33 @@
 # Content importers
 
-Every script here fetches from **`yochaigal/cairn`** (the Cairn SRD) at run time.
-Nothing reads another repo off the local disk, and nothing is snapshotted into a
-checked-in JSON: a rerun surfaces upstream changes rather than freezing whatever
-was true the day it was first run.
+Six importers — `barebones.mjs`, `marketplace.mjs`, `backgrounds-2e.mjs`,
+`npc-careers-2e.mjs`, `vald.mjs` and `reliquary.mjs` — fetch the Cairn SRD's
+markdown from **`yochaigal/cairn`** at run time. None of them
+reads a copy of the SRD off the local disk or out of a checked-in snapshot, so a
+rerun surfaces upstream changes rather than freezing whatever was true the day
+it was first run. The SRD's game text is CC BY-SA 4.0, Yochai Gal — attribution
+required, see the README.
 
-Game text is CC BY-SA 4.0, Yochai Gal — attribution required, see the README.
+The rest read something else:
+
+- **INLINE transcriptions** — `class-backgrounds.mjs`, `glog-spells.mjs`,
+  `glog-content.mjs` and `cairn-rules.mjs` carry their text in the script,
+  because the source has no machine-readable form. The script is the artifact
+  of record.
+- **`docs/*.md`** — `system-docs.mjs` mirrors the Warden guides into a journal
+  pack.
+- **This repo's own packs and shipped folders** — `mounts.mjs` (its numbers are
+  in the script; the beasts come from `src/packs/backgrounds-2e`),
+  `spell-tables.mjs`, the post-import steps (`background-items.mjs`,
+  `item-icons.mjs`, `table-icons.mjs`), the two art proposers, and
+  `portraits.mjs`, which lists the shipped portrait and token folders.
+- **Downloads you pass with `--src`** — `game-icons.mjs`, `tlomdev.mjs` and
+  `lydia-comer.mjs`. They aren't reproducible from the network, so the
+  committed art is the artifact of record.
+
+`icons.mjs` is the odd one out: it fetches the class icons from game-icons.net.
+And `tokens-from-png.mjs` isn't an importer at all; it re-encodes token art you
+drop into `new-tokens/`.
 
 ## Run order
 
@@ -29,7 +51,7 @@ The order matters three times, and every case is a silent failure rather than an
   authored with, so rows written before the documents they list were re-arted
   show the old art until it runs.
 
-These three are independent of the order above:
+These don't depend on the order above:
 
 ```
 node tools/import/backgrounds-2e.mjs # rewrite the 20 2e backgrounds' TEXT
@@ -39,12 +61,12 @@ node tools/import/glog-content.mjs      # the GLOG Mishaps table + player handou
 node tools/import/spell-tables.mjs      # the two spell tables — AFTER glog-content, which wipes tables-glog
 node tools/import/npc-careers-2e.mjs # module/npc-careers-2e.json
 node tools/import/portraits.mjs      # module/portrait-manifest.json
-node tools/import/game-icons.mjs --src <dir>   # game-icons/ + its manifest
+node tools/import/game-icons.mjs --src <dir>   # art/game-icons/ + its manifest
 ```
 
-`game-icons.mjs` is the one importer that is **not reproducible from this repo**:
-its input is a hand-curated download from game-icons.net, so which icons ship is
-a decision rather than a query. `art/game-icons/` and `art/game-icons/CREDITS.md` are
+Like `tlomdev.mjs` and `lydia-comer.mjs`, `game-icons.mjs` is **not reproducible
+from this repo**: its input is a hand-curated download from game-icons.net, so
+which icons ship is a decision rather than a query. `art/game-icons/` and `art/game-icons/CREDITS.md` are
 therefore the artifacts of record — committed, and rebuilt only when the
 curation changes. Point `--src` at the unpacked download.
 
@@ -59,13 +81,21 @@ curation changes. Point `--src` at the unpacked download.
 | `cairn-rules.mjs` | `journals-2e` (both entries; dir wiped whole) | INLINE — cairnrpg.com/second-edition/players-guide/ Overview & Principles + Core Rules (CC BY-SA 4.0, stated on every page); transcription VERBATIM, the script is the artifact of record |
 | `system-docs.mjs` | `journals-docs` (the in-game Warden guides; dir wiped whole) | `docs/*.md` per its ROSTER — **rerun after editing any mirrored guide**, or the journal copy a Warden reads is the stale one |
 | `vald.mjs` | `journals-vald` (one book entry, nine pages; dir wiped whole) | `second-edition/wardens-guide/vald.md` — throws on a link or a section-count change so an SRD edit forces a decision here |
+| `reliquary.mjs` | `reliquary` (each relic an ordinary item type with `system.relic: true`) | `second-edition/wardens-guide/reliquary.md` — a header qualifier outside the known grammar is reported and left out, never guessed at: the relic is still written without it, and the run exits 1 |
 | `spell-tables.mjs` | the "Spells — Canon (1d100)" table in `tables-2e` and the "Spells — GLOG" table in `tables-glog` (one file each, stable ids — the rest of both packs is untouched) | `src/packs/spellbooks` for canon; `spellbooks-glog` for GLOG — one document-uuid row per spellbook, alphabetical. These are the random-spell pool's shipped fallbacks (`module/config.js` `characterGenerator2e.spells`). **Run it after any extract, and after `glog-content.mjs`**: the table documents are importer-owned, so an extract that predates their first build sweeps the files |
 | `backgrounds-2e.mjs` | text fields of `backgrounds-2e` | `second-edition/backgrounds/*.md` (20 files) |
+| `background-items.mjs` | `background-items`: every item exactly one background grants (and nothing standard does), moved there out of `expeditionary-gear`, `tools`, `trinkets`, `weapons` and `armor` | `src/packs` itself. A post-import step: run it after an importer that authors gear into the type packs (`barebones.mjs` does). `background-items` has to stay in `CANONICAL_GEAR_PACKS` (`module/gear.js`), or the moved items stop resolving |
 | `marketplace.mjs` | `marketplace`, `market-goods`, `cost` on pool items | `second-edition/players-guide/marketplace.md` + `marketplace-descriptions.csv` |
 | `mounts.mjs` | `mounts-transports` (Containers / Mounts / Transports folders; dir wiped whole), the `Market: Transports & Containers` table in `marketplace` | self-contained (Barebones marketplace numbers), plus the beasts a 2e background grants, read from `src/packs/backgrounds-2e` |
 | `npc-careers-2e.mjs` | `module/npc-careers-2e.json` | `resources/hirelings.md` |
 | `portraits.mjs` | `module/portrait-manifest.json` | the shipped image folders |
+| `tokens-from-png.mjs` | `art/jon-aspeheim/tokens/*.webp`, replaced in place | PNGs you drop in `new-tokens/` (gitignored). It refuses, short of `--force`, unless the PNGs name exactly the shipped tokens (none missing, none extra) and each one has a portrait of the same name. Rerun `portraits.mjs` afterwards |
 | `game-icons.mjs` | `art/game-icons/` (2,275 svg + `CREDITS.md` + `license.txt`), `module/game-icons-manifest.json` | a curated game-icons.net download, via `--src` — or `--restamp`, which needs none |
+| `tlomdev.mjs` | `art/tlomdev/` (the artist's category folders, `kettlewright-portraits/`, `CREDITS.md`, `license.txt`), `module/tlomdev-manifest.json` | the itch.io download of "Tlomdev's Tokens" via `--src`, plus Kettlewright's portrait files via `--kw` — or `--to-webp`, which re-encodes the shipped tree and needs neither |
+| `lydia-comer.mjs` | `art/lydia-comer/`'s four gallery folders (`portraits`, `tokens`, `portraits-monsters`, `tokens-monsters`), `art/lydia-comer/CREDITS.md` and `module/lydia-manifest.json`. It never clears `art/lydia-comer/` itself, which also holds the logo and her licence | the artist's delivery folder via `--src` with `--set characters\|monsters`; with no `--src` it re-validates the shipped tree and regenerates the manifest and `CREDITS.md` from it, and `--to-webp` re-encodes the shipped tree |
+| `icons.mjs` | `icons/*.svg`, the class icons for gear, spellbooks, transports, containers and monsters | game-icons.net, fetched as SVG. Its mapping is the same table as `icons/CREDITS.md`: add a row to one, add it to the other |
+| `item-icons.mjs` | the top-level `img` of every doc in its item packs and `monsters` that has a class icon, set to that icon in `icons/`; an `img` outside this system's own `icons/` folder (`systems/air-bladder/icons`, `ICON_DIR` in `module/icons.js`), Foundry's `icons/svg/…` defaults included, counts as chosen by hand and is left alone unless you pass `--force`. Not `mounts-transports`, which `mounts.mjs` stamps itself | `module/icons.js`, the mapping the runtime uses. Run it after any pack re-import |
+| `table-icons.mjs` | the `img` of every document result in the system's RollTable packs (never a text result's, never the table's own) | the document each result points at; a row pointing at a world document falls back to a name match against the Item and Actor packs. Run it after `item-icons.mjs` and any pack re-import |
 | `monster-art.mjs` | the `img` and prototype-token art of `monsters` | the names themselves, matched against the gallery |
 | `item-art.mjs` | the `img` of `armor`, `expeditionary-gear`, `market-goods`, `reliquary`, `tools`, `trinkets`, `weapons` | the names themselves, matched against the gallery |
 

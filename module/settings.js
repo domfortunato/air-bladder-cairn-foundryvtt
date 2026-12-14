@@ -1069,21 +1069,6 @@ export const registerSettings = () => {
     onChange: rerenderActorSheets,
   });
 
-  // Today's weather, as the Warden called it. INTERNAL — it is a record of
-  // something that happened at the table, not a preference anybody configures,
-  // so it never appears in a menu and is exempt from the membership gate.
-  //
-  // Stored as {day, text} against the ABSOLUTE day number, which is what makes
-  // yesterday's weather go stale with no clearing step and no midnight hook.
-  //
-  // THE `onChange` IS LOAD-BEARING, and this is the contrast with the switch
-  // above. `enable-vald-calendar` deliberately has none: it is read once at
-  // `init` and needs a reload anyway. This one is read by three surfaces that
-  // are already on screen when it changes — the watch clock, the calendar
-  // window and the Dashboard's time band — and a world setting reaches other
-  // clients through its own change handler or not at all. Without it the new
-  // line appears on the Warden's screen alone, until something unrelated
-  // happens to re-render.
   // The welcome window opens by itself at each Warden login while this is on
   // (module/welcome.js; user ask 2026-11-19: ticked by default). Its one switch
   // is the box in the window's own footer, so it sits in no settings group.
@@ -1107,6 +1092,22 @@ export const registerSettings = () => {
     },
   });
 
+  // Today's weather, as the Warden called it. INTERNAL — it is a record of
+  // something that happened at the table, not a preference anybody configures,
+  // so it never appears in a menu and is exempt from the membership gate.
+  //
+  // Stored as {day, text} against the ABSOLUTE day number, which is what makes
+  // yesterday's weather go stale with no clearing step and no midnight hook.
+  //
+  // THE `onChange` IS LOAD-BEARING, and this is the contrast with
+  // `enable-vald-calendar`, registered with the hacks above, which
+  // deliberately has none: the calendar it picks is installed at `init`
+  // (game-time.js `installWorldCalendar`), so it needs a reload anyway. This
+  // one is read by three surfaces that are already on screen when it
+  // changes — the watch clock, the calendar window and the Dashboard's time
+  // band — and a world setting reaches other clients through its own change
+  // handler or not at all. Without it the new line appears on the Warden's
+  // screen alone, until something unrelated happens to re-render.
   game.settings.register(SETTINGS_NS, "vald-weather-today", {
     scope: "world",
     config: false,

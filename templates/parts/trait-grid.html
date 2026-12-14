@@ -1,10 +1,11 @@
 {{!-- The trait pick-lists: one row per trait, its die (Creation Mode only)
-      left of its select. ONE COPY, rendered in two places (round 4,
-      2026-11-19): the npc sheet's bio-block, inside its form, and the
-      character's Traits window (#onEditTraits), which the pen at the end of
-      the trait sentence opens. In the window the die's `rollTrait` action is
-      the window's own (it fills the select and writes nothing); on the npc
-      sheet it is the sheet's. Context: `traitRows`, `generationEnabled`. --}}
+      left of its select. Rendered in ONE place: the Traits window
+      (#onEditTraits), which the pen at the end of the trait sentence opens,
+      on the character's sheet since round 4 (2026-11-19) and a person npc's
+      since 2026-11-20. No sheet template includes it. The die's `rollTrait`
+      action is the window's own (it fills the select and writes nothing).
+      The window passes `generationEnabled` true: the pen that opens it is
+      Creation Mode's. Context: `traitRows`, `generationEnabled`. --}}
 <div class="trait-grid">
     {{#each traitRows}}
     <div class="trait-row">

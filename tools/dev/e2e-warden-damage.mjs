@@ -629,8 +629,9 @@ check("and its card reads no negative damage", JSON.stringify(pools.negKinds) ==
  *
  * The detail cards assembled `'<strong>' + label + '</strong>: '` in code,
  * which hands a translator the nouns and keeps the punctuation — the exact
- * shape faction-generator.js:91-95 records as forbidden. The lines now go
- * through CAIRN.DamageCardLine and CAIRN.StatusBannerLine whole.
+ * shape the "One key per WHOLE LINE" comment in faction-generator.js's
+ * `buildFaction` records as forbidden. The lines now go through
+ * CAIRN.DamageCardLine and CAIRN.StatusBannerLine whole.
  *
  * Byte-identical English output means "the card contains the formatted key"
  * is satisfied by the OLD concatenation too, so that assertion cannot witness

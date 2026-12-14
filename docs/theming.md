@@ -19,9 +19,10 @@ if ( !this.options.classes.includes("theme-dark") && !isSetup )
   this.options.classes.push("themed", "theme-light");
 ```
 
-**ApplicationV2 does not.** A V2 sheet inherits the scheme from `<body>`, which
-`Game##configureUI` sets from the player's Colour Scheme setting, falling back to the
-browser's `prefers-color-scheme` (`client/game.mjs:1849-1855`).
+**ApplicationV2 does not.** A V2 sheet inherits the scheme from `<body>` (unless the viewer
+picks a theme for it in Configure Sheet, below), which `Game#configureUI` sets from the
+player's Colour Scheme setting, falling back to the browser's `prefers-color-scheme`
+(`client/game.mjs:1868-1874`, 14.371).
 
 So for as long as a sheet was AppV1, dark mode could not reach it, and the stylesheet was
 free to assume parchment — which it did, in about a hundred places. Porting a sheet to
@@ -68,14 +69,39 @@ The dark block is scoped deliberately:
 ```
 
 Two things about that selector were load-bearing while the migration was half done. The
-port is finished (no AppV1 sheet is left in `module/`), and the selector is still written
-this way:
+port is finished (no AppV1 sheet is left in `module/`), and both still are, because v14
+tags windows `theme-light` inside a dark `<body>` on purpose:
 
-- **It is not on `<body>`.** Custom properties inherit. An AppV1 window force-tags *itself*
-  `theme-light` while still living inside a dark `<body>`, so tokens set on body would leak
-  into a sheet that is demonstrably still on parchment.
-- **`:not(.theme-light)`** is what excludes those windows. It can be deleted once no AppV1
-  sheet is left.
+- **It is not on `<body>`.** Custom properties inherit, so tokens set on body would leak
+  into any window tagged `theme-light` inside a dark `<body>`, and that window is on
+  parchment. AppV1 still does it to its windows (the lines quoted above), and Air Bladder
+  has none left. v14 also does it on purpose to three kinds (read in the 14.371 client):
+  - a sheet the viewer set to Light in Configure Sheet. The per-sheet theme is stored in
+    the client-scope `core.sheetThemes` setting (registered in `client/game.mjs:1279`), so
+    each viewer's choice is their own, and `DocumentSheetV2#_initializeApplicationOptions`
+    (`client/applications/api/document-sheet.mjs:124-125`) adds `themed theme-light` from
+    `DocumentSheetConfig.getSheetThemeForDocument`
+    (`client/applications/apps/document-sheet-config.mjs:338-350`);
+  - a popped-out sidebar tab or a compendium window, which take the *interface* scheme
+    while `<body>` takes the applications one (`Game#configureUI`,
+    `client/game.mjs:1876-1895`; `AbstractSidebarTab#_onRender`,
+    `client/applications/sidebar/sidebar-tab.mjs:195-198`). `Game#configureUI` also tags
+    a popped-out camera view (`CameraPopout`) that way, but only if the view is open when
+    it runs;
+  - a single message opened with Pop Out Message, which is `themed theme-light` always
+    (`ChatPopout`'s `DEFAULT_OPTIONS`, `client/applications/sidebar/apps/chat-popout.mjs:32`).
+    The popped-out chat log is a sidebar tab, so the bullet above covers it.
+- **`:not(.theme-light)`** is what excludes those windows, and it's permanent. Without it
+  the dark scheme's near-white ink lands on a parchment window. It tests the element
+  itself, not its ancestors, so a `.chat-message` under a dark `<body>` takes the dark
+  values even inside an always-light message pop-out. A chat tile is parchment in both
+  schemes, which is why anything on one that has to read there uses a pinned `-chat`
+  token.
+
+`dev:theme` won't catch the guard going: it never builds a light window inside a dark
+`<body>`. Its `configureUI` passes set the applications and interface schemes to the same
+value, its sheet passes flip `<body>`'s class by hand and re-tag only an AppV1 window to
+match, and it never sets a sheet theme or opens a pop-out.
 
 ## The two exceptions to "no literal colours"
 

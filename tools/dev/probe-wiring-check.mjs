@@ -216,7 +216,7 @@ batchDestructures.length === 0
 // ("Torch <the Old>") then cuts the toast short, and allowed markup in a name
 // is rendered. Review #20 fixed three sites and wrote the rule down in one
 // file; review #36 found fifty more, the newest a day old. So this holds it,
-// over module/ (the one check here that reads the system and not the probes):
+// over module/ (one of the two checks here that read the system, not the probes):
 // `ui.notifications.<level>("CAIRN.Key", { format: {...} })`, always. It sees
 // the direct call, a ternary of two, and a variable formatted first; a
 // function that RETURNS a formatted sentence for a caller to show is out of
@@ -240,6 +240,32 @@ for (const f of moduleFiles) {
 formattedToasts.length === 0
   ? ok("no toast in module/ is handed to core already formatted (key + {format}, so a name prints as typed)")
   : fail(`${formattedToasts.length} toast(s) built with game.i18n.format — core cleans the whole sentence as HTML; pass the key and { format: {...} }:\n         ${formattedToasts.join("\n         ")}`);
+
+// A DOCBLOCK SITS ON THE FUNCTION IT DESCRIBES. A `/** … */` with another
+// `/**` on the very next line describes nothing where it is. It's usually
+// what's left when something is inserted between a docblock and the function
+// it was written for: the upper block then reads as the newcomer's, and its
+// own function goes bare. 31678549 and 657a0939 (both review #34) moved such
+// blocks back onto their functions, but not every one: at 685b3660 there were
+// ten pairs in seven files, four of them already there when 657a0939 landed.
+// A correct-sounding comment on contradicting code reads as verification
+// (CLAUDE.md), so this holds it, over module/. Only the very next line
+// counts: a docblock, a blank line and then another is how a file or section
+// header sits above the first declaration here, and neither fix pass moved
+// one of those. Indentation, trailing spaces and CRLF are allowed for; the
+// upper block must start its own line, `/**/` is an empty comment, and `/***`
+// starts a banner, which JSDoc ignores.
+const STACKED_DOCBLOCK = /^[ \t]*\/\*\*(?![/*])(?:(?!\*\/)[\s\S])*\*\/(?=[ \t]*\r?\n[ \t]*\/\*\*(?!\/))/gm;
+const stackedDocblocks = [];
+for (const f of moduleFiles) {
+  const src = fs.readFileSync(path.join(moduleDir, f), "utf8");
+  for (const m of src.matchAll(STACKED_DOCBLOCK)) {
+    stackedDocblocks.push(`${f.replace(/\\/g, "/")}:${src.slice(0, m.index + m[0].length).split("\n").length}`);
+  }
+}
+stackedDocblocks.length === 0
+  ? ok("no docblock in module/ has another directly under it (each sits on the function it describes)")
+  : fail(`${stackedDocblocks.length} docblock(s) in module/ with another directly under it — move each onto the function it describes, or merge the two (each line is where the upper one ends):\n         ${stackedDocblocks.join("\n         ")}`);
 
 console.log(failed ? "\nPROBE WIRING CHECK FAILED\n" : "\nprobe wiring check passed\n");
 process.exit(failed ? 1 : 0);

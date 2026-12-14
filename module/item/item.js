@@ -199,7 +199,12 @@ export const arrivingItemSources = async (sources, actorType) => {
 };
 
 /**
- * Extend the basic Item with some very simple modifications.
+ * The system's Item document class (CONFIG.Item.documentClass, set at init).
+ * It gives a new item its default art, holds the one-book wall and places a
+ * new row's sort on create, keeps a scroll's and a book's pinned fields true
+ * on create and update, derives each item's rule state in prepareData
+ * (equipped, isEquipable, Fatigue, the Broken toggle) and spends a use
+ * (spendUse).
  * @extends {Item}
  */
 export class CairnItem extends Item {
@@ -592,9 +597,9 @@ export class CairnItem extends Item {
     // was always true: a Warden could re-tick Equipped on armor sitting in a
     // crate and calcArmor counted it. `isThing` is the live rule (role
     // container/transport), the same test every other site migrated to.
-    // A spellscroll is read once and consumed, never held ready, so it is the one
-    // spellbook that cannot be equipped. A bound page is the other: the BOOK is
-    // what the character holds, and its pages are not separately to hand.
+    // A bound Grimoire page is never equipped: the BOOK is what the character
+    // holds, and its pages aren't separately to hand. (A spellscroll couldn't
+    // be equipped either until 2026-11-21; it can now, below.)
     // A broken item cannot be equipped and its uses / charges cannot be spent
     // (2026-11-20, the user's "everything mechanical"); its pips still show.
     // EQUIPPED IS DERIVED here too, TOTAL and from _source (prepareData does
@@ -602,8 +607,8 @@ export class CairnItem extends Item {
     // _preCreate / _preUpdate keep the stored flag false, but an actor created
     // with its items INLINE runs no item _preCreate, and a broken item stored
     // as equipped stayed bold with its damage roll offered (found walking
-    // CT 123). Every reader — the row, the roll, calcArmor, Hold shield, the
-    // Attack list — reads this. Only types that carry `broken`.
+    // CT 123). Every reader — the row, the roll, calcArmor, the Equip
+    // badges, the Attack list — reads this. Only types that carry `broken`.
     if (this.system.broken !== undefined) {
       this.system.equipped = !!this._source.system?.equipped && !this.system.broken;
     }

@@ -105,9 +105,9 @@ const CORE_RESOLVED = [/^TYPES\./];
 /**
  * Keys our forked core templates reference that the CLIENT's own language
  * file supplies, so they are rightly absent from lang/en.json. The forked
- * combat tracker (templates/sidebar/combat-tracker.html is core 14.365's
- * tracker.hbs with the initiative block swapped) keeps core's own localize
- * calls — each verified present in
+ * combat tracker (templates/sidebar/combat-tracker.html, a fork of core's
+ * tracker.hbs whose own header lists what it changes) keeps core's own
+ * localize calls — each verified present in
  * C:\Users\domin\foundry\app\public\lang\en.json. EXACT keys, never a
  * prefix: a prefix would hide a typo'd COMBAT.* key of our own, which is
  * this gate's whole job to catch. (Review #11: these three rows kept the
@@ -507,8 +507,10 @@ const hardcoded = [...scanTemplates(), ...scanJs()];
  * Two sites carried it (review #10), both
  * `data-label="{{{ localize 'CAIRN.Save' … }}}"`, and neither wanted markup at
  * all: `dataset.label` is read as plain text into a dialog title and into chat
- * flavor (actor-sheet.js:2246, :2617). Escaping is not a restriction on those,
- * it is what makes them read back correctly.
+ * flavor — the damage-quality dialog's title (`#onRollDamage` hands an item's
+ * label to `askDamageQuality`) and a roll's flavor line (`#onRollAbility`'s
+ * `CAIRN.RollingWhat` fallback), both in module/actor/actor-sheet.js. Escaping
+ * is not a restriction on those, it is what makes them read back correctly.
  *
  * Deliberately narrow — a triple-stache in element CONTENT is a legitimate and
  * common thing here, so only the quoted-attribute position is flagged.

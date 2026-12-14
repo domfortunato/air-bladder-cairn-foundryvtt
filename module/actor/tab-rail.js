@@ -10,14 +10,15 @@
  * window frame and hangs outside it; the stylesheet stops the frame clipping.
  *
  * Which side it hangs on is decided here: the side the person chose
- * (RAIL_SIDE_KEY, the right by default), unless the rail does not fit between
+ * (RAIL_SIDE_KEY, the left by default), unless the rail does not fit between
  * the frame and that edge of the frame's own browser window and the other side
  * has more room. On the left the frame wears `cairn-rail-left` and the
  * stylesheet mirrors it. Only the frame is measured, so the answer never flips
  * because the rail changed side. A popped-out sheet measures its own popup.
  *
  * Every actor sheet draws one since 2026-11-20 (each in the character sheet's
- * format); every function here is a no-op on a frame without one.
+ * format), and the Warden's Dashboard since 2026-11-21 (warden-dashboard.js);
+ * every function here is a no-op on a frame without one.
  */
 
 /**

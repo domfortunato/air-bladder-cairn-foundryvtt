@@ -29,9 +29,11 @@ git grep -n "_prepareContext" -- module/
 
 `system.json` names exactly one JavaScript file, `module/cairn.js`. Everything
 that runs in the browser is reachable from that file's imports; nothing else in
-the repository executes at all. It imports 32 of the system's 44 JavaScript
-files, registers the document classes, sheets and settings, subscribes to 26
-named Foundry hooks and one socket channel, and then gets out of the way.
+the repository executes at all. It imports 30 of the system's 44 JavaScript
+files statically (two more, `glog.js` and `weather-log.js`, through `import()`),
+registers the document classes, sheets and settings, subscribes to 26 named
+hooks (25 of Foundry's and one of its own) and one socket channel, and then
+gets out of the way.
 Play happens inside two document classes, two sheet classes, a combat tracker,
 and a set of feature files that mostly do not know about each other.
 
@@ -150,14 +152,19 @@ learning:
 | 19 | `settings.js` | every behavioural switch |
 | 19 | `utils.js` | dice formulas, damage helpers, drag-and-drop plumbing, the Attack window and the "which one?" picker |
 | 13 | `compendium.js` | every lookup into a compendium pack |
+| 12 | `gear.js` | gear resolution, loadout order, capacity verdicts, and what's in hand: held lights and books, Hands full, lighting and its chat card |
 | 10 | `character-generator.js` | generation, and the helpers other features borrow from it |
-| 10 | `gear.js` | gear resolution, loadout order, capacity verdicts, and what's in hand: held lights and books, Hands full, lighting and its chat card |
 | 8 | `icons.js` | the class-art table |
 | 8 | `item/item.js` | the Item document class |
 | 7 | `config.js` | `CONFIG.Cairn`: the declared tables and dice tiers |
 | 7 | `data-models.js` | the schemas, and the named role lists (`NPC_ROLES` and its three subsets) |
 | 7 | `glog.js` | the GLoG hack's two switches (`glogEnabled`, `grimoiresEnabled`) and its conversion |
 | 6 | `game-time.js` | watches and the calendar |
+
+These are static imports, counted the same way as the tiers. Three rows also
+have importers that reach them only through `import()`: `character-generator.js`
+(the Actor class, `settings.js` and the dashboard), `glog.js` (`cairn.js` and
+`settings.js`) and `utils.js` (`settings.js`).
 
 Two files are imported by nothing: `cairn.js`, because it is the entry point,
 and `weather-log.js`, which `cairn.js` reaches through a dynamic `import()` so
@@ -169,10 +176,10 @@ that a player's client never fetches it.
 
 Six things carry roughly half the logic, and nothing routes around them.
 
-1. **`module/cairn.js` — the boot and the switchboard.** Registration, 38
-   hook subscriptions (36 of them name 26 hooks between them; the other two
-   sit in loops over a list of hook names), the socket handler, and the world
-   migrations.
+1. **`module/cairn.js` — the boot and the switchboard.** Registration, 39
+   hook subscriptions (37 of them name 26 hooks between them, one of which,
+   `cairnWeatherChanged`, is the system's own; the other two sit in loops over
+   a list of hook names), the socket handler, and the world migrations.
    It is the third-largest file in the system, and it is really
    four unrelated jobs sharing an address.
 
@@ -208,14 +215,21 @@ Six things carry roughly half the logic, and nothing routes around them.
 
 ## The leaf features
 
-Fourteen files are imported only by the boot file or by a sheet, which means
-**no other feature depends on them**. Each can be read, understood and changed
-on its own once the spine is familiar:
+Fourteen files are imported statically only by the boot file or by a sheet,
+which means **no other feature needs them to load**. Each can be read,
+understood and changed on its own once the spine is familiar:
 
 `art-picker.js` · `combat.js` · `encounters.js` · `faction-generator.js` ·
 `grimoire.js` · `item-offer.js` · `kettlewright-import.js` · `macros.js` ·
 `monster-generator.js` · `table-banner.js` ·
 `warden-dashboard.js` · `watch-clock.js` · `weather-log.js` · `welcome.js`
+
+Four of them are also fetched by another feature through `import()`, at the
+moment it needs them: `monster-generator.js` by `character-generator.js`,
+`grimoire.js` by `party-pile.js`, `watch-clock.js` by `settings.js`, and
+`faction-generator.js` by `warden-dashboard.js`. Those edges aren't in the
+tiers, but they are dependencies: the functions each caller pulls out of the
+`import()` are part of that leaf's contract.
 
 Five more are shared by a few features rather than the system:
 `vald-calendar.js` (imported by the boot file, the dashboard and the clock),
@@ -237,7 +251,8 @@ second. The row hook that keeps every read world table rollable lives in
 `table-banner.js` too, beside the banner it makes true.
 
 This is the practical consequence: **a change to a leaf feature cannot break
-another feature except through the spine**. That is worth checking before
+another feature except through the spine**, or, for those four, through the
+functions their `import()` callers name. That is worth checking before
 estimating the blast radius of any change.
 
 ---

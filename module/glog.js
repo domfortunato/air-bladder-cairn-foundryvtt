@@ -283,20 +283,24 @@ export const runGlogConversion = async () => {
   }
 };
 
+// The sweep running on this client, and whether a call arrived while it ran
+// (resumeGlogConversion's "ONE sweep at a time").
+let sweeping = null;
+let sweepAgain = false;
+
 /**
  * The GLOG world conversion WITH its completion marker (review #34 finding
- * 219) — the one way the sweep is run. From the setting's onChange (`force`,
- * since a Warden turning GLOG back on asks for it whatever the marker says)
- * and from the active Warden's ready hook (only while GLOG is on and
- * `glog-converted` is unset), so a sweep cut off by the hacks menu's reload
- * prompt is resumed rather than lost. The marker is set only once the sweep
- * returns: a failed run must retry, never record itself done — the hireling
- * split's rule. Failures are caught and surfaced here, for both callers.
+ * 219) — the one way the sweep is run. From the onChange of `enable-glog-magic`
+ * and of `glog-grimoires` (both `force`, since a Warden turning either on asks
+ * for it whatever the marker says) and from the active Warden's ready hook
+ * (only while GLOG is on and `glog-converted` is unset), so a sweep cut off by
+ * the hacks menu's reload prompt is resumed rather than lost. The marker is set
+ * only once the sweep returns: a failed run must retry, never record itself
+ * done — the hireling split's rule. Failures are caught and surfaced here, for
+ * every caller.
  * @param {{force?: Boolean}} [opts]
  * @returns {Promise<void>}
  */
-let sweeping = null;
-let sweepAgain = false;
 export const resumeGlogConversion = async ({ force = false } = {}) => {
   if (game.users.activeGM !== game.user) return;
   if (!game.settings.get(SETTINGS_NS, "enable-glog-magic")) return;

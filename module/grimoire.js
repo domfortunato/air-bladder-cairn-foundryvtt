@@ -765,11 +765,15 @@ export const localizeGlogCastCard = (message, html) => {
   if (!f) return;
   const card = html.querySelector(".grimoire-cast-card");
   if (card) {
-    // Core's own secrets rule for chat content (chat-message.mjs: `secrets:
-    // speakerActor?.isOwner ?? game.user.isGM`). Core had already removed the
-    // spell's Secret blocks for everyone not owning the caster, and this
-    // rebuild from the flag put them back for the whole table (review #34
-    // finding 126).
+    // Core's secrets rule for chat content (chat-message.mjs `renderHTML`:
+    // `secrets: speakerActor?.isOwner ?? game.user.isGM`), made deliberately
+    // STRICTER. Core's `speakerActor` getter falls back to the AUTHOR's
+    // assigned character when the speaker no longer resolves (a deleted
+    // caster, say); this asks `getSpeakerActor` alone, so in that case only a
+    // GM sees the Secret blocks, where core would also show them to whoever
+    // owns the author's character. Core had already removed the spell's
+    // Secret blocks for everyone not owning the caster, and this rebuild from
+    // the flag put them back for the whole table (review #34 finding 126).
     const speakerActor = ChatMessage.implementation.getSpeakerActor(message.speaker);
     const owner = speakerActor?.isOwner ?? game.user.isGM;
     card.outerHTML = glogCastBody(

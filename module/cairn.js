@@ -150,12 +150,13 @@ Hooks.once("init", async function () {
     //
     // STATIC, and the dynamic `import()` that used to stand here was
     // theatre. Its comment claimed a player's client never loads the module —
-    // false the moment it was written, because line 20 of this same file
-    // imports it statically for the scene-control registration, and this file
-    // is the system's only `esmodules` entry. The dynamic form resolved from
-    // the already-populated module registry and bought nothing. The
-    // `cairnWeatherChanged` listener below is the genuine article: it guards
-    // on `isGM` first and reaches a module nothing else imports.
+    // false the moment it was written, because this same file imports it
+    // statically at the top (`registerWardenDashboardControl`, the Dashboard
+    // button's registration), and this file is the system's only `esmodules`
+    // entry. The dynamic form resolved from the already-populated module
+    // registry and bought nothing. The `cairnWeatherChanged` listener below
+    // is the genuine article: it guards on `isGM` first and reaches a module
+    // nothing else imports.
     refreshDashboardTime();
   };
   Hooks.on("updateWorldTime", refreshTimeSurfaces);
@@ -174,10 +175,10 @@ Hooks.once("init", async function () {
 
   // The Warden rolled the weather. A WORLD SETTING REACHES OTHER CLIENTS ONLY
   // THROUGH ITS OWN `onChange` — which is why `vald-weather-today` has one and
-  // `enable-vald-calendar` deliberately does not: the switch is read once at
-  // `init` and requires a reload, while this lands on three surfaces that are
-  // already on screen. The setting's handler fires this hook; this is what
-  // listens for it.
+  // `enable-vald-calendar` deliberately does not: the calendar it picks is
+  // installed at `init` and switching it requires a reload, while this lands
+  // on three surfaces that are already on screen. The setting's handler fires
+  // this hook; this is what listens for it.
   Hooks.on("cairnWeatherChanged", refreshTimeSurfaces);
 
   // ...and, on ONE client, write it down. The log is off by default; the
@@ -607,8 +608,8 @@ Hooks.on("renderCompendiumDirectory", (app) => {
 // messages this system did not author — core's own RollTable#draw cards, other
 // modules' draws — are only ever restyled locally, never permanently modified.
 // Doing this in preCreateChatMessage instead (via updateSource) baked the roller's
-// language into the stored document, breaking the display-only invariant that
-// i18n-content.js:10-11 states.
+// language into the stored document, breaking the display-only invariant stated in
+// i18n-content.js's DESIGN paragraph.
 //
 // Table-agnostic: it matches each rendered result cell against the table.result
 // overlay with English fallback, so it covers EVERY draw path (world tables,
@@ -1861,6 +1862,10 @@ Hooks.once("ready", async () => {
   });
 });
 
+/** Our own class icon's old .png path, and its .svg successor (null if not ours). */
+const ICON_PNG = /^systems\/air-bladder\/icons\/([a-z-]+)\.png$/;
+const toSvg = (src) => (ICON_PNG.test(src ?? "") ? src.replace(/\.png$/, ".svg") : null);
+
 /**
  * The class icons shipped as 512x512 PNGs up to 0.1.6 and are SVGs from 0.1.7 on
  * (492 KB -> 25 KB, and crisp at token size). An image path is COPIED onto a
@@ -1872,9 +1877,6 @@ Hooks.once("ready", async () => {
  * never touched. Idempotent by construction: a rewritten path no longer matches.
  * Batched per collection so a failure cannot leave half a world remapped.
  */
-const ICON_PNG = /^systems\/air-bladder\/icons\/([a-z-]+)\.png$/;
-const toSvg = (src) => (ICON_PNG.test(src ?? "") ? src.replace(/\.png$/, ".svg") : null);
-
 const migrateIconsToSvg = async () => {
   let count = 0;
 
@@ -1908,45 +1910,6 @@ const migrateIconsToSvg = async () => {
   if (count) console.log(`Air Bladder | moved ${count} document(s) from .png to .svg class icons`);
 };
 
-/**
- * The four picker galleries moved under `art/` (2026-08-04): Aspeheim's split
- * `character_portraits/` + `character_tokens/` became `art/jon-aspeheim/
- * portraits|tokens/`, and tlomdev's and game-icons' folders each gained the
- * `art/` prefix. `icons/` did NOT move — it is stamped class art, not a
- * browsable gallery, and it is deliberately absent from the move tables
- * (module/art-paths.js, `ART_MOVES` and `ART_REENCODED`).
- *
- * SAME PROBLEM AS THE .png -> .svg MIGRATION ABOVE, and it is the reason a
- * cosmetic-looking folder move is not cosmetic: an image path is COPIED onto a
- * document when it is created, never read live off the system. So every actor
- * in every existing world still points at where its portrait used to be, and
- * without this a 0.1.9 world upgrades to a broken image on every sheet, every
- * canvas token and every re-arted monster — including art the Warden picked by
- * hand, which is exactly the art they would mind losing.
- *
- * Prefix rewrite rather than a lookup, so it carries hand-picked images too:
- * anything under a moved folder moves with it, and nothing else is touched. A
- * pasted URL, a custom upload and anything under icons/ all fail the prefix and
- * are left alone. Idempotent by construction — a rewritten path begins
- * `systems/air-bladder/art/…` and matches no `from` — so a re-opened sweep
- * (a new generation, below) rewrites nothing twice.
- *
- * IT RUNS ONCE PER GENERATION, NOT ON EVERY LOAD (review #34 finding 158; this
- * said "every GM load" until then, true only before review #17's marker). So a
- * document that reaches the world AFTER the sweep, from a source it never read,
- * keeps its old path for good. Every world source is therefore swept here: the
- * world collections, and every world compendium a Warden can import from,
- * Scenes and Adventures included (a placed token COPIES its texture at
- * creation, so a scene filed into a compendium carries the old path inside).
- * What it never reads, a MODULE's compendium or a JSON file exported from an
- * older world, is caught on ARRIVAL instead (module/art-paths.js
- * `registerArtArrival` and `repointWholeWrite`), with one stated gap there.
- *
- * Covers ROLLTABLE RESULTS as well, which the .svg migration above does not
- * need to: a result stores its own `img` as a SNAPSHOT rather than reading the
- * referenced document, so a Warden's own gear or monster table keeps pointing
- * at the old path after every actor in the world has been fixed.
- */
 /**
  * Bump this when ART_MOVES or ART_REENCODED (module/art-paths.js) gains a rule. The stored
  * `art-migration-generation` marker is what stops migrateArtPaths re-reading
@@ -2016,13 +1979,54 @@ const repointPackSources = async (pack) => {
   return updates.length + rows.reduce((n, [, , moved]) => n + moved.length, 0);
 };
 
+/**
+ * The four picker galleries moved under `art/` (2026-08-04): Aspeheim's split
+ * `character_portraits/` + `character_tokens/` became `art/jon-aspeheim/
+ * portraits|tokens/`, and tlomdev's, game-icons' and Lydia Comer's folders each
+ * gained the `art/` prefix. `icons/` did NOT move — it is stamped class art, not
+ * a browsable gallery, and it is deliberately absent from the move tables
+ * (module/art-paths.js, `ART_MOVES` and `ART_REENCODED`).
+ *
+ * SAME PROBLEM AS THE .png -> .svg MIGRATION ABOVE, and it is the reason a
+ * cosmetic-looking folder move is not cosmetic: an image path is COPIED onto a
+ * document when it is created, never read live off the system. So every actor
+ * in every existing world still points at where its portrait used to be, and
+ * without this a 0.1.9 world upgrades to a broken image on every sheet, every
+ * canvas token and every re-arted monster — including art the Warden picked by
+ * hand, which is exactly the art they would mind losing.
+ *
+ * Prefix rewrite rather than a lookup, so it carries hand-picked images too:
+ * anything under a moved folder moves with it, and nothing else is touched. A
+ * pasted URL, a custom upload and anything under icons/ all fail the prefix and
+ * are left alone. Idempotent by construction — a rewritten path begins
+ * `systems/air-bladder/art/…` and matches no `from` — so a re-opened sweep
+ * (a new `ART_MIGRATION_GENERATION`, above) rewrites nothing twice.
+ *
+ * IT RUNS ONCE PER GENERATION, NOT ON EVERY LOAD (review #34 finding 158; this
+ * said "every GM load" until then, true only before review #17's marker). So a
+ * document that reaches the world AFTER the sweep, from a source it never read,
+ * keeps its old path for good, which is why this sweeps the world's items,
+ * actors and their owned items, scene tokens (an unlinked one's delta too),
+ * tables and macros, and every world Actor, Item, RollTable, Macro, Scene and
+ * Adventure compendium a Warden can import from (a placed token COPIES its
+ * texture at creation, so a scene filed into a compendium carries the old
+ * path inside). What it never reads, a MODULE's compendium or a JSON file
+ * exported from an older world, is caught on ARRIVAL instead
+ * (module/art-paths.js `registerArtArrival` and `repointWholeWrite`), with one
+ * stated gap there.
+ *
+ * Covers ROLLTABLE RESULTS as well, which the .svg migration above does not
+ * need to: a result stores its own `img` as a SNAPSHOT rather than reading the
+ * referenced document, so a Warden's own gear or monster table keeps pointing
+ * at the old path after every actor in the world has been fixed.
+ */
 const migrateArtPaths = async () => {
   // Generation-gated (review #17): this sweep ran on EVERY GM load, forever —
   // including a `pack.getDocuments()` round trip per world pack, the recorded
   // per-call cost — while its rationale only ever argued why it must sweep,
   // never why it must sweep again. Stamped only after the writes land (the
   // migrateMountToCompanion shape), so a failed run retries; a new rule in
-  // the tables above must bump ART_MIGRATION_GENERATION to re-open it.
+  // art-paths.js's tables must bump ART_MIGRATION_GENERATION to re-open it.
   if (game.settings.get(SETTINGS_NS, "art-migration-generation") >= ART_MIGRATION_GENERATION) return;
   let count = 0;
 

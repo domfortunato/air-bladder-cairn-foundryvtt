@@ -70,7 +70,7 @@ type, so an NPC hoard occupies slots.
 
 ### 4. `Item.item.armor` is load-bearing, not dead
 
-The plan's first draft said to drop it. `calcArmor()` (`actor.js:315`)
+The plan's first draft said to drop it. `calcArmor()` (`CairnActor` in `actor/actor.js`)
 deliberately sums `system.armor` over **both** the `armor` and `item` types, and
 `items-list.html` renders the tag. No shipped item carries a non-zero value, but a
 Warden's homebrew amulet can, and `tools/dev/e2e-data-model.mjs` now asserts it
@@ -91,7 +91,7 @@ recurse into `items[]`.
 
 AppV1's `DocumentSheet#getData` hands templates `this.document.toObject(false)`,
 and under a `TypeDataModel` that resolves against `this.constructor.schema`
-(`common/abstract/data.mjs:826`). Every value `prepareData` computes onto
+(`DataModel#toObject` in `common/abstract/data.mjs`). Every value `prepareData` computes onto
 `this.system` — `slotsUsed`, `slotsMax`, `encumbered`, `armor`, `coinsPerSlot`,
 `goldSlots`, `containerObjects`, `showBio`, and on items `isEquipable`,
 `hasPlusMinus`, `isFatigue`, `grantLabel`, `icon` — became invisible to every

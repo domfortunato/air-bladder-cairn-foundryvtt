@@ -625,10 +625,12 @@ const universal = () => ({
   // BROKEN (2026-11-20, user ask: "When an item is Broken it still takes up a
   // slot but doesn't provide any benefit"). The user's ruling: EVERYTHING
   // mechanical goes — it cannot be equipped (so no Armor, no damage roll, no
-  // Hold shield), its uses / charges cannot be spent — and its slot stays
-  // (itemSlotCost never reads this). Marked on the item sheet only. The
-  // unequip is CairnItem's invariant (_preCreate / _preUpdate); the gates are
-  // isEquipable and hasPlusMinus in prepareDerivedData.
+  // Equip shield), its uses / charges cannot be spent — and its slot stays
+  // (itemSlotCost never reads this). Marked with the item sheet's Broken box or
+  // the Broken toggle on an inventory row (itemToggleBroken); a Fatigue has
+  // neither (`isFatigue`, `canBreak`). The unequip is CairnItem's invariant
+  // (_preCreate / _preUpdate); CairnItem's prepareData derives `equipped`
+  // false for a broken item and gates isEquipable and hasPlusMinus.
   broken: bool(),
 });
 
@@ -748,9 +750,10 @@ class ArmorData extends CairnDataModel {
     return {
       ...universal(), ...withDamage(), ...consumable(), ...relicFields(), armor: int(1),
       // `shield` (2026-11-20, user ask): marks the armor a character can HOLD
-      // or SLING with the character sheet's "Hold shield" switch. Held is
-      // equipped and slung is not; no new rule, only the switch. A flag, not a
-      // name match, by `ranged`'s argument: a name fails on a Warden's homebrew
+      // or SLING with the "Equip shield" switch in page 1's stat block (it
+      // read "Hold shield?" until 2026-11-21). Held is equipped and slung is
+      // not; no new rule, only the switch. A flag, not a name match, by
+      // `ranged`'s argument: a name fails on a Warden's homebrew
       // and on a translated client. DEFAULT FALSE; the shipped Shield, Hacked
       // Shield and Steadymade Buckler are ticked, and migrateShieldFlags ticks
       // existing copies ONCE (marker `shield-flag-stamped`).
@@ -771,11 +774,13 @@ class ArmorData extends CairnDataModel {
  *
  * `uses` exists ONLY to serve the scroll case — a book has no uses — which is why
  * the sheet shows the counter only when `scroll` is ticked. The invariant itself
- * (petty, max 1 use, not equippable) is enforced on the document in
+ * (petty, max 1 use) is enforced on the document in
  * `CairnItem._preCreate`/`_preUpdate`, not here, so that EVERY path agrees: the
  * sheet checkbox, generation, a drag-and-drop copy, and `createOwnedItem` (which
  * rewrites `system.weightless` from a top-level field and would otherwise quietly
- * un-petty a scroll).
+ * un-petty a scroll). The invariant used to pin a scroll unequipped as well; a
+ * scroll can be equipped since 2026-11-21 (user ruling, for the book badge —
+ * SCROLL_PINNED in item.js).
  *
  * `uses.value` stays free so a player can mark a scroll spent; only `max` is
  * pinned.
@@ -906,8 +911,11 @@ export const ACTOR_DATA_MODELS = {
   // type is not a retired MODEL — it points at the live one and behaves
   // identically, so nothing is offered that should not be. Pointing the type at
   // this model costs one line, needs no migration, and leaves nothing
-  // orphaned. The only difference that remains is at CREATION
-  // (a hireling rolls a random portrait); once made, the two are the same thing.
+  // orphaned. Creation barely tells them apart either: `_preCreate` stamps a
+  // `hireling`-typed document's missing role as `hireling` (the schema initial
+  // anyway) and counts it as a person whatever role it states, so it gets the
+  // linked token and the random portrait an npc person gets; and Create Actor
+  // never mints this type. Once made, the two are the same thing.
   hireling: NpcData,
 };
 

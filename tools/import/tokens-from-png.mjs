@@ -6,19 +6,24 @@
  *
  * Drop the PNGs in new-tokens/ (gitignored) and run this. It verifies the names
  * against the shipped set FIRST and refuses to write anything if they disagree,
- * because the portrait/token pairing is by IDENTICAL BASENAME — character_portraits
- * and character_tokens hold the same 80 names, and module/portrait-manifest.json
- * ships that list. A token whose stem does not match a portrait is not a broken
- * image, it is a character wearing someone else's face, which nothing downstream
- * can detect.
+ * because the portrait/token pairing is by IDENTICAL BASENAME —
+ * art/jon-aspeheim/portraits and art/jon-aspeheim/tokens hold the same 80
+ * names, and module/portrait-manifest.json ships that list. A token whose stem
+ * does not match a portrait is not a broken image, it is a character wearing
+ * someone else's face, which nothing downstream can detect.
  *
- * Encoding goes through the Chromium that Playwright already installs. This box
- * has no ImageMagick, cwebp, ffmpeg or sharp — and note that `convert` on PATH
- * here is C:\WINDOWS\system32\convert, the FAT-to-NTFS disk utility. Never let a
- * script find that one.
+ * Encoding goes through the Chromium that Playwright already installs, using
+ * the canvas's WebP encoder at `--quality`. sharp is available now (a
+ * devDependency, which tlomdev.mjs and lydia-comer.mjs encode with), but this
+ * script doesn't use it: switching would change the encoder, and so the bytes
+ * and quality of shipped token art, which makes it a decision rather than a
+ * tidy-up. This box has no ImageMagick, cwebp or ffmpeg — and note that
+ * `convert` on PATH here is C:\WINDOWS\system32\convert, the FAT-to-NTFS disk
+ * utility. Never let a script find that one.
  *
- * The originals are committed, so `git checkout -- character_tokens` undoes a bad
- * run. That is the safety net; this script deliberately has no backup logic.
+ * The originals are committed, so `git checkout -- art/jon-aspeheim/tokens`
+ * undoes a bad run. That is the safety net; this script deliberately has no
+ * backup logic.
  */
 import fs from "node:fs";
 import path from "node:path";

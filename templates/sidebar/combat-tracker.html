@@ -1,16 +1,17 @@
 {{!--
   The tracker PART, forked from core's templates/sidebar/tabs/combat/tracker.hbs.
   NOTHING PINS IT (review #34 finding 15): system.json declares no maximum, so
-  any later core can change tracker.hbs under this copy. It was byte-identical
-  in 14.365 and 14.369 when `verified` moved; DIFF IT AT EVERY VERIFIED BUMP.
-  Two changes, both in service of Cairn's turn order, which has buckets and
-  not numbers:
+  any later core can change tracker.hbs under this copy. Core's tracker.hbs is
+  byte-identical in 14.365, 14.368, 14.369, 14.370 and 14.371; DIFF IT AT EVERY
+  VERIFIED BUMP. Three changes, all in service of Cairn's turn order, which has
+  buckets and not numbers:
 
   - a thin divider row opens each bucket (Act first / Enemies / Act last),
     stamped by CairnCombatTracker._prepareTrackerContext on the first row of
     its section;
-  - the initiative block renders the bucket WORD where core renders a numeric
-    <input class="initiative-input">. 1 / 0 / −1 is an encoding, not
+  - the initiative block renders the bucket WORD where core renders the number
+    (a numeric <input class="initiative-input">, or a plain span once any
+    initiative the viewer can see has decimals). 1 / 0 / −1 is an encoding, not
     information. An UNROLLED combatant keeps core's roll button: that is the
     state where a gesture is owed;
   - rolled rows are draggable for the Warden — reorder WITHIN a bucket only
@@ -19,7 +20,8 @@
     default when nobody drags). Unrolled rows are not draggable: their state
     is the roll button, not a position.
 
-  Everything else is core's markup verbatim, including its localization keys.
+  Everything else is core's markup verbatim, including its localization keys;
+  only the Handlebars comments differ.
 --}}
 <ol class="combat-tracker plain">
     {{#each turns}}

@@ -185,7 +185,7 @@ export const encounterSpecsForMessage = async (message) => {
  *  Warden reads the name their own card shows, and the JOIN is localized too:
  *  the list is read inside a translated sentence, and a hardcoded ", " leaves
  *  the one English fragment in it. `Intl.ListFormat` via core's helper, as
- *  cairn.js:1869 and :1990 already do. */
+ *  `nameDamageTargets` and `showDamageApplied` (cairn.js) already do. */
 const specList = (specs) => game.i18n.getListFormatter().format(specs.map((s) => {
   const name = s.npc
     ? game.i18n.localize("CAIRN.Encounter.RandomNpc")
@@ -256,9 +256,6 @@ const clusterOffset = (() => {
   };
 })();
 
-/** The world "Encounters" folder, found by FLAG first (survives a rename and a
- *  language switch — the name is only the label it was born with), created on
- *  first use. */
 /** The "what" of a quantity roll's flavor, in THIS client's language. */
 const qtyWhat = ({ npc, label }) => npc
   ? game.i18n.localize("CAIRN.Encounter.RandomNpc")
@@ -294,6 +291,9 @@ export const localizeEncounterQty = (message, html) => {
   });
 };
 
+/** The world "Encounters" folder, found by its FLAG, never its name (survives
+ *  a rename and a language switch — the name is only the label it was born
+ *  with), created on first use. */
 const encounterFolder = () => {
   const existing = game.folders.find(
     (f) => f.type === "Actor" && f.getFlag(game.system.id, "encounters"));

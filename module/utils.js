@@ -1754,12 +1754,17 @@ export const nameableTokens = (ids, scene) => {
  * was rejected — a player who cannot know the creature exists should not be told
  * something took 6 damage either (user ruling, 2026-08-07).
  *
- * ONE CAVEAT that decides where this may be used: `ChatMessage#visible` returns
- * true for a whispered message when `isRoll` (`chat-message.mjs:101-104`), so a
- * card carrying a Roll CANNOT be concealed this way. Every call site here posts a
- * plain `ChatMessage.create`, and the Scars card deliberately does not forward its
- * roll — see `_rollScarsTable`. Attach a roll to any of them and this silently
- * stops working.
+ * ONE CAVEAT that decides what this can hide: `ChatMessage#visible` returns true
+ * for a whispered message when `isRoll` (chat-message.mjs `visible`), so a card
+ * carrying a Roll is still shown to a reader outside the whisper. Core's
+ * `#renderRollContent` swaps that reader's copy for "<author> privately rolled
+ * some dice", under the AUTHOR's name, with the dice rendered private: the
+ * creature's name stays off the card, but the fact that something was rolled
+ * doesn't. One call site carries a Roll, `Damage._rollStrSave`, so a concealed
+ * creature's STR save shows the table that line. Every other call site posts a
+ * card with no Roll: a plain `ChatMessage.create`, or the Scars card, which
+ * deliberately doesn't forward its roll — see `_rollScarsTable`. Attach a roll
+ * to any of those and it leaks the same line.
  *
  * @param {TokenDocument} [token]
  * @return {String[]|null}  user ids to whisper to, or null to post publicly

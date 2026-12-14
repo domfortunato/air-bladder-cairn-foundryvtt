@@ -109,28 +109,24 @@ const SPELL_POOL_TABLES = new Set(
 export const keptAlphabetical = (table) =>
   !!table && !table.pack && (MARKET_PREFIX.test(table.name ?? "") || SPELL_POOL_TABLES.has(table.name));
 
-/** A resolved pool document → a fresh owned-item payload; carries the item's
- *  cost/description/tags.
- *
- *  toObject(), NOT deepClone. The comment here used to claim deepClone meant
- *  "the pack doc is never mutated", and that was exactly backwards:
- *  foundry.utils.deepClone returns any non-plain object unchanged, by reference
- *  (common/utils/helpers.mjs:280-282), and `doc.system` is a TypeDataModel. So a
- *  buyer setting a quantity wrote it into the compendium entry, for everyone. */
-/**
- * A shop row's data. `doc` is an Item OR an npc Actor (a mount or a vehicle),
- * and `documentName` is carried through because the two are bought by different
- * routes -- an Item becomes an embedded item, an Actor is minted and connected.
- * Without it the buy handler would have to guess from `type`, which is exactly
- * the sort of inference that breaks when someone adds a new subtype.
- *
- * `toObject()`, not the DataModel: `deepClone(doc.system)` hands back the
- * compendium document's own object BY REFERENCE, and the shop then writes the
- * buyer's quantity into the pack.
- */
 /** Shop payload -> does the viewer own its source document (see the catalog). */
 const PAYLOAD_OWNED = new WeakMap();
 
+/**
+ * A shop row's data: a resolved pool document → a fresh owned payload that
+ * carries its cost, description and tags. `doc` is an Item OR an npc Actor (a
+ * mount or a vehicle), and `documentName` is carried through because the two
+ * are bought by different routes -- an Item becomes an embedded item, an Actor
+ * is minted and connected. Without it the buy handler would have to guess from
+ * `type`, which is exactly the sort of inference that breaks when someone adds
+ * a new subtype.
+ *
+ * toObject(), NOT deepClone. The comment here used to claim deepClone meant
+ * "the pack doc is never mutated", and that was exactly backwards:
+ * foundry.utils.deepClone returns any non-plain object unchanged, by reference
+ * (common/utils/helpers.mjs:280-282), and `doc.system` is a TypeDataModel. So a
+ * buyer setting a quantity wrote it into the compendium entry, for everyone.
+ */
 const ownedPayload = (doc) => ({
   name: doc.name,
   type: doc.type,
@@ -818,7 +814,8 @@ export const openMarketplace = async (actor, opts = {}) => {
     // type="submit" (applications/api/dialog.mjs:225-227), so HTML implicit
     // submission fired the Close button and `closeOnSubmit` did the rest -- taking
     // the encumbrance warning on the way out, as though the buyer had walked off.
-    // art-picker.js:368 guards the identical case on its URL field.
+    // `pickArt`'s keydown handler on its URL field (art-picker.js) guards the
+    // identical case.
     root.querySelector(".mkt-search").addEventListener("keydown", (ev) => {
       if (ev.key === "Enter") ev.preventDefault();
     });

@@ -27,10 +27,17 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   that a sweep is finished is a copy that drifts.
 - **A card spoken AS a concealed token is whispered, not just unnamed**
   (`concealmentWhisper`, utils.js: the users who may name the token, or null for
-  public). The damage flow's detail, Scar and status cards use it, and since
-  review #36 so does the light card. It can't hide a card that carries a Roll
-  (`ChatMessage#visible` is true for a whispered message that is a roll), so every caller posts a plain
-  `ChatMessage.create`.
+  public). The damage flow's detail, Scar and status cards and the STR save
+  use it, and since review #36 so does the light card. A whisper can't hide a
+  card that carries a Roll: `ChatMessage#visible` is true for a whispered roll,
+  so a viewer outside the whisper still gets the card, drawn as core's
+  `CHAT.PrivateRollContent` ("{user} privately rolled some dice") with the
+  author as `{user}` and as the sender, and the dice hidden. Every caller posts
+  a card with no Roll (`ChatMessage.create`, or the Scar card's
+  `RollTable#toMessage` with the roll left out) except `Damage._rollStrSave`,
+  which posts the save through `roll.toMessage`. So the card a viewer outside
+  the whisper sees doesn't name a concealed creature, but it does tell them a
+  private roll happened.
 - **A toast takes a KEY and its values, never a finished sentence** (review #36
   S35): `ui.notifications.warn("CAIRN.Key", { format: { name } })`. Core escapes
   each value and leaves a known key alone; a sentence built with

@@ -16,10 +16,14 @@
  * moved items resolve to nothing.
  *
  * This is a POST-IMPORT step, like item-icons.mjs / table-icons.mjs: run it after
- * backgrounds-2e.mjs / barebones.mjs (which re-author gear into the type packs),
- * then `npm run build:packs`. Idempotent — an item already in background-items is
- * left alone, and a stray re-authored duplicate in a type pack is removed in
- * favour of the canonical copy.
+ * barebones.mjs (which authors gear into the type packs), then
+ * `npm run build:packs`. backgrounds-2e.mjs authors no gear: it rewrites
+ * background text and merges its hand-listed ADDITIONS, which today add only
+ * containers and coin. Rerun this after it if an ADDITIONS entry ever grants an
+ * item. Idempotent — an item already in background-items is left alone, unless
+ * this run moves a same-named item in from a type pack: then the type-pack copy
+ * replaces it, because that's the one resolution has been handing out (see the
+ * dedupe below).
  *
  *   node tools/import/background-items.mjs [--dry]
  */
@@ -94,9 +98,13 @@ const destIds = new Set(readPack(DEST).map((e) => e.doc._id));
 // Dedupe on NAME, not on _id.
 //
 // Gear resolution is by name: module/gear.js walks CANONICAL_GEAR_PACKS and takes
-// the first index entry whose name matches. So two documents sharing a name ARE
-// duplicates however their ids differ — one of them is unreachable, and it is the
-// one in whichever pack comes later, i.e. always the background-items copy.
+// the first index entry whose name matches. So two GEAR documents sharing a name
+// ARE duplicates however their ids differ — one of them is unreachable, and it is
+// the one in whichever pack comes later, i.e. always the background-items copy.
+// A spellbook isn't: gear.js keeps spell names and gear names apart, so armor's
+// Shield and background-items' Shield spellbook both resolve. This test is by
+// name alone and doesn't know that; it's safe today only because Shield isn't a
+// special item (isBackgroundItem).
 //
 // This used to test `destIds.has(doc._id)`. That worked only while both copies
 // descended from the same document. Four items (Acid, Marbles, Iron Tongs,

@@ -10,14 +10,16 @@
  *
  * The rule is "mirror the target", NOT "assign a class icon", because a
  * `type: document` result can point at three different kinds of document:
- *   - an Item/Actor  -> its stamped game-icon (weapons.png, armor.png, ...)
+ *   - an Item/Actor  -> its own img: a class icon (weapons.svg, armor.svg, ...)
+ *                     or art somebody picked by hand
  *   - another RollTable (a table-of-tables, e.g. Names -> Male/Female Names)
  *                     -> that table's own d20 art, which is correct as-is
  * Resolving each result against its referenced document's top-level `img` gets
  * all of them right for free. A row whose `documentUuid` points at a WORLD
  * document (dragged in from a sidebar, so the id does not exist in a fresh
  * install) cannot be resolved by id, so it falls back to a name match against the
- * item packs. `type: text` results have no document and are left untouched.
+ * Item and Actor packs. `type: text` results have no document and are left
+ * untouched.
  *
  * Since v13 there is one document row type, not two: `pack` was merged into
  * `document`, and `documentCollection`/`documentId` became `documentUuid`. Both
@@ -102,7 +104,7 @@ const targetFor = (r, warnings) => {
   const hit = byId.get(targetId(r));
   if (hit) return hit.img;
   // A world reference (or a stale id) resolves to nothing here, so fall back to
-  // matching the row's own label against the item packs.
+  // matching the row's own label against the Item and Actor packs.
   const byN = nameHit(labelOf(r));
   if (byN) return byN;
   warnings.push(`unresolved document ref "${labelOf(r)}" (${r.documentUuid ?? `${r.documentCollection}/${r.documentId}`})`);

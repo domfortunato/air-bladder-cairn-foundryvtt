@@ -164,11 +164,34 @@
 
 /* Dark scheme.
    Set on the SURFACES Foundry has actually themed, never on <body> -- custom
-   properties inherit, and an ApplicationV1 window force-tags ITSELF theme-light
-   while still living inside a dark <body>. Tokens set on body would therefore
-   leak into a sheet that is demonstrably still on parchment. The
-   :not(.theme-light) guard is what keeps the half-migrated state honest, and it
-   can be dropped once no AppV1 sheet is left. */
+   properties inherit, and a window can be tagged theme-light while it lives
+   inside a dark <body>, so tokens set on body would leak into a window that is
+   on parchment. That was ApplicationV1's forced theme-light when this block
+   was written, and v14 does it on purpose in three places (14.371 client):
+   - a sheet the viewer set to Light in Configure Sheet. The choice is the
+     client-scope `core.sheetThemes` setting (registered in
+     client/game.mjs:1279), read by
+     DocumentSheetConfig.getSheetThemeForDocument
+     (client/applications/apps/document-sheet-config.mjs:338-350) and added
+     as `themed theme-light` in DocumentSheetV2#_initializeApplicationOptions
+     (client/applications/api/document-sheet.mjs:124-125);
+   - a popped-out sidebar tab or a compendium window, which take the
+     INTERFACE scheme while <body> takes the applications one
+     (Game#configureUI, client/game.mjs:1876-1895;
+     AbstractSidebarTab#_onRender,
+     client/applications/sidebar/sidebar-tab.mjs:195-198). Game#configureUI
+     also tags a popped-out camera view (CameraPopout) that way, but only if
+     the view is open when it runs;
+   - a single message opened with Pop Out Message, which is `themed
+     theme-light` always (ChatPopout's DEFAULT_OPTIONS,
+     client/applications/sidebar/apps/chat-popout.mjs:32). The popped-out
+     chat log is a sidebar tab, so the bullet above covers it.
+   So the :not(.theme-light) guard is permanent: dropping it would put the
+   near-white dark ink on a parchment window. It tests the element itself,
+   not its ancestors, so a .chat-message under a dark <body> takes the dark
+   values even inside an always-light message pop-out. A chat tile is parchment
+   in both schemes, which is why anything on one that has to read there uses
+   a pinned -chat token (above). */
 .theme-dark :is(.cairn, .application, .chat-message):not(.theme-light),
 :is(.cairn, .application, .chat-message).theme-dark {
     --ab-ink: #efe6d8;
@@ -290,30 +313,29 @@
     display: grid;
     column-gap: 8px;
     row-gap: 2px;
-    /* name / background line / background description (or failed career) /
-       HP + Gold. The third row is 1fr so it ABSORBS any slack when the section
-       is stretched to the portrait's 140px (a Barebones character has no
-       description), pushing the HP/Gold counters down to sit flush with the
-       portrait's bottom edge instead of leaving a floating gap below them. A 2e
-       description sizes the row to its own content (fr's auto minimum) and grows
-       row 1 of the outer grid to match. */
+    /* The old rows: name / background line / background description (or
+       failed career) / HP + Gold, the 1fr row taking the slack under a 140px
+       portrait. No sheet lays out by them now. The HP and Gold counters left
+       this block, and every actor sheet wears `cairn-character-sheet`, whose
+       `.cairn-character-sheet .cairn-identity` rule further down replaces these
+       rows (name, Pronouns and Age, background line, description, beside a
+       104px portrait), and the `> child` rules after it pin each child to its
+       row. The npc sheet turns the
+       block into a flex stack (`.cairn-npc-sheet .character-sheet-section-name`).
+       The rest of this rule is still live on the character sheet, since the
+       `.cairn-identity` rule sets only the rows and the minimum sizes. */
     grid-template-rows: 46px 24px 1fr min-content;
     align-content: start;
     grid-template-columns: 1fr 1fr;
 }
 
-/* The NPC sheet shares .character-sheet-section-name with the character sheet,
-   but has one fewer child: there is no background-description block to occupy
-   row 3. Auto-placement therefore shifts everything up a row — HP lands in the
-   24px background line beside Role (where, being 36px tall, it overflows its own
-   row and crowds the name bar) and Gold is stranded alone in the 1fr slack row,
-   while the min-content row 4 collapses to 0px and goes unused. Measured
-   2026-07-29: HP top 36, Gold top 102, rows "46px 24px 64px 0px".
-
-   Pin both counters to the last row so they sit together at the foot, which is
-   where the character sheet's own auto-placement puts them. Do not "fix" this by
-   deleting the 1fr row — it is what pushes the pair flush with the portrait's
-   bottom edge. Reported as issue #7. */
+/* Dead since 1d2a2149 (2026-07-29, the hireling folded into the npc sheet):
+   no template has an `.npc-name-section` now, so these two rules match
+   nothing. They pinned two counters to row 4 of the shared name grid above
+   (issue #7), back when the npc sheet's header laid out by those rows. HP
+   sits in the stat block now, and the npc sheet's name block is a flex stack
+   (`.cairn-npc-sheet .character-sheet-section-name`). Deleting the rules is
+   a code change, left for a batch that allows one. */
 .npc-name-section .hp-counter {
     grid-row: 4;
     grid-column: 1;
@@ -836,9 +858,16 @@
     appearance: none;
     -webkit-appearance: none;
     box-sizing: border-box;
-    /* width/height/background/border take !important + the .cairn prefix's extra
-       specificity to beat `.resource-input-wrapper input`, which forces the
-       Deprived/Panicked boxes to width:100% and background/border: none. */
+    /* width/height/background/border took !important + the .cairn prefix's
+       extra specificity to beat `.resource-input-wrapper input` (width:100%,
+       background/border: none) back when the Deprived/Panicked boxes sat in
+       that wrapper: the character sheet's until 31af7348, the npc sheet's
+       until 76eec32b (2026-11-20, every actor sheet in the character sheet's
+       format). None of these boxes has sat in one since, so that reason is
+       gone. The !important stays until a computed-style comparison shows the
+       18px box unchanged without it on every kind here: dev:ui-parity prints
+       the Deprived/Panicked size but asserts only that each of those two
+       draws one box (core's glyph off), and doesn't look at the other four. */
     width: 18px !important;
     height: 18px !important;
     background: var(--ab-surface) !important;
@@ -850,7 +879,11 @@
     vertical-align: middle;
 }
 
-/* Deprived / Panicked sit alone in a flex .resource-input-wrapper: centre the box. */
+/* Written for when Deprived / Panicked sat alone in a flex
+   .resource-input-wrapper (until 76eec32b; see above): centre the box.
+   They sit in the stat block's `.cairn-states` rows now (a thing's sheet has
+   no stat block, so no boxes), and a `.cairn-character-sheet .cairn-states`
+   rule further down sets both boxes' margin to 0 over this. */
 .cairn .deprived-check,
 .cairn .panicked-check {
     margin: auto;

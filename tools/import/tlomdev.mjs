@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Import tlomdev's token drawings into tlomdev/.
+ * Import tlomdev's token drawings into art/tlomdev/.
  *
  *   node tools/import/tlomdev.mjs --src <dir> --kw <dir> [--dry]
  *
@@ -9,7 +9,7 @@
  * (https://tlomdev.itch.io/tlomdevs-tokens) and `--kw` is a folder holding the
  * portrait files from the Kettlewright repo
  * (https://github.com/yochaigal/kettlewright, app/static/images/portraits).
- * `tlomdev/`, its CREDITS.md/license.txt and module/tlomdev-manifest.json are
+ * `art/tlomdev/`, its CREDITS.md/license.txt and module/tlomdev-manifest.json are
  * the artifacts of record — committed, rerun only when the inputs change.
  *
  * SOURCE SHAPE:
@@ -21,14 +21,19 @@
  *
  * SHIPPED SHAPE (what the picker browses):
  *
- *   tlomdev/<category>/<name>.png              category names kept VERBATIM
- *   tlomdev/kettlewright-portraits/<name>.webp
+ *   art/tlomdev/<category>/<name>.webp             the artist's category names
+ *   art/tlomdev/kettlewright-portraits/<name>.webp
  *
- * Category folder names are the artist's own, kept verbatim (including the
- * spaces in "human-npcs-for-itmod") — display labels are localized via
- * CAIRN.TlomdevCategory.* instead of renaming folders. The Kettlewright files
- * keep KETTLEWRIGHT'S exact names because the Kettlewright importer maps a
- * stock portrait pick by that numbering (portrait17.webp) — rename one and the
+ * A `--src` run copies the artist's PNGs as they are; `--to-webp` re-encodes
+ * them, which is why the shipped tree is WebP.
+ *
+ * Category folder names are the artist's own, kept verbatim with one exception:
+ * "human npcs for itmod" ships as `human-npcs-for-itmod` (FOLDER_RENAMES below),
+ * because Foundry's media guidance forbids spaces in asset folders. Display
+ * labels are localized via CAIRN.TlomdevCategory.* rather than by renaming
+ * folders. The Kettlewright files keep KETTLEWRIGHT'S exact names because the
+ * Kettlewright importer maps a stock portrait pick by that numbering
+ * (portrait17.webp) — rename one and the
  * import of a character wearing it silently loses its face.
  *
  * One artist, one licence (CC BY-SA 4.0), so unlike game-icons there is no
@@ -36,9 +41,9 @@
  * flat folder from one person.
  *
  * Writes:
- *   tlomdev/<category>/*.png|webp
- *   tlomdev/CREDITS.md            attribution + provenance
- *   tlomdev/license.txt           the licence notice that must travel with the art
+ *   art/tlomdev/<category>/*.png|webp
+ *   art/tlomdev/CREDITS.md        attribution + provenance
+ *   art/tlomdev/license.txt       the licence notice that must travel with the art
  *   module/tlomdev-manifest.json  category -> filenames, for the picker
  *
  * The manifest exists for the same reason portrait-manifest.json does: a client
@@ -259,7 +264,7 @@ const credits = [
   "",
 ];
 
-// The notice that travels with the art — same job as character_portraits/
+// The notice that travels with the art — same job as art/jon-aspeheim/
 // license.txt. The itch download carries no licence file of its own, so this
 // records the artist's page statement rather than copying an upstream file.
 const notice = [

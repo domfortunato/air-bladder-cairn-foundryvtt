@@ -9,14 +9,29 @@ import { resultText, resultPlainText, compendiumInfoFromString } from "../compen
 import { SETTINGS_NS } from "../settings.js";
 import { CONTAINER_ART_CHOICES, CONTAINER_CLASSES } from "../icons.js";
 import { NPC_ROLES, PERSON_ROLES, CONTAINER_LINE_ROLES } from "../data-models.js";
+import { atConnectionLimit, maxConnections, connectionsUiEnabled, brokenOwnershipShape, OWNERSHIP_SYNC_FLAG } from "../connections.js";
+import { findMatchingStack, capacityVerdict, landingNeed, isHoldableLight, isHeldLight, isHoldableBook, isHeldBook, handsFull, handsBlock, lightingRefusal, castRefusal } from "../gear.js";
+import {
+  canOfferItem, promptOfferTarget, createItemOffer, offerFromDrop,
+  canReceiveOffer, settleOwnOffer,
+} from "../item-offer.js";
+import { actorDisplayName, localizeNameDesc, sourceOf, t, itemNamespaces } from "../i18n-content.js";
+import { dropItemToPile, isDroppedPile, buildWhereField, cleanDropNote, pileDisplayName, mayQueryWarden } from "../party-pile.js";
+import { FATIGUE_NAME, confirmBroken } from "../item/item.js";
+import { castFromGrimoire, castScroll, castSpellbook, grimoiresOn, pagesOfGrimoire, ensureGrimoireKey,
+  groupPagesUnderBooks } from "../grimoire.js";
+import { grimoiresEnabled } from "../glog.js";
+import { pickArt } from "../art-picker.js";
+import { placeRail, placeRailSoon } from "./tab-rail.js";
 
 /**
  * The roles with something to randomize: the two people and the monster.
  * Companions, transports and containers have nothing to roll, so their sheets
  * carry neither the Roll button nor the Randomization toggle (ruled
- * 2026-08-02). One list because the test is made in two places that must agree
- * — `_getFrameButtons` builds the buttons and `#syncGenerationButtons` hides
- * them per render, and a frame renders once.
+ * 2026-08-02). One list because everywhere it's read must agree:
+ * `_getFrameButtons` builds the buttons and `#syncGenerationButtons` hides
+ * them per render (a frame renders once), and the npc context reads it for
+ * showFaction, generationEnabled and maxLocked.
  */
 const GENERATING_ROLES = [...PERSON_ROLES, "monster"];
 
@@ -39,20 +54,6 @@ const NPC_TRAIT_LABELS = {
   virtue: "CAIRN.Trait.Virtue",
   vice: "CAIRN.Trait.Vice",
 };
-import { atConnectionLimit, maxConnections, connectionsUiEnabled, brokenOwnershipShape, OWNERSHIP_SYNC_FLAG } from "../connections.js";
-import { findMatchingStack, capacityVerdict, landingNeed, isHoldableLight, isHeldLight, isHoldableBook, isHeldBook, handsFull, handsBlock, lightingRefusal, castRefusal } from "../gear.js";
-import {
-  canOfferItem, promptOfferTarget, createItemOffer, offerFromDrop,
-  canReceiveOffer, settleOwnOffer,
-} from "../item-offer.js";
-import { actorDisplayName, localizeNameDesc, sourceOf, t, itemNamespaces } from "../i18n-content.js";
-import { dropItemToPile, isDroppedPile, buildWhereField, cleanDropNote, pileDisplayName, mayQueryWarden } from "../party-pile.js";
-import { FATIGUE_NAME, confirmBroken } from "../item/item.js";
-import { castFromGrimoire, castScroll, castSpellbook, grimoiresOn, pagesOfGrimoire, ensureGrimoireKey,
-  groupPagesUnderBooks } from "../grimoire.js";
-import { grimoiresEnabled } from "../glog.js";
-import { pickArt } from "../art-picker.js";
-import { placeRail, placeRailSoon } from "./tab-rail.js";
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { ActorSheetV2 } = foundry.applications.sheets;
@@ -380,10 +381,21 @@ const owned = (fn) => function (event, target) {
 };
 
 /**
+ * The user's current Foundry targets as the damage card stores them
+ * (token ids joined by ";"), or null for none. The inventory rows' rolls read
+ * them; the Attack window passes its own choice instead.
+ */
+const userTargetIds = () => {
+  const ids = Array.from(game.user.targets).map((tk) => tk.id);
+  return ids.length ? ids.join(";") : null;
+};
+
+/**
  * The actor sheet, on ApplicationV2.
  *
- * One class serves all three actor types; the template and the tab set are chosen
- * per render from `actor.type` (see _configureRenderParts / _getTabsConfig).
+ * One class serves all three actor types. The template is chosen per render
+ * from `actor.type`, the page set from the type and the role (see
+ * _configureRenderParts / _getTabsConfig).
  *
  * Two AppV1 behaviours are re-declared rather than inherited, because
  * DocumentSheetV2 defaults them the other way and the sheet silently stops
@@ -399,16 +411,6 @@ const owned = (fn) => function (event, target) {
  *
  * @extends {ActorSheetV2}
  */
-/**
- * The user's current Foundry targets as the damage card stores them
- * (token ids joined by ";"), or null for none. The inventory rows' rolls read
- * them; the Attack window passes its own choice instead.
- */
-const userTargetIds = () => {
-  const ids = Array.from(game.user.targets).map((tk) => tk.id);
-  return ids.length ? ids.join(";") : null;
-};
-
 export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   /** @override */
   static DEFAULT_OPTIONS = {
@@ -488,15 +490,15 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       // The Attack window (the rail's burst, page 1's button): every attack.
       // Not owned(), for Improvised Attack's reason; its gate is inside.
       attack: CairnActorSheet.#onAttack,
-      // Description tab
+      // The biography: Age, Omen, the traits and Scars (once all on the Description tab)
       rollAge: owned(mayRandomize(CairnActorSheet.#onRollAge)),
       rollOmen: owned(mayRandomize(CairnActorSheet.#onRollOmen)),
       pickOmen: owned(mayRandomize(CairnActorSheet.#onPickOmen)),
       rollTrait: owned(mayRandomize(CairnActorSheet.#onRollTrait)),
-      // The character's Traits window (round 4, 2026-11-19): the pen at the
-      // end of its trait sentence. Creation surface like the dice it holds,
-      // so mayRandomize as well as owned (the bond and question pickers'
-      // gate).
+      // The Traits window (round 4, 2026-11-19; a person npc's too since
+      // 2026-11-20): the pen at the end of the trait sentence. Creation
+      // surface like the dice it holds, so mayRandomize as well as owned (the
+      // bond and question pickers' gate).
       editTraits: owned(mayRandomize(CairnActorSheet.#onEditTraits)),
       toggleScars: CairnActorSheet.#onToggleScars,
       // Background / failed career
@@ -598,8 +600,9 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
           "systems/air-bladder/templates/parts/container-list.html",
           "systems/air-bladder/templates/parts/bio-block.html",
           "systems/air-bladder/templates/parts/scar-block.html",
-          // Shared by the npc sheet's bio-block and, since round 4, the
-          // character's Traits window and Background & Notes page.
+          // No sheet template includes it any more: only the Traits window
+          // (#onEditTraits) renders it, the character's since round 4 and a
+          // person npc's since 2026-11-20. Listed so it's preloaded.
           "systems/air-bladder/templates/parts/trait-grid.html",
           "systems/air-bladder/templates/parts/omen-row.html",
           // Page 1's frame pieces, shared by every actor sheet since
@@ -1590,11 +1593,13 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       // always sat inside the template's generationEnabled blocks.
       context.canPickGeneration = context.generationEnabled
         && PERSON_ROLES.includes(this.actor.npcRole);
-      // A PERSON gets the character's biography block — pronouns, age, the
-      // traits, scars — on the Description tab (2026-08-01). EITHER person role
-      // since the 2026-08-20 split: a monster, companion, transport or
-      // container has no pronouns, and showBiography false keeps the whole
-      // partial out of the render. Omen stays a player-character thing — it is
+      // A PERSON gets the character's biography — pronouns, age, the traits,
+      // scars (2026-08-01). EITHER person role since the 2026-08-20 split: a
+      // monster, companion, transport or container has no pronouns, and
+      // showBiography false keeps all of it out of the render. Since
+      // 2026-11-20 Pronouns and Age stand under the name and the trait
+      // sentence over STR, as a character's do; the Description page's
+      // bio-block keeps Scars. Omen stays a player-character thing — it is
       // the youngest PARTY member's burden, and no npc is one.
       context.showBiography = PERSON_ROLES.includes(this.actor.npcRole);
       if (context.showBiography) {
@@ -1799,10 +1804,10 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
   /**
    * The trait pick-lists' rows: one per trait the actor's role maps, carrying
-   * its label, its die's glyph and tooltip, and its select's options. ONE
-   * builder for the npc sheet's bio-block and the character's Traits window
-   * (#onEditTraits, round 4), which renders the same partial
-   * (templates/parts/trait-grid.html) from these rows.
+   * its label, its die's glyph and tooltip, and its select's options. The
+   * Traits window (#onEditTraits) renders templates/parts/trait-grid.html from
+   * them; on the sheet, `context.traitRows` (_prepareBiographyContext) only
+   * gates the trait sentence and the Pronouns and Age line.
    * @returns {Promise<object[]>}
    * @private
    */
@@ -1866,12 +1871,16 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   }
 
   /**
-   * The biography block (templates/parts/bio-block.html): trait pick-lists +
-   * the constructed sentence, and the Scars checklist. Extracted from
-   * _prepareCharacterContext when role-npc PEOPLE got the same block
-   * (2026-08-01) — the character path calls it first and keeps everything
-   * background-shaped for itself; the npc path calls it alone, gated on role
-   * npc (context.showBiography).
+   * A person's biography context: the trait rows (_buildTraitRows), the
+   * constructed sentence and its pen, the Age die's tooltip, and the Scars
+   * checklist. Extracted from _prepareCharacterContext when role-npc PEOPLE
+   * got the same block (2026-08-01). The character path calls it once its
+   * Creation Mode is known and keeps everything background-shaped for
+   * itself; the npc path calls it alone, gated on a person role
+   * (context.showBiography). Of what it builds, the Scars checklist is drawn
+   * by templates/parts/scar-block.html (a character's Growth page; a person
+   * npc's bio-block includes it) and the rest is page 1's. The Traits window
+   * reads none of it: #onEditTraits calls _buildTraitRows itself.
    * @private
    */
   async _prepareBiographyContext(context) {
@@ -1885,9 +1894,10 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     context.rollAgeTitle = game.i18n.format("CAIRN.RollAgeTitle", {
       formula: effectiveAgeFormula(CONFIG.Cairn?.characterGenerator2e?.biography?.age).formula,
     });
-    // Trait pick-lists (_buildTraitRows): one row per trait the role maps,
-    // its die's glyph and tooltip, its select's options. The character's
-    // Traits window builds its rows through the same call (round 4).
+    // The trait rows (_buildTraitRows). On the sheet they only gate the
+    // trait sentence and the Pronouns and Age line; the Traits window
+    // (#onEditTraits) builds its own through the same call, a character's
+    // since round 4 and a person npc's since 2026-11-20.
     context.traitRows = await this._buildTraitRows();
 
     // The constructed trait sentence. The pick-lists are the Traits window's,
@@ -2258,7 +2268,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // The three EQUIP BADGES under the Armor box (2026-11-20 "Hold shield" and
     // "Hold light"; the Equip round 2026-11-21, user asks): shield | light |
     // book. Each is on while ANY of its kind is equipped, and ALWAYS drawn:
-    // greyed, "No Shield" / "No Light" / "No Spellbook", with a reason in its
+    // greyed, "No Shield" / "No Light" / "No Spell", with a reason in its
     // tooltip, when none is carried. Off reads "Equip …", on "… equipped",
     // and the words alone say it's a toggle. #onToggleHold is the press for all
     // three. Icons are ROUTES, not relative paths: the template sets them in
@@ -2434,10 +2444,10 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     nameEditorToggles(el);   // core's pencil carries no name of its own
 
     // Die of Fate is a READ roll — anyone who can see the sheet may roll it,
-    // which is why `owned()` does not wrap it — but it is the one roll rendered
+    // which is why `owned()` does not wrap it — but it was the one roll rendered
     // as a <button>, and DocumentSheetV2._onRender (the super call above) has
     // just run `_toggleDisabled(true)` over every form element of a
-    // non-editable sheet (document-sheet.mjs:230-237, 269-272). The anchors it
+    // non-editable sheet (document-sheet.mjs:212-219, 251-254). The anchors it
     // shares the read set with are not form elements, so only this one went
     // dead: a Warden with a locked-pack monster open could roll its attack but
     // not the die (review #18). Re-enabled after super, for exactly that case.
@@ -2449,16 +2459,18 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // pack. Adding an anchor here would be an exemption from a sweep that never
     // touches it: inert today, and a false claim about why it works.
     //
-    // The character's rail joined it on 2026-11-19: its page buttons are
-    // <button>s, and turning a page is a read, so an observer of another
-    // player's character must still be able to turn it. The rail's Improvised
-    // Attack is a <button> as well — unlike the inventory row's <a> above — so
-    // it needs the exemption the row never did, to work wherever the row works
-    // (a Warden's locked-pack character); its handler keeps its own owner
-    // gate. All of them carry `data-always-live` (the character sheet's Die of
-    // Fate too); the npc sheet's Die of Fate is still found by its action.
+    // The rail joined it on 2026-11-19: its page buttons are <button>s, and
+    // turning a page is a read, so an observer of another player's character
+    // must still be able to turn it. The Attack buttons (the rail's, and page
+    // 1's beside the Die of Fate) are <button>s as well — unlike the inventory
+    // row's <a> above — so they need the exemption the row never did, to work
+    // wherever the row works (a Warden's locked-pack character); their handler
+    // keeps its own owner gate. Every control this loop re-enables carries
+    // `data-always-live`, the Die of Fate included: it has one copy,
+    // parts/stat-block.html, which the npc sheet draws too since 2026-11-20.
+    // So the attribute is the whole selector.
     if (!this.isEditable) {
-      el.querySelectorAll('[data-always-live], [data-action="dieOfFate"]').forEach((btn) => { btn.disabled = false; });
+      el.querySelectorAll("[data-always-live]").forEach((btn) => { btn.disabled = false; });
     }
 
     // The title-bar generation buttons live on the frame, which is built once —
@@ -2824,19 +2836,6 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   }
 
   /**
-   * Put every remembered panel back after a render, WITHOUT the slide.
-   *
-   * The animation is the whole reason this is not just a second call to the
-   * toggle: a row that was already open must come back open, not re-open. With
-   * `submitOnChange` committing on every keystroke, animating here would make
-   * the panel flicker under the cursor of whoever was typing.
-   *
-   * A row can be legitimately gone — the item dropped, the container
-   * disconnected, the row filtered out — so a missing one is FORGOTTEN rather
-   * than carried, or the set would grow stale ids for the life of the sheet.
-   * @private
-   */
-  /**
    * Page 1's slot line reads "Inventory Slots" where it fits and "Slots" where
    * the long label would clip (round 4, user ask 2026-11-19). MEASURED, so it
    * holds in every language and when the equipment-limit gears icon takes
@@ -2853,6 +2852,19 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     if (line.clientWidth && line.scrollWidth > line.clientWidth) label.textContent = label.dataset.short;
   }
 
+  /**
+   * Put every remembered panel back after a render, WITHOUT the slide.
+   *
+   * The animation is the whole reason this is not just a second call to the
+   * toggle: a row that was already open must come back open, not re-open. With
+   * `submitOnChange` committing on every keystroke, animating here would make
+   * the panel flicker under the cursor of whoever was typing.
+   *
+   * A row can be legitimately gone — the item dropped, the container
+   * disconnected, the row filtered out — so a missing one is FORGOTTEN rather
+   * than carried, or the set would grow stale ids for the life of the sheet.
+   * @private
+   */
   #restoreExpandedRows() {
     if (!this.#expandedRows.size) return;
     for (const id of [...this.#expandedRows]) {
@@ -5021,8 +5033,11 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    * regardless of the weapon), the impaired/enhanced choice, and any targeted
    * tokens.
    *
-   * Both sheets share `templates/parts/items-list.html`, so a Warden rolling a
-   * monster's damage gets the same dialog a player does — one surface, not two.
+   * Both sheets share `templates/parts/items-list.html`, so a row's die is the
+   * same control on every sheet, but since 2026-11-20 it doesn't open the same
+   * thing: a character's owner gets the Attack window (below); every other
+   * sheet, and a viewer who may not attack with the character, gets the
+   * quality dialog (askDamageQuality), or none while panicked.
    * @this {CairnActorSheet}
    */
   static async #onRollDamage(event, target) {
@@ -5511,38 +5526,6 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   }
 
   /**
-   * An IMPROVISED ATTACK: a damage roll with no item behind it.
-   *
-   * Every other damage roll in the system hangs off an inventory row and reads
-   * `item.system.damageFormula`, so a character who grabs a chair leg, throws a
-   * rock or swings a fist had nothing to press — and Cairn has such attacks
-   * ("Unarmed attacks always do d4 damage"). This asks what it was and what it
-   * rolls, then posts the ORDINARY damage card, which is what brings targeting,
-   * Apply, scars and the optional combat rules along without any of them knowing it is
-   * a new caller.
-   *
-   * IT IS A ROW IN THE INVENTORY, not a button in the sheet's stack (user ruling
-   * 2026-10-02, the day it shipped as a button). A permanent row with the same
-   * roll control every equipped weapon carries reads as "the weapon you always
-   * have", and is pressed with the gesture a player already knows. It is NOT an
-   * Item document, which is what makes it unremovable and slotless by
-   * construction rather than by a rule somebody has to maintain.
-   *
-   * THE GATE IS `isOwner`, AND IT IS NOT `owned()`. A player may improvise for a
-   * character they control and the Warden may anywhere, which `isOwner` says in
-   * one test because a GM owns every actor. `owned()` would be wrong twice: it
-   * is documented as being for MUTATING actions, and it tests `isEditable`,
-   * which ALSO refuses a locked compendium — exactly the bug review #18 fixed
-   * when a Warden could roll a locked-pack monster's weapon but not its die. The
-   * template hides the button from a non-owner as the affordance; this is the
-   * refusal behind it.
-   *
-   * THE OPTIONAL COMBAT RULES FALL OUT WITH NO NEW RULES: `combatDamageFormula`
-   * is asked exactly as `#onRollDamage` asks it.
-   *
-   * @this {CairnActorSheet}
-   */
-  /**
    * Turn to the Inventory page (user ask 2026-11-19): page 1's slot line and
    * the Overburdened banner. The slot line also takes a DOUBLE-click (set the
    * per-character limit, _onSetEquipmentLimit) while that setting is on; a
@@ -5658,6 +5641,39 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     return this._postWeaponDamage({ formula, weapon: what, quality, panicked, targetIds });
   }
 
+  /**
+   * An IMPROVISED ATTACK: a damage roll with no item behind it.
+   *
+   * Every other damage roll on a sheet rolls an item, so a character who grabs
+   * a chair leg, throws a rock or swings a fist had nothing to press — and
+   * Cairn has such attacks ("Unarmed attacks always do d4 damage"). This asks
+   * what it was and what it rolls (a character's row opens the Attack window
+   * on Improvised; every other sheet keeps its own dialog), then
+   * `_postImprovisedDamage` posts the ORDINARY damage card, which is what
+   * brings targeting, Apply, scars and the optional combat rules along without
+   * any of them knowing it is a new caller.
+   *
+   * IT IS A ROW IN THE INVENTORY, not a button in the sheet's stack (user ruling
+   * 2026-10-02, the day it shipped as a button). A permanent row with the same
+   * roll control every equipped weapon carries reads as "the weapon you always
+   * have", and is pressed with the gesture a player already knows. It is NOT an
+   * Item document, which is what makes it unremovable and slotless by
+   * construction rather than by a rule somebody has to maintain.
+   *
+   * THE GATE IS `isOwner`, AND IT IS NOT `owned()`. A player may improvise for a
+   * character they control and the Warden may anywhere, which `isOwner` says in
+   * one test because a GM owns every actor. `owned()` would be wrong twice: it
+   * is documented as being for MUTATING actions, and it tests `isEditable`,
+   * which ALSO refuses a locked compendium — exactly the bug review #18 fixed
+   * when a Warden could roll a locked-pack monster's weapon but not its die. The
+   * template hides the row from a non-owner (`canImprovise`) as the affordance;
+   * this is the refusal behind it.
+   *
+   * THE OPTIONAL COMBAT RULES FALL OUT WITH NO NEW RULES: `_postImprovisedDamage`
+   * asks `combatDamageFormula` exactly as a weapon's `_postWeaponDamage` does.
+   *
+   * @this {CairnActorSheet}
+   */
   static async #onImprovisedAttack() {
     if (!this.actor.isOwner) {
       ui.notifications.warn(game.i18n.localize("CAIRN.Notify.ImprovisedNotYours"));
@@ -5709,7 +5725,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       return;
     }
 
-    // The same gate #onRollDamage reads, and since 2026-10-03 no die is too
+    // The same gate _postWeaponDamage reads, and since 2026-10-03 no die is too
     // small: a panicked 1d4 explodes, and earns the maneuver line at its max,
     // like any other.
     const { formula, maneuver: mayManeuver, explodeKept } = combatDamageFormula(base, {
@@ -5877,6 +5893,11 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    * so a per-row roll and a full generate are the same event one trait wide.
    * A missing or exhausted table answers "" — bail rather than blanking the
    * stored trait (the omen die's review-#21 rule).
+   *
+   * NOTHING REACHES THIS NOW. No sheet template has drawn a trait die since
+   * 2026-11-20, when a person npc's pick-lists followed the character's into
+   * the Traits window, and that window's die is its own action
+   * (#onEditTraits). Removing it is a change of its own, not made yet.
    * @this {CairnActorSheet}
    */
   static async #onRollTrait(event, target) {
@@ -5893,13 +5914,13 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   }
 
   /**
-   * The character's Traits window (round 4, user ask 2026-11-19): the pen at
-   * the end of the trait sentence opens every trait's picker and die, the
-   * npc sheet's grid (templates/parts/trait-grid.html, one copy) built from
-   * the same rows (_buildTraitRows), and one button, Save, which writes and
-   * closes. The window's close button discards. MODAL, as the Roll Character
-   * checklist: a sheet left clickable under it could re-roll the traits the
-   * window is about to write.
+   * The Traits window (round 4, user ask 2026-11-19, for the character; a
+   * person npc's since 2026-11-20): the pen at the end of the trait sentence
+   * opens every trait's picker and die, templates/parts/trait-grid.html
+   * rendered from _buildTraitRows' rows, and one button, Save, which writes
+   * and closes. The window's close button discards. MODAL, as the Roll
+   * Character checklist: a sheet left clickable under it could re-roll the
+   * traits the window is about to write.
    *
    * A DIE IN THE WINDOW WRITES NOTHING: it rolls its row's table through
    * generation's own path (rollTextItems, the #onRollTrait logic), sets the
@@ -5911,12 +5932,12 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    *
    * Content: an ELEMENT, so DialogV2 takes our own rendered template without
    * cleanHTML; its nodes are serialized, so the change listener is wired in
-   * `render` (the documented route). The die is the window's own action
-   * (DialogV2 takes `actions` like any application), so the anchor keeps the
-   * npc sheet's `data-action="rollTrait"`.
+   * `render` (the documented route). The die's `data-action="rollTrait"` is
+   * the window's own action (DialogV2 takes `actions` like any application):
+   * a click in the dialog never reaches the sheet's `rollTrait`.
    *
    * Consequence, stated: with Creation Mode off (or player creation tools
-   * off for a player) there is no pen, so a character's traits cannot be
+   * off for a player) there is no pen, so a person's traits cannot be
    * changed on the sheet — the bond and question pickers' gate.
    * @this {CairnActorSheet}
    */
@@ -5930,7 +5951,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       await foundry.applications.handlebars.renderTemplate(
         "systems/air-bladder/templates/parts/trait-grid.html", { traitRows: rows, generationEnabled: true })}</div>`;
     const sheet = this;
-    // The declared field; a select is named `${FIELD}.<key>`, as on the npc sheet.
+    // The declared field; trait-grid.html names each select `${FIELD}.<key>`.
     const FIELD = "system.traits";
     const keyOf = (name) => (name?.startsWith(`${FIELD}.`) ? name.slice(FIELD.length + 1) : null);
     const rolled = new Set();

@@ -20,12 +20,17 @@
  * Bob (acceptor). Every refusal leg asserts BOTH unchanged state AND specific
  * refusal evidence, so no wall can pass vacuously.
  *
- * A KNOWN FLAKE, RECORDED RATHER THAN FIXED (2026-09-11). "The Give button
- * settles at once on a container you own" fails intermittently, and always the
- * same way: the rope has LANDED, the state reads "accepted", and only the
- * trailing `settled` flag — written by the giver's client after the delete
- * round-trips — has not arrived when the fixed 1600ms wait expires. It is a
- * race between the probe and the network, not a defect in the feature.
+ * A KNOWN INTERMITTENT RED, CAUSE NOT ESTABLISHED (first recorded 2026-09-11).
+ * "The Give button settles at once on a container you own" (section S) fails
+ * now and then, and the same way each time it's been recorded: the state reads
+ * "accepted" (in the 2026-09-11 failures the rope had LANDED too), and only
+ * the trailing `settled` flag — written by the giver's client after the delete
+ * round-trips — hasn't arrived when the fixed 1600ms wait expires. A race
+ * between the probe and the network is the first suspect, not a proven one,
+ * and a defect in the feature hasn't been ruled out either. It redded again
+ * after the fixture fix below (2026-11-10, on 14.368). docs/fleet-probes.md
+ * keeps the running record of its reds; read the numbers there rather than
+ * copying them here.
  *
  * What was tried, so nobody repeats it:
  *   - Polling for `settled` on ALICE (the giver) instead of sleeping made it
@@ -36,10 +41,13 @@
  * thing being measured, so the fixed wait stands until somebody understands why.
  *
  * Two traps that made diagnosis much harder, both worth knowing:
- *   - A FAILING RUN DOES NOT FINISH ITS TEARDOWN, so it leaves its ZZ* fixtures
- *     behind and the NEXT run's `getName` picks between duplicates. Consecutive
- *     runs are therefore NOT independent samples. Sweep `ZZ *` actors between
- *     runs before drawing any conclusion from a pass/fail sequence.
+ *   - FIXED in 99908855 (review #34 finding 37). A failing run didn't finish its
+ *     teardown, so it left its ZZ* fixtures behind and the NEXT run's `getName`
+ *     picked between duplicates, which meant consecutive runs were NOT
+ *     independent samples. Every fixture looked up by name now goes through
+ *     `__abFresh`, which answers only an actor this run made, and the teardown
+ *     runs from the finally. So there's no longer any need to sweep `ZZ *`
+ *     actors by hand between runs for this reason.
  *   - On single runs this leg passed with either half of a change and failed
  *     with both, which reads exactly like an interaction and is just noise.
  *     Attributing an intermittent failure needs repeated runs per arm, each
@@ -291,7 +299,7 @@ try {
   // used to read "no give control on an npc sheet", which was the old
   // type-based gate stated as a test. The gate is OWNERSHIP now, so the
   // question is no longer what KIND of sheet it is — it is whose. Alice, who
-  // does not own this npc, still gets nothing; the Warden does, and section P
+  // does not own this npc, still gets nothing; the Warden does, and section T
   // below is the other half.
   const npcControls = await alice.evaluate(async () => {
     const npc = __abFresh("ZZ Offer NPC");
@@ -412,8 +420,8 @@ try {
     // on its way out is what a later leg would pick up, the cascade that
     // helper's own comment warns about. This is ordinary hygiene for any leg
     // that opens a shared dialog, not a fix for a diagnosed failure: see the
-    // note in this probe's header about the settle leg's flake, which was NOT
-    // traced to this.
+    // note in this probe's header about the settle leg's intermittent red
+    // (section S), which was NOT traced to this.
     for (let i = 0; i < 60 && document.querySelector(".cairn-offer-picker"); i++) {
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -830,7 +838,7 @@ try {
       k4.stillOnGiver && !k4.onNpc && k4.state === "open", JSON.stringify(k4));
   } else fail("forged-card leg: Bob's card was never posted");
 
-  /* ---- M. a forged refusal cannot wedge an accept mid-flight -------------- */
+  /* ---- L. a forged refusal cannot wedge an accept mid-flight -------------- */
   // Review #23 finding 1: offerRefused must authenticate BEFORE clearing the
   // pending-accept entry. The forged refusal (from the GM context — any
   // non-author sender) is emitted in the same breath as Bob's real click:
@@ -838,6 +846,9 @@ try {
   // write, so it lands inside the accept window. Pre-fix it cleared the
   // entry and the release that followed was discarded as forged — accepted,
   // settled false, nothing moved, no way out.
+  //
+  // This section's variables still carry its old letter, M: pickM, offerM
+  // and doneM belong to L.
   await alice.evaluate(async () => {
     const giver = __abFresh("ZZ Offer Giver");
     await giver.createEmbeddedDocuments("Item", [{ name: "ZZ Locket", type: "item" }]);
@@ -871,11 +882,14 @@ try {
       JSON.stringify(m));
   } else fail(`forged-refusal offer never posted (${pickM})`);
 
-  /* ---- N. settled is terminal: done/fail replays are refused -------------- */
+  /* ---- M. settled is terminal: done/fail replays are refused -------------- */
   // Review #23 finding 2: the terminal guard read state + acceptor but never
   // `settled`, so the GENUINE acceptor could replay offerDone (one more
   // giver-stack decrement per emit) or offerFail (reopening a completed
   // offer for a second delivery).
+  //
+  // This section's variables still carry its old letter, N: pickN, offerN,
+  // settledN and n2 belong to M.
   await alice.evaluate(async () => {
     const giver = __abFresh("ZZ Offer Giver");
     await giver.createEmbeddedDocuments("Item", [{ name: "ZZ Heirloom", type: "item", system: { quantity: 3 } }]);
@@ -918,7 +932,7 @@ try {
       n2.state === "accepted" && n2.settled === true, JSON.stringify(n2));
   } else fail(`replay-leg offer never posted (${pickN})`);
 
-  /* ---- O. a compendium-context character cannot be an offer target -------- */
+  /* ---- N. a compendium-context character cannot be an offer target -------- */
   // Review #23 finding 7: a drop on a COMPENDIUM character posted an offer
   // whose target resolves to a bare index entry — bindOfferCard's permission
   // test then throws for every non-GM viewer and the card wears no buttons,
@@ -947,13 +961,16 @@ try {
   check("a compendium-context character refuses the drop-offer", !packDrop.err && packDrop.grew === false,
     JSON.stringify(packDrop));
 
-  /* ---- P. a background row travels too ------------------------------------ */
+  /* ---- O. a background row travels too ------------------------------------ */
   // RULED 2026-09-07 (review #23 finding 3): admit at the wire. The give
   // affordance never gated on type, so the sanitizer's whitelist now covers
   // every registered type and the button a background row already wore leads
   // somewhere. Pre-fix the acceptor refused the delivery and the offer
   // looped failed -> reopen forever. Runs late so the delivered row cannot
   // disturb the over-burden leg's slot arithmetic.
+  //
+  // This section's variables still carry its old letter, P: pickP, offerP
+  // and doneP belong to O.
   await alice.evaluate(async () => {
     const giver = __abFresh("ZZ Offer Giver");
     await giver.createEmbeddedDocuments("Item", [{ name: "ZZ Old Life", type: "background" }]);
@@ -979,7 +996,7 @@ try {
       doneP && doneP.type === "background" && doneP.giverStill === false, JSON.stringify(doneP));
   } else fail(`background offer never posted (${pickP})`);
 
-  /* ---- L. the drag route ------------------------------------------------- */
+  /* ---- P. the drag route ------------------------------------------------- */
   console.log("\nthe drag route");
   await gm.evaluate(async (aliceName) => {
     const target = __abFresh("ZZ Offer Target");
@@ -1055,7 +1072,7 @@ try {
     npcDrop.grew === true && npcDrop.npcGot === 0 && npcDrop.giverStill === true,
     JSON.stringify(npcDrop));
 
-  /* ---- M. monsters, and the two-sided control ---------------------------- */
+  /* ---- Q. monsters, and the two-sided control ---------------------------- */
   console.log("\nmonsters: visibility is the only gate");
   await gm.evaluate(async () => {
     await Actor.create({
@@ -1109,7 +1126,7 @@ try {
   check("...and dropping it back to None hides it again",
     !hiddenAgain.rows.some((r) => r.includes("Wolf")), JSON.stringify(hiddenAgain.rows));
 
-  /* ---- N. a thing is FULL, and both routes agree ------------------------- */
+  /* ---- R. a thing is FULL, and both routes agree ------------------------- */
   console.log("\ncapacity: a crate is full, and nobody may buy past it");
   await gm.evaluate(async (aliceName) => {
     const aliceU = game.users.getName(aliceName);
@@ -1220,7 +1237,7 @@ try {
       && crateRoom.state === "accepted" && crateRoom.equipped === false,
     JSON.stringify(crateRoom));
 
-  /* ---- O. giving to something you already own settles in one click ------- */
+  /* ---- S. giving to something you already own settles in one click ------- */
   console.log("\nyour own container: one click, no waiting for yourself");
   // A FRESH item: by this point the earlier legs have given the giver's
   // original stock away, and "no item" would make this leg red for a reason
@@ -1260,7 +1277,7 @@ try {
     JSON.stringify(selfSettle));
 
 
-  /* ---- P. anything you own can GIVE -------------------------------------- */
+  /* ---- T. anything you own can GIVE -------------------------------------- */
   console.log("\nthe giver gate is ownership, not type");
 
   // The reversal (2026-09-10): "whoever owns the NPC should be able to open it
@@ -1335,7 +1352,7 @@ try {
   check("...and canOfferItem refuses it too", observerRefused?.ok === false,
     JSON.stringify(observerRefused));
 
-  /* ---- P2. and the DRAG route agrees with the button -------------------- */
+  /* ---- T2. and the DRAG route agrees with the button -------------------- */
 
   // The reversal above moved `canGive` and `canOfferItem` to ownership and left
   // `offerFromDrop` asking `type === "character"`, so for months the two routes
@@ -1388,7 +1405,7 @@ try {
     typeof npcDrag.body === "string" && npcDrag.body.includes("ZZ NPC-OFERTA") && !npcDrag.body.includes("ZZ Offer NPC"),
     `body=${JSON.stringify(npcDrag.body)} — the raw stored name, where the card names the same giver through the overlay`);
 
-  /* ---- Q. the Warden gives, and the PLAYER answers ----------------------- */
+  /* ---- U. the Warden gives, and the PLAYER answers ----------------------- */
   console.log("\nthe Warden gives: one click only when nobody else could answer");
 
   // An unowned target first: nobody else has a say, so this settles at once.
@@ -1548,7 +1565,7 @@ try {
     clicked && aliceAccepted.landed && aliceAccepted.state === "accepted",
     JSON.stringify({ clicked, ...aliceAccepted }));
 
-  /* ---- R. a card whose giver is gone reads "someone" --------------------- */
+  /* ---- V. a card whose giver is gone reads "someone" --------------------- */
   // Monsters are unlinked by ruling, so an unlinked token giving is the
   // commonest case there is — and a synthetic actor's uuid resolves only while
   // its token exists, while the card is permanent and rebuilt per viewer FROM
@@ -1606,7 +1623,7 @@ try {
       && new RegExp(`(^|\\n)${hiddenGiver.mask} `).test(hiddenGiver.text),
     JSON.stringify({ mask: hiddenGiver.mask, targetMask: hiddenGiver.targetMask, text: hiddenGiver.text?.slice(0, 120) }));
 
-  /* ---- S. the consent describes what lands (review #34 findings 135, 156, 179) */
+  /* ---- W. the consent describes what lands (review #34 findings 135, 156, 179) */
   console.log("\nconsent: what lands is what was accepted");
   // "An accepted gift after the recipient's informed confirm" is the only way
   // past the limit, so the confirm has to price what actually lands, on the
@@ -1619,6 +1636,9 @@ try {
   // ONE FRESH PERSON PER LEG, each Bob's and each at max-2: a leg that reds on
   // unfixed code over-burdens its target, and a shared target would hand that
   // load to the next leg.
+  //
+  // The legs' variables still carry this section's old letter, S: s1…s5 belong
+  // to W1…W5 (p1…p4 are their persons), and a red run's JSON prints those names.
   await gm.evaluate(async () => {
     await __abFresh("ZZ Offer Giver").createEmbeddedDocuments("Item", [
       "ZZ Consent Rope", "ZZ Consent Plank", "ZZ Consent Spool", "ZZ Consent Twine", "ZZ Consent Wire",
@@ -1698,7 +1718,7 @@ try {
   }, id);
 
   try {
-    // S1 (finding 179). The giver retargets the card after Bob's accept: one
+    // W1 (finding 179). The giver retargets the card after Bob's accept: one
     // preUpdate hook folds `targetActorUuid` into Alice's OWN {state:
     // "accepted"} write, and her honest release then follows the flag onto
     // Bob's FULL crate, which holds a matching Rope — the stack branch, which
@@ -1741,7 +1761,7 @@ try {
         `${JSON.stringify({ retargeted, crate: onCrate, person: onPerson, state: state1 })} — Bob accepted for ${p1.slots}; the release followed the flag onto a full crate`);
     } else fail("the retarget leg's fixtures did not stand up", JSON.stringify({ s1, crate, p1 }));
 
-    // S2 (finding 156, the click). The item turns Bulky after it was offered,
+    // W2 (finding 156, the click). The item turns Bulky after it was offered,
     // so the card's snapshot says one slot and the item says two. Bob at max-2
     // must be asked; he answers No, and nothing moves.
     const p2 = await plantConsent("ZZ Consent Beta");
@@ -1768,7 +1788,7 @@ try {
         JSON.stringify({ ...held2, state: state2 }));
     } else fail("the bulky-after-posting leg's fixtures did not stand up", JSON.stringify({ s2, p2 }));
 
-    // S2b (finding 156, the door). Everything Bob's client can see says one
+    // W2b (finding 156, the door). Everything Bob's client can see says one
     // slot, and he is not asked; the RELEASE carries a Bulky item (the wire is
     // the giver's). The delivery must judge what arrives and refuse an
     // over-burden nobody confirmed.
@@ -1804,7 +1824,7 @@ try {
         JSON.stringify({ wire, asked, ...held2b, state: state2b }));
     } else fail("the heavier-release leg's fixtures did not stand up", JSON.stringify({ s2b, p2b }));
 
-    // S3 (finding 135). Two one-slot offers to Bob at max-2, both accepted in
+    // W3 (finding 135). Two one-slot offers to Bob at max-2, both accepted in
     // the same tick: each click reads the load before either gift has landed,
     // so neither asks. One fits; the second would over-burden him with no
     // confirm, so it is refused and reopens — accepting it again asks.
@@ -1829,7 +1849,7 @@ try {
         JSON.stringify({ asked, ...held3, states: states3 }));
     } else fail("the back-to-back leg's fixtures did not stand up", JSON.stringify({ s3a, s3b, p3 }));
 
-    // S4 (finding 156, the merge). Bob's own Sack is Bulky; Alice's is not,
+    // W4 (finding 156, the merge). Bob's own Sack is Bulky; Alice's is not,
     // and one more of Bob's stack costs what one of HIS costs. At max-2 that
     // is over the limit, so he is asked; he answers No.
     const p4 = await plantConsent("ZZ Consent Delta",
@@ -1848,7 +1868,7 @@ try {
         JSON.stringify({ asked, ...held4, state: state4 }));
     } else fail("the bulky-stack leg's fixtures did not stand up", JSON.stringify({ s4, p4 }));
 
-    // S5 (finding 156, the drag). The other route into a stack, priced by the
+    // W5 (finding 156, the drag). The other route into a stack, priced by the
     // same test: a one-slot Bag dragged onto a crate whose own Bag is Bulky
     // adds two, so a crate with ONE slot free refuses it — as the offer would.
     const s5 = await gm.evaluate(async () => {
@@ -1883,7 +1903,7 @@ try {
     await disarmConfirm().catch(() => {});
   }
 
-  /* ---- T. one item on two cards (review #36 S23) -------------------------- */
+  /* ---- X. one item on two cards (review #36 S23) -------------------------- */
   console.log("\none item, two offers");
   // Nothing stops a giver offering the same row twice ("whoever wants it"), and
   // the only lock was per CARD. Both accepts were checked against stock that
@@ -1894,6 +1914,9 @@ try {
   // tick and reach Alice's back to back; the targets differ, so the per-target
   // delivery chain does not serialise them either. No confirm is in play: each
   // target is at max-2 and the gift is one slot.
+  //
+  // The legs' variables still carry this section's old letter, T: t1a…t3 belong
+  // to X1…X3 (tA…tE are their persons), and a red run's JSON prints those names.
   await gm.evaluate(async () => {
     await __abFresh("ZZ Offer Giver").createEmbeddedDocuments("Item", [
       { name: "ZZ Twin Rope", type: "item" },
@@ -1909,7 +1932,7 @@ try {
     }
   }, { a, b });
 
-  // T1. A quantity-1 row on two cards, both accepted at once: ONE lands, the
+  // X1. A quantity-1 row on two cards, both accepted at once: ONE lands, the
   // other is told the item is being handed over and its card stays open.
   const tA = await plantConsent("ZZ Twin Alpha");
   const tB = await plantConsent("ZZ Twin Beta");
@@ -1932,7 +1955,7 @@ try {
       JSON.stringify({ landed: landed1, giverLeft: left1, states: states1, answers: answers1 }));
   } else fail("the two-cards leg's fixtures did not stand up", JSON.stringify({ t1a, t1b, tA, tB }));
 
-  // T2. A stack of three, one unit on each of two cards, both accepted at
+  // X2. A stack of three, one unit on each of two cards, both accepted at
   // once: there is stock for both, so both land, and the stack loses TWO.
   const tC = await plantConsent("ZZ Twin Gamma");
   const tD = await plantConsent("ZZ Twin Delta");
@@ -1950,7 +1973,7 @@ try {
       landed2 === 2 && left2 === 1 && states2.every((s) => s === "settled"),
       JSON.stringify({ landed: landed2, giverLeft: left2, states: states2 }));
 
-    // T3. The hold on the row is let go when each hand-off ends: the last
+    // X3. The hold on the row is let go when each hand-off ends: the last
     // Torch can still be given. A hold that outlived its hand-off would
     // answer "busy" for the rest of the session.
     const tE = await plantConsent("ZZ Twin Epsilon");

@@ -27,8 +27,21 @@
  * Damage dialog until then) and Tables (everything above), on a rail hung off
  * the frame the way a sheet's is (actor/tab-rail.js), with a button below
  * them that opens core's chat pop-out. This file owns the window and the one
- * "Warden's Dashboard" button that opens it (`placeDashboardButton`); the
- * other two own their page's data and behaviour.
+ * "Warden's Dashboard" button that opens it (`placeDashboardButton`). The
+ * other two pages are split between their own file and this one.
+ *
+ * The Party page's table data is `partyContext`'s and its behaviour (ticks,
+ * drags, drops, notes, the bulk buttons) is `PartyPage`'s, both in
+ * party-sheet.js. This window binds it each time its part renders and keeps
+ * its three action handlers: a name opens its sheet, a held light's button
+ * puts it out, and the bulk buttons hand over to `PartyPage#runBulk`.
+ *
+ * The Damage page's fields and roll are warden-damage.js's (`buildForm`,
+ * `rollWardenDamage`). The rest is this window's: `#fillDamagePage` places
+ * those fields, builds the target list (through the splat picker's own row
+ * builder in utils.js), wires the dice builder and Enter-to-roll, and puts
+ * back what `_preSyncPartState` held across a redraw; the Roll button's
+ * wiring is `_onRollDamage`.
  */
 
 import { findTableByName, resultText, resultPlainText } from "./compendium.js";
@@ -895,8 +908,6 @@ const showTableToPlayers = async (name) => {
 };
 
 /* -------------------------------------------- */
-/*  The window                                  */
-/* -------------------------------------------- */
 /*  Setting the date                            */
 /* -------------------------------------------- */
 
@@ -1065,6 +1076,8 @@ const promptSetDate = async ({ windowId } = {}) => {
   return setDate(picked);
 };
 
+/* -------------------------------------------- */
+/*  The window                                  */
 /* -------------------------------------------- */
 
 class WardenDashboard extends foundry.applications.api.HandlebarsApplicationMixin(

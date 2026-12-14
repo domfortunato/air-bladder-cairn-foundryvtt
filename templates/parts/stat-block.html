@@ -7,7 +7,7 @@
       2026-11-20; a monster or companion draws none. The Gold band follows
       system.showGold (a companion has no purse); statMax is the
       character's 18 cap, absent on an npc (no cap); holdShieldNoneKey is
-      _wording's, so an npc reads "They have no shield to hold." --}}
+      _wording's, so an npc reads "They don't have a shield to equip." --}}
                 <div class="cairn-body">
                     <div class="cairn-left">
                         {{!-- The trait sentence, FIRST in the left column: under the
@@ -126,7 +126,7 @@
                               2026-11-20). Shield | light | book, each one mechanism (toggleHold):
                               equipped or not, the inventory row's hand icon. All three are ALWAYS
                               drawn on a creature, never on a thing: with none of that kind carried a
-                              badge is greyed and says "No Shield" / "No Light" / "No Spellbook", with
+                              badge is greyed and says "No Shield" / "No Light" / "No Spell", with
                               the reason in its tooltip. Off reads "Equip …", on "… equipped": the
                               words alone say it's a toggle (a switch glyph under them went the same
                               day, user: "Just 'Equip...' should be enough"). Labels and icons come
@@ -168,8 +168,10 @@
                                 <span class="light-label">{{lightSwitch.label}}</span>
                                 {{#if lightSwitch.radius}}<span class="light-radius">{{lightSwitch.radius}}</span>{{/if}}
                             </button>
-                            {{!-- The book: a spellbook, a scroll or the Grimoire, one at a time;
-                                  the label names the kind ("Equip scroll", "Grimoire equipped"). --}}
+                            {{!-- The book: a spellbook, a scroll or the Grimoire, one at a time.
+                                  One wording for every kind ("Equip Spell", "Spell equipped");
+                                  the tooltip names the equipped item. Several and none
+                                  equipped: a press asks which (askWhichHeld). --}}
                             <button type="button" class="book-hold cairn-equip-badge" id="{{@root.idp}}-hold-book" data-action="toggleHold" data-hold="book" role="switch" aria-checked="{{#if bookSwitch.held}}true{{else}}false{{/if}}"{{#if bookSwitch.tip}} data-tooltip="{{bookSwitch.tip}}"{{/if}}{{#if (or bookSwitch.none (not @root.editable))}} disabled{{/if}}>
                                 <span class="book-icon" style="--book-icon: url('{{bookSwitch.icon}}')" inert></span>
                                 <span class="book-label">{{bookSwitch.label}}</span>

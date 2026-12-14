@@ -3588,15 +3588,6 @@ export const rollFailedCareerName = async (exclude = "") => {
 };
 
 /**
- * One Petty keepsake item drawn at random from a Barebones background's gear — the
- * single thing the character kept from the career that didn't work out. Forced
- * weightless so it never costs a slot (and so can never be displaced by fatigue,
- * which is just 1-slot items); the "Failed Career" chip comes from the grant flag,
- * the "Petty" chip from weightless. Null when the career has no resolvable gear.
- * @param {CairnItem} bg  a Barebones background Item
- * @returns {Promise<Object|null>}
- */
-/**
  * Does this character's failed career count right now? A Barebones character,
  * with the Warden's Knave failed-career switch ON — read live, so switching it
  * off hides an already-generated career rather than only skipping the next.
@@ -3613,6 +3604,16 @@ export const rollFailedCareerName = async (exclude = "") => {
 export const failedCareerActive = (actor) => actor?.system?.contentSource === "barebones"
   && game.settings.get(SETTINGS_NS, "barebones-failed-career");
 
+/**
+ * One Petty keepsake item drawn at random from a Barebones background's gear — the
+ * single thing the character kept from the career that didn't work out. Forced
+ * weightless so it never costs a slot (and so can never be displaced by fatigue,
+ * which is just 1-slot items); the "Failed Career" chip comes from the grant flag,
+ * the "Petty" chip from weightless. Null when the career has no gear, or when the
+ * one row it draws doesn't resolve.
+ * @param {CairnItem} bg  a Barebones background Item
+ * @returns {Promise<Object|null>}
+ */
 const failedCareerItemFromBg = async (bg) => {
   const gear = bg?.system?.startingGear ?? [];
   if (!gear.length) return null;

@@ -109,7 +109,8 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   window** (user ruling): the pen at the sentence's end (`canEditTraits` =
   `generationEnabled && isEditable`; with no traits, beside the word "Traits")
   opens `#onEditTraits`, a modal DialogV2 rendering `parts/trait-grid.html` (one
-  copy, also the npc bio-block's) from `_buildTraitRows`. Its die is the
+  copy; no sheet template includes it since a person npc's pick-lists moved
+  into the same window, 2026-11-20) from `_buildTraitRows`. Its die is the
   window's own `rollTrait` action: it fills the select and writes nothing. Save
   writes changed keys, rolled ones with `abNoStatusCard` (F57), hand picks
   without; × discards. Mode off, or player creation tools off: no pen, traits

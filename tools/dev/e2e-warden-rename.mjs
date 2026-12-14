@@ -49,8 +49,10 @@ await dismissChrome(page);
 /**
  * Reload, and do not return until the rename hook has actually had its chance.
  *
- * `cairn.js:190` bails out when another GM is the active one -- deliberately, so a
- * two-GM world cannot half-apply a rename. Right after a reload the PREVIOUS session
+ * The rename hook in cairn.js (the `Hooks.once("ready")` that reads
+ * `use-warden-title` and writes `renamedFrom`) has an `activeGM` guard right after
+ * its isGM check: it bails out when another GM is the active one -- deliberately, so
+ * a two-GM world cannot half-apply a rename. Right after a reload the PREVIOUS session
  * is often still registered active, so the hook runs, sees a stranger, and silently
  * does nothing. Waiting on `game.ready` cannot help: ready fires AFTER the hook, so
  * by the time it is true the decision has already been made and lost.

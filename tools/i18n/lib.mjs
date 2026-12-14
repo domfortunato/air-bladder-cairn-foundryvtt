@@ -63,10 +63,10 @@ export const normalizeKey = (s) => String(s).replace(/\s+/g, " ").trim().replace
  * The source string as the RUNTIME will ask for it.
  *
  * The overlay is keyed on the English source, and the runtime's key is
- * `node.innerHTML` (module/cairn.js:203). That matters because the browser has
- * already PARSED the source by then: `&mdash;` in the YAML is a `—` character in
- * the DOM, and serializing back out re-escapes only `&`, `<`, `>` and a
- * non-breaking space. So an extractor that keys on the YAML bytes emits
+ * `node.innerHTML` (`swapResultNode` in module/cairn.js). That matters because
+ * the browser has already PARSED the source by then: `&mdash;` in the YAML is a
+ * `—` character in the DOM, and serializing back out re-escapes only `&`, `<`,
+ * `>` and a non-breaking space. So an extractor that keys on the YAML bytes emits
  * `&mdash;` for a string the runtime asks for with `—`, and the translation is
  * dead on arrival — present, finished, and never once looked up.
  *
