@@ -21,7 +21,10 @@ import { chromium } from "playwright";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { VIEWPORT, joinAsGM, watchErrors, confirmImportOptions, watchdog } from "./lib.mjs";
+import {
+  VIEWPORT, joinAsGM, watchErrors, confirmImportOptions, watchdog,
+  plantNamesakes, missingNamesakes, removeNamesakes,
+} from "./lib.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const fixture = path.join(ROOT, "tools", "dev", "fixtures", "kettlewright-solene.json");
@@ -44,6 +47,10 @@ watchdog(600000, "kettlewright-traits probe", () => browser.close());
 const page = await browser.newPage({ viewport: VIEWPORT });
 const errors = watchErrors(page);
 await joinAsGM(page);
+
+// A WARDEN'S OWN SOLENE MUST SURVIVE (survey 2026-12-14, PROBE-3). The fixture
+// is a real player's export, so a Warden may hold a Solene of their own.
+const planted = await plantNamesakes(page, ["Solene"]);
 
 // A Solene left over from an aborted run would satisfy every wait below without
 // this run importing anything at all. Start from nothing.
@@ -125,9 +132,11 @@ const short = await page.evaluate(async (json) => {
   };
 }, fixtureJson);
 
+const lostNamesakes = await missingNamesakes(page, planted);
 await page.evaluate(async () => {
   for (const a of game.actors.filter((a) => a.name.startsWith("Solene"))) await a.delete();
 });
+await removeNamesakes(page, planted);
 await browser.close();
 
 let bad = 0;
@@ -212,6 +221,15 @@ if (!out.zSheet) {
 } else {
   bad++;
   console.log(`  FAIL  z-order    summary ${out.zDialog} is behind sheet ${out.zSheet}`);
+}
+
+// The Warden's own Solene, planted before the run, is still there.
+console.log("");
+if (lostNamesakes.length) {
+  bad++;
+  console.log(`  FAIL  namesake   a Warden's own Solene was deleted by the probe (${lostNamesakes.length} of ${planted.length})`);
+} else {
+  console.log("  ok    namesake   a Warden's own Solene survived the run");
 }
 
 if (errors.length) { bad++; console.log("Console errors:\n" + errors.join("\n")); }

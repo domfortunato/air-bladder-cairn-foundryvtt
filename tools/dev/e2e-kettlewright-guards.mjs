@@ -25,7 +25,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { VIEWPORT, joinAsGM, watchErrors, confirmImportOptions, watchdog } from "./lib.mjs";
+import {
+  VIEWPORT, joinAsGM, watchErrors, confirmImportOptions, watchdog,
+  plantNamesakes, missingNamesakes, removeNamesakes,
+} from "./lib.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const fixture = path.join(ROOT, "tools", "dev", "fixtures", "kettlewright-solene.json");
@@ -54,6 +57,10 @@ watchdog(600000, "kettlewright-guards probe", () => browser.close());
 const page = await browser.newPage({ viewport: VIEWPORT });
 const errors = watchErrors(page);
 await joinAsGM(page);
+
+// A WARDEN'S OWN SOLENE AND GUARDRAIL MUST SURVIVE (survey 2026-12-14,
+// PROBE-3). Solene is a real player's export, so a Warden may hold one.
+const planted = await plantNamesakes(page, ["Solene", "Guardrail"]);
 
 // Leftovers from an aborted run would satisfy the waits below without this run
 // importing anything.
@@ -209,6 +216,8 @@ const wrongDoor = await page.evaluate(async (kw) => {
 }, base);
 const wrongDoorText = await page.evaluate(() => game.i18n.localize("CAIRN.KWImport.WrongDoor"));
 
+const lostNamesakes = await missingNamesakes(page, planted);
+await removeNamesakes(page, planted);
 await browser.close();
 fs.rmSync(bogus, { force: true });
 
@@ -245,6 +254,10 @@ check("shadow lifted", wrongDoor.shadowLifted, "ui.notifications.warn restored t
 check("a real Foundry export still imports", wrongDoor.controlThrew === null
   && wrongDoor.controlName === "ZZ WrongDoor Source" && wrongDoor.controlGold === 77,
   `threw=${JSON.stringify(wrongDoor.controlThrew)} name=${JSON.stringify(wrongDoor.controlName)} gold=${JSON.stringify(wrongDoor.controlGold)}`);
+
+console.log("\na Warden's own namesakes");
+check("namesakes kept", lostNamesakes.length === 0,
+  `${planted.length - lostNamesakes.length} of ${planted.length} planted Solene/Guardrail survived the run`);
 
 // No expected console errors remain: the gate refusal that used to log one
 // retired with the gate.

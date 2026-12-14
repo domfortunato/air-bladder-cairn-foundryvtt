@@ -11,7 +11,10 @@
  */
 import { chromium } from "playwright";
 import path from "node:path";
-import { VIEWPORT, joinAsGM, watchErrors, confirmImportOptions, watchdog } from "./lib.mjs";
+import {
+  VIEWPORT, joinAsGM, watchErrors, confirmImportOptions, watchdog,
+  plantNamesakes, missingNamesakes, removeNamesakes,
+} from "./lib.mjs";
 
 const fixture = path.resolve("tools/dev/fixtures/kettlewright-solene.json");
 const browser = await chromium.launch();
@@ -22,6 +25,9 @@ watchdog(600000, "kettlewright-reroll probe", () => browser.close());
 const page = await browser.newPage({ viewport: VIEWPORT });
 const errors = watchErrors(page);
 await joinAsGM(page);
+// A WARDEN'S OWN SOLENE MUST SURVIVE (survey 2026-12-14, PROBE-3). The fixture
+// is a real player's export, so a Warden may hold a Solene of their own.
+const planted = await plantNamesakes(page, ["Solene"]);
 // Clear any Solene a previous run left behind. Without this the import below is
 // unnecessary: waitForFunction sees the STALE actor immediately, the assertions
 // run against it, and a run that imported nothing at all reports success.
@@ -105,7 +111,9 @@ const out = await page.evaluate(async () => {
   };
 });
 
+const lostNamesakes = await missingNamesakes(page, planted);
 await page.evaluate(() => game.actors.getName("Solene")?.delete());
+await removeNamesakes(page, planted);
 await browser.close();
 
 let bad = 0;
@@ -136,6 +144,13 @@ if (!out.foundButton) {
   } else {
     console.log("  ok    original granted item was removed by the re-roll");
   }
+}
+// The Warden's own Solene, planted before the run, is still there.
+if (lostNamesakes.length) {
+  bad++;
+  console.log(`  FAIL  a Warden's own Solene was deleted by the probe (${lostNamesakes.length} of ${planted.length})`);
+} else {
+  console.log("  ok    a Warden's own Solene survived the run");
 }
 if (errors.length) { bad++; console.log("Console errors:\n" + errors.join("\n")); }
 console.log(bad === 0 ? "\nre-roll e2e passed" : `\nre-roll e2e FAILED — ${bad}`);

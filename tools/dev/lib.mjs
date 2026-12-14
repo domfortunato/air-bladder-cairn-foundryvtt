@@ -371,6 +371,55 @@ export async function sweepCreatedActors(page) {
 }
 
 /**
+ * Plant one world actor under each NAME, standing in for a Warden's own actor
+ * that shares a name with a probe's fixture, and return their ids.
+ *
+ * WHY (refactor survey 2026-12-14, PROBE-3). Three Kettlewright probes deleted
+ * every "Solene" and "Guardrail" in the world by name, before and after the
+ * run. Solene is a real player's exported character, so a Warden who imported
+ * her on the dev world lost her to the next probe run. A probe that plants
+ * namesakes and finds them gone at the end catches that class of cleanup.
+ *
+ * Plant BEFORE `trackCreatedActors`, so `sweepCreatedActors` never takes them;
+ * check them with `missingNamesakes` before the probe's own cleanup runs, and
+ * remove them with `removeNamesakes` from the Node `finally`.
+ * @param {import("playwright").Page} page
+ * @param {string[]} names
+ * @returns {Promise<string[]>}  the planted actors' ids
+ */
+export async function plantNamesakes(page, names) {
+  return page.evaluate(async (names) => {
+    const made = await Actor.implementation.createDocuments(names.map((name) => ({ name, type: "character" })));
+    return made.map((a) => a.id);
+  }, names);
+}
+
+/**
+ * The planted namesakes that no longer exist.
+ * @param {import("playwright").Page} page
+ * @param {string[]} ids  from `plantNamesakes`
+ * @returns {Promise<string[]>}
+ */
+export async function missingNamesakes(page, ids) {
+  return page.evaluate((ids) => ids.filter((id) => !game.actors.has(id)), ids);
+}
+
+/**
+ * Delete the planted namesakes that are left, by id. Never throws: it runs from
+ * a `finally`, after whatever went wrong.
+ * @param {import("playwright").Page} page
+ * @param {string[]} ids  from `plantNamesakes`
+ */
+export async function removeNamesakes(page, ids) {
+  try {
+    await page.evaluate(async (ids) => {
+      const left = ids.filter((id) => game.actors.has(id));
+      if (left.length) await Actor.deleteDocuments(left);
+    }, ids);
+  } catch { /* the page is gone: nothing to remove from */ }
+}
+
+/**
  * Hide world RollTables by id on one page, from EVERY read the shop makes:
  * iteration (marketplace.js `marketTables` walks `game.tables`), `find` and
  * `filter`. In-page only: nothing is written, the shadow dies with the page,
