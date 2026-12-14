@@ -43,6 +43,10 @@
  *
  * The dev world has NO actors; fixtures are created and removed.
  *
+ * Section 4c (refactor survey 2026-12-14, RULES-3) pins the branches no leg
+ * reached before: another document gets a macro that opens its sheet, and an
+ * item no world actor owns, or one that isn't a weapon, is refused, saying why.
+ *
  * And the ROLL a weapon's button makes (review #35, user ruling 2026-11-20):
  * on a player character a Broken weapon is refused with "{name} is broken."
  * and a weapon Hands full blocks with the hack's own sentence; an intact one
@@ -72,13 +76,13 @@ const world = await page.evaluate(() => {
   const hotbar = foundry.utils.deepClone(game.user.hotbar ?? {});
   const taken = new Set(Object.keys(hotbar));
   const free = [];
-  for (let s = 1; s <= 50 && free.length < 6; s++) if (!taken.has(String(s))) free.push(s);
+  for (let s = 1; s <= 50 && free.length < 8; s++) if (!taken.has(String(s))) free.push(s);
   return { hotbar, free, macroIds: game.macros.map((m) => m.id) };
 });
-check("precondition: six EMPTY hotbar slots to work in", world.free.length === 6,
+check("precondition: eight EMPTY hotbar slots to work in", world.free.length === 8,
   `free=${JSON.stringify(world.free)} of the 50 — the bar is the Warden's, and a probe that writes over an `
   + "occupied slot destroys their macro");
-const [SLOT_TEXT, SLOT_TABLE, SLOT_LOCK, SLOT_WEAPON, SLOT_MACRO, SLOT_FOREIGN] = world.free;
+const [SLOT_TEXT, SLOT_TABLE, SLOT_LOCK, SLOT_WEAPON, SLOT_MACRO, SLOT_FOREIGN, SLOT_DOC, SLOT_REFUSE] = world.free;
 console.log(`  note  using slots ${world.free.join(", ")}; ${world.macroIds.length} macros already in the world`);
 
 // The bar is restored and this run's macros removed from the FINALLY (review
@@ -89,15 +93,23 @@ let fx = null;
 // finally by the ids planted here.
 let tokFx = null;
 try {
+  // A killed run's section-4c documents, found by their stamp: those are this
+  // probe's own, and nothing else in the world carries it.
+  await page.evaluate(async () => {
+    const mine = (d) => d.getFlag("air-bladder", "probeFixture") === "e2e-hotbar";
+    for (const d of [...game.journal.filter(mine), ...game.items.filter(mine)]) await d.delete();
+  });
   fx = await page.evaluate(async () => {
     const ActorImpl = CONFIG.Actor.documentClass;
     const actor = await ActorImpl.create({ name: "ZZ Hotbar PC", type: "character" });
     await actor.createEmbeddedDocuments("Item", [
       { name: "ZZ Hotbar Blade", type: "weapon", system: { damageFormula: "d6" } },
       { name: "ZZ Hotbar Planted", type: "weapon", system: { damageFormula: "d6" } },
+      { name: "ZZ Hotbar Rope", type: "item" },
     ]);
     const weapon = actor.items.find((i) => i.name === "ZZ Hotbar Blade");
     const planted = actor.items.find((i) => i.name === "ZZ Hotbar Planted");
+    const rope = actor.items.find((i) => i.name === "ZZ Hotbar Rope");
     const player = game.users.find((u) => !u.isGM);
     const table = await getDocumentClass("RollTable").create({
       name: "ZZ Hotbar Table",
@@ -107,10 +119,19 @@ try {
     const macro = await getDocumentClass("Macro").create({
       name: "ZZ Hotbar Macro", type: "script", command: "console.log('zz');",
     });
+    // Section 4c's two world documents, stamped, and removed by id in the
+    // teardown below.
+    const stamp = { "air-bladder": { probeFixture: "e2e-hotbar" } };
+    const journal = await getDocumentClass("JournalEntry").create({ name: "ZZ Hotbar Journal", flags: stamp });
+    const loose = await getDocumentClass("Item").create({
+      name: "ZZ Hotbar Loose Blade", type: "weapon", system: { damageFormula: "d6" }, flags: stamp,
+    });
     return {
       actorId: actor.id, weaponUuid: weapon.uuid,
       tableId: table.id, tableUuid: table.uuid,
       macroId: macro.id, macroUuid: macro.uuid,
+      journalId: journal.id, journalUuid: journal.uuid, journalName: journal.name,
+      looseId: loose.id, looseUuid: loose.uuid, ropeUuid: rope.uuid,
       plantedUuid: planted.uuid, plantedName: planted.name,
       plantedCommand: `game.cairn.rollItemMacro("${actor.id}", "${planted.id}");`,
       playerName: player?.name ?? null,
@@ -274,6 +295,79 @@ try {
     macroDrop.slotId === fx.macroId && macroDrop.after === macroDrop.before,
     `slot=${macroDrop.slotId} expected=${fx.macroId} macros ${macroDrop.before} -> ${macroDrop.after} — `
     + "a wrapper here would open the macro's edit sheet instead of running it");
+
+  /* ------------ 4c. other documents, and items no character owns (survey) */
+  // Refactor survey 2026-12-14, RULES-3: createCairnMacro's resolution of the
+  // drop is being rewritten, and three of its branches had no leg. Another
+  // document (a journal) gets a macro that toggles its sheet; an item no world
+  // actor owns (a world item, a compendium item, a compendium monster's item)
+  // is refused with OwnedItemsOnly; an owned item that isn't a weapon is
+  // refused with WeaponsOnly. A refusal must say so: the warning is what shows
+  // the drop reached the hook at all, so a refusal leg can't pass on a drop
+  // that never arrived. Real drops on the probe's own slots; the warning
+  // recorder is put back from a finally.
+  console.log("\nother documents, and items no character owns");
+  const dropWarned = async (slot, text) => {
+    await page.evaluate(() => {
+      const orig = ui.notifications.warn;
+      window.__abHotbarWarns = { orig, seen: [] };
+      ui.notifications.warn = function (msg, ...rest) {
+        window.__abHotbarWarns.seen.push(String(msg));
+        return orig.call(this, msg, ...rest);
+      };
+    });
+    try {
+      const out = await drop(slot, text);
+      return { ...out, warns: await page.evaluate(() => [...window.__abHotbarWarns.seen]) };
+    } finally {
+      await page.evaluate(() => {
+        if (window.__abHotbarWarns) ui.notifications.warn = window.__abHotbarWarns.orig;
+        delete window.__abHotbarWarns;
+      }).catch(() => {});
+    }
+  };
+
+  const docDrop = await drop(SLOT_DOC, JSON.stringify({ type: "JournalEntry", uuid: fx.journalUuid }));
+  const wantCommand = `await foundry.applications.ui.Hotbar.toggleDocumentSheet("${fx.journalUuid}")`;
+  check("a journal dropped on the bar makes a macro that opens its sheet",
+    !!docDrop.slotId && docDrop.after === docDrop.before + 1 && docDrop.command === wantCommand
+    && docDrop.name === fx.journalName,
+    `slot=${docDrop.slotId} macros ${docDrop.before} -> ${docDrop.after} name=${JSON.stringify(docDrop.name)} `
+    + `command=${JSON.stringify(docDrop.command)} want=${JSON.stringify(wantCommand)}`);
+
+  const refusals = await page.evaluate(async () => {
+    const weapons = game.packs.get("air-bladder.weapons");
+    const entry = (await weapons?.getIndex())?.contents[0];
+    const monsters = game.packs.get("air-bladder.monsters");
+    let monsterItem = null;
+    for (const e of (await monsters?.getIndex())?.contents ?? []) {
+      const doc = await monsters.getDocument(e._id);
+      if (doc?.items.size) { monsterItem = doc.items.contents[0].uuid; break; }
+    }
+    return {
+      packItem: entry ? `Compendium.${weapons.collection}.Item.${entry._id}` : null,
+      monsterItem,
+      owned: game.i18n.localize("CAIRN.Macro.OwnedItemsOnly"),
+      weapons: game.i18n.localize("CAIRN.Macro.WeaponsOnly"),
+    };
+  });
+  check("precondition: a compendium weapon and a compendium monster's item to drop",
+    !!refusals.packItem && !!refusals.monsterItem && refusals.owned !== "CAIRN.Macro.OwnedItemsOnly",
+    JSON.stringify(refusals));
+  const refused = async (label, uuid, want) => {
+    const r = await dropWarned(SLOT_REFUSE, JSON.stringify({ type: "Item", uuid }));
+    check(label, r.after === r.before && r.unchanged && r.warns.includes(want),
+      `macros ${r.before} -> ${r.after} slot ${r.slotBefore} -> ${r.slotId} warns=${JSON.stringify(r.warns)} `
+      + `want=${JSON.stringify(want)}`);
+  };
+  await refused("a world item no actor owns is refused, saying why", fx.looseUuid, refusals.owned);
+  if (refusals.packItem) {
+    await refused("...and so is a compendium item", refusals.packItem, refusals.owned);
+  }
+  if (refusals.monsterItem) {
+    await refused("...and a compendium monster's item", refusals.monsterItem, refusals.owned);
+  }
+  await refused("an owned item that isn't a weapon is refused, saying why", fx.ropeUuid, refusals.weapons);
 
   /* ---- the macro's roll on a character: Broken and Hands full (review #35) */
   // rollItemMacro is the command a weapon's hotbar button runs. A Broken
@@ -475,6 +569,8 @@ try {
       for (const id of made) await game.macros.get(id)?.delete();
       await game.tables.get(fx.tableId)?.delete();
       await game.actors.get(fx.actorId)?.delete();
+      await game.journal.get(fx.journalId)?.delete();
+      await game.items.get(fx.looseId)?.delete();
       return {
         made: made.length,
         restored: JSON.stringify(foundry.utils.deepClone(game.user.hotbar)) === JSON.stringify(hotbar),
