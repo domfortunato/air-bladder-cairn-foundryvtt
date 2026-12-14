@@ -193,18 +193,24 @@ const MARKER_FORMAT = 3;
  * compared nothing, passed, and the build destroyed the world's edits: the
  * 2026-08-04 loss, on a different OS.
  */
-const fingerprintBuilt = async () => {
+const fingerprintBuilt = async (names = packs.map((p) => p.name)) => {
   const scratch = path.join(root, ".pack-guard-tmp");
   fs.rmSync(scratch, { recursive: true, force: true });
-  const out = {};
+  // Null-prototype: the keys are folder names under packs/, and a plain
+  // object would read a folder called `__proto__` or `constructor` off
+  // Object.prototype.
+  const out = Object.create(null);
   const unreadable = [];
-  for (const { name } of packs) {
+  for (const name of names) {
     const built = path.join(outRoot, name);
     if (!fs.existsSync(built)) continue;   // never built: nothing in it to lose
     try {
       await extractPack(built, path.join(scratch, name), { yaml: true, clean: true });
     } catch (err) {
-      unreadable.push(`${name} (${err.message.split("\n")[0]})`);
+      // abstract-level wraps a held lock and a missing CURRENT alike as
+      // "Database failed to open"; the cause is what tells them apart.
+      const cause = err.cause?.message ? `: ${String(err.cause.message).split("\n")[0]}` : "";
+      unreadable.push({ name, reason: `${err.message.split("\n")[0]}${cause}` });
       continue;
     }
     const docs = listYaml(path.join(scratch, name));
@@ -222,6 +228,21 @@ const fingerprintBuilt = async () => {
   }
   fs.rmSync(scratch, { recursive: true, force: true });
   return { hashes: out, unreadable };
+};
+
+/**
+ * Built pack directories that system.json no longer declares. A build prunes
+ * them at the end (see there), so the guard has to look at them first: an
+ * undeclared pack can hold a Warden's compendium edits as surely as a declared
+ * one, after a pack is removed or renamed in system.json or an older ref is
+ * checked out (refactor survey 2026-12-14, TOOLS-13).
+ */
+const orphanPacks = () => {
+  if (!fs.existsSync(outRoot)) return [];
+  const declared = new Set(packs.map((p) => p.name));
+  return fs.readdirSync(outRoot, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && !declared.has(d.name))
+    .map((d) => d.name);
 };
 
 if (mode === "build" && !process.argv.includes("--force")) {
@@ -257,36 +278,72 @@ if (mode === "build" && !process.argv.includes("--force")) {
     }
   };
 
-  // Nothing built at all (a fresh clone, CI) has nothing to lose and needs no backup.
-  const builtAny = packs.some(({ name }) => fs.existsSync(path.join(outRoot, name)));
+  // Nothing built at all (a fresh clone, CI) has nothing to lose and needs no
+  // backup. An undeclared pack left in packs/ counts as built: the prune at the
+  // end deletes it.
+  const orphans = orphanPacks();
+  const builtAny = orphans.length > 0 || packs.some(({ name }) => fs.existsSync(path.join(outRoot, name)));
   if (!marker && !builtAny) {
     console.log("  no sync marker and nothing built yet — nothing to lose, no backup needed");
   } else if (!marker) {
     console.log("  no comparable sync marker — taking a backup before building");
     await backupOrRefuse("first-build", "no sync marker");
   } else {
-    const { hashes: now, unreadable } = await fingerprintBuilt();
+    const { hashes: all, unreadable } = await fingerprintBuilt([...packs.map((p) => p.name), ...orphans]);
+    const now = Object.fromEntries(Object.entries(all).filter(([n]) => !orphans.includes(n)));
+    // Own keys only: the names are folder names, and `marker` is parsed JSON.
+    const has = (o, n) => Object.hasOwn(o, n);
+    const isOrphan = (n) => orphans.includes(n);
     if (unreadable.length) {
+      const lockedOnes = unreadable.filter((u) => !isOrphan(u.name));
+      const strayOnes = unreadable.filter((u) => isOrphan(u.name));
       console.error(
         "\nREFUSING TO BUILD — these built packs could not be read, so the guard cannot tell\n"
         + "whether they hold edits made inside Foundry:\n\n"
-        + unreadable.map((n) => `  ${n}`).join("\n")
-        + "\n\nUsually a running Foundry server holds them locked. Stop it (or close the world)\n"
-        + "and build again. On Linux and macOS the build would NOT fail on that lock by itself.\n\n"
-        + "  npm run build:packs -- --force  only if you mean to discard whatever they hold\n");
+        + unreadable.map((u) => `  ${u.name}${isOrphan(u.name) ? " (not in system.json)" : ""}  ${u.reason}`).join("\n")
+        + "\n\n"
+        + (lockedOnes.length
+          ? "Usually a running Foundry server holds them locked. Stop it (or close the world)\n"
+            + "and build again. On Linux and macOS the build would NOT fail on that lock by itself.\n\n"
+          : "")
+        + (strayOnes.length
+          ? "A pack that isn't in system.json is one Foundry doesn't open, so a running server\n"
+            + "isn't the cause there: an empty or half-deleted folder fails like this. Look inside\n"
+            + "it, and if it holds nothing you need, move it out of packs/ by hand. That keeps the\n"
+            + "guard on every other pack, which --force does not.\n\n"
+          : "")
+        + "  npm run build:packs -- --force  only if you mean to discard whatever ALL of packs/ holds\n");
       process.exit(1);
     }
-    const drifted = Object.keys(now).filter((n) => marker[n] && marker[n] !== now[n]);
-    if (drifted.length) {
+    // Drift is judged on the declared packs and the undeclared ones together, so
+    // one refusal names every pack at risk. A declared pack's refusal used to
+    // exit first and hide an undeclared one's, and its advice (run
+    // extract:packs) left the undeclared pack's edits behind.
+    const drifted = Object.keys(now).filter((n) => has(marker, n) && marker[n] !== now[n]);
+    // The undeclared packs the prune below will delete, judged the same way.
+    // An unreadable one already refused above. One that changed since the last
+    // sync refuses here; one with no baseline is backed up below; one that
+    // matches its baseline holds nothing the YAML lacks, and goes.
+    const orphanDrifted = orphans.filter((n) => has(marker, n) && has(all, n) && marker[n] !== all[n]);
+    if (drifted.length || orphanDrifted.length) {
       console.error(
         "\nREFUSING TO BUILD — packs/ has changed since the last build or extract.\n\n"
-        + drifted.map((n) => `  ${n}`).join("\n")
+        + [...drifted, ...orphanDrifted.map((n) => `${n} (not in system.json)`)].map((n) => `  ${n}`).join("\n")
         + "\n\nThat means a compendium was edited inside Foundry. A build recompiles\n"
         + "packs/ FROM src/packs/, so those edits would be destroyed — and nothing can\n"
         + "recover them: packs/ is gitignored, LevelDB keeps no history, Foundry writes\n"
         + "no backups, and Volume Shadow Copies are days apart. This exact build cost\n"
         + "five hours of compendium work on 2026-08-04.\n\n"
-        + "  npm run extract:packs           fold the world's edits into src/packs/ first\n"
+        + (orphanDrifted.length
+          ? "A pack marked (not in system.json) is deleted by a build, and extract:packs\n"
+            + "doesn't read it. If an older ref is checked out, check the newer one out first.\n"
+            + "If the pack was removed or renamed on purpose, declare it again under its old\n"
+            + "name, run extract:packs to fold its edits into src/packs/<old name>, and then\n"
+            + "remove it, or move src/packs/<old name> to its new name and declare that. To\n"
+            + "drop it as it is, move packs/<name> out of packs/ by hand: that keeps the guard\n"
+            + "on every other pack, which --force does not.\n\n"
+          : "")
+        + (drifted.length ? "  npm run extract:packs           fold the world's edits into src/packs/ first\n" : "")
         + "  npm run backup                  snapshot packs/ and both worlds\n"
         + "  npm run build:packs -- --force  only if you mean to discard those edits\n");
       process.exit(1);
@@ -297,10 +354,13 @@ if (mode === "build" && !process.argv.includes("--force")) {
     // before it, so a pack first built in that run has no entry either. The
     // drift test above skips such a pack, and the build used to recompile it
     // with no comparison and no backup.
-    const unbaselined = Object.keys(now).filter((n) => !marker[n]);
-    if (unbaselined.length) {
-      console.log(`  no baseline for ${unbaselined.join(", ")} — taking a backup before building`);
-      await backupOrRefuse("no-baseline", "no baseline for those packs");
+    const unbaselined = Object.keys(now).filter((n) => !has(marker, n));
+    const orphanUnbaselined = orphans.filter((n) => has(all, n) && !has(marker, n));
+
+    if (unbaselined.length || orphanUnbaselined.length) {
+      const named = [...unbaselined, ...orphanUnbaselined.map((n) => `${n} (not in system.json)`)];
+      console.log(`  no baseline for ${named.join(", ")} — taking a backup before building`);
+      await backupOrRefuse(unbaselined.length ? "no-baseline" : "orphan", "no baseline for those packs");
     }
   }
 }
@@ -344,12 +404,10 @@ for (const { name } of packs) {
 // declared. Three orphans from the removed 1e generator packs sat there for days,
 // and they SHIP — the release zip takes packs/ wholesale, so a deleted pack keeps
 // going out to users. Prune on build, and say which, rather than deleting quietly.
-if (mode === "build" && fs.existsSync(outRoot)) {
-  const declared = new Set(packs.map(p => p.name));
-  const orphans = fs.readdirSync(outRoot, { withFileTypes: true })
-    .filter(d => d.isDirectory() && !declared.has(d.name))
-    .map(d => d.name);
-  for (const name of orphans) {
+// The guard above has already compared each one with its baseline, or backed it
+// up, before this runs (TOOLS-13); only --force reaches here unguarded.
+if (mode === "build") {
+  for (const name of orphanPacks()) {
     fs.rmSync(path.join(outRoot, name), { recursive: true, force: true });
     console.log(`  pruned   ${name.padEnd(30)} (not in system.json)`);
   }
@@ -364,11 +422,31 @@ if (failed) process.exit(1);
 // exact loss this guards.
 try {
   const { hashes, unreadable } = await fingerprintBuilt();
+  // An undeclared pack still in packs/ KEEPS the baseline it had. An extract
+  // neither reads nor prunes it, so a re-stamp of the declared packs alone
+  // dropped its entry, and the next build saw "no baseline", took a backup and
+  // pruned it: a refusal turned into a deletion by the very extract its
+  // advice asks for. Never re-fingerprint it here instead, which would record
+  // its edited state as the baseline and let the next build prune it with no
+  // backup at all. In build mode the prune above has removed them, so this
+  // carries nothing unless a prune failed.
+  const prior = fs.existsSync(SYNC_MARKER) ? JSON.parse(fs.readFileSync(SYNC_MARKER, "utf8")) : null;
+  const leftovers = orphanPacks();
+  if (prior?.__format === MARKER_FORMAT && prior.packs) {
+    for (const name of leftovers) {
+      if (Object.hasOwn(prior.packs, name)) hashes[name] = prior.packs[name];
+    }
+  }
   fs.writeFileSync(SYNC_MARKER,
     JSON.stringify({ __format: MARKER_FORMAT, packs: hashes }, null, 2) + "\n");
+  if (mode === "extract" && leftovers.length) {
+    console.error(`  WARNING  ${leftovers.map((n) => `packs/${n}`).join(", ")} ${leftovers.length === 1 ? "isn't" : "aren't"} `
+      + "in system.json, so nothing was extracted from it; the next build checks it against its last baseline, "
+      + "or backs it up if it has none, before it deletes it");
+  }
   if (unreadable.length) {
-    console.error(`  WARNING  no baseline recorded for ${unreadable.join(", ")} — the next build `
-      + "cannot compare them");
+    console.error(`  WARNING  no baseline recorded for ${unreadable.map((u) => `${u.name} (${u.reason})`).join(", ")} `
+      + "— the next build cannot compare them");
   }
 } catch (err) {
   console.error(`  WARNING  could not write ${path.basename(SYNC_MARKER)} — the next build will `

@@ -6,6 +6,13 @@ The rule itself, and EXTRACT BEFORE YOU BUILD, stay in CLAUDE.md (Deliberate dev
 
   - The guard compares against `.pack-sync.json` using `canonicalDoc` (meaning, not
     bytes). **Bump `MARKER_FORMAT` on any change to `canonicalDoc`.**
+  - A built pack that `system.json` no longer declares is compared like a declared
+    one BEFORE the build prunes it (since 2026-12-14): changed since the last sync
+    refuses, no baseline takes a backup, unchanged goes. Only `--force` prunes
+    unguarded. An `extract` keeps such a pack's old baseline in the marker (it
+    doesn't read the pack), so the refusal survives the extract its advice asks
+    for. An unreadable one (an empty or half-deleted folder) says to move it out
+    of `packs/` by hand, not to `--force`.
   - Drift that survives normalization is a REAL write — classify it before
     `--force`. A probe updating a pack doc in place leaves schema defaults; fix the
     data, do not widen `FOUNDRY_FILLED`.
