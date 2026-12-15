@@ -49,7 +49,7 @@ Two consequences that are the design, not accidents:
 | | |
 |---|---|
 | Schema | `module/data-models.js`, `BackgroundData.attribution` |
-| Printed | `module/actor/actor-sheet.js` — joined into `credits`, with a full stop appended when the authored value lacks one |
+| Printed | `module/actor/print-page.js` — joined into `credits`, with a full stop appended when the authored value lacks one |
 | Rendered | `templates/print/character-print.html` — the escaped `{{ credits }}` stash, never a triple-stash |
 | Authored | `templates/item/background-sheet.html` — a `bg-edit-row` input, plus a read-only paragraph for locked shipped packs |
 | Shipped value | `tools/import/class-backgrounds.mjs` writes the seven |

@@ -404,10 +404,10 @@ try {
       const actor = game.actors.get(id);
       const rows = await H.openSheet(actor);
       const sheet = actor.sheet;
-      // The two calls the print builder makes for its own rows (#fillPrintPage):
-      // sort, then group each book's pages under it. Asked with the namespace
-      // _prepareContext uses. This asserts the SHARED ordering, not a rendered
-      // print page — dev:print covers the page itself.
+      // The two calls the print builder makes for its own rows (fillPrintPage
+      // in actor/print-page.js): sort, then group each book's pages under it.
+      // Asked with the namespace _prepareContext uses. This asserts the SHARED
+      // ordering, not a rendered print page — dev:print covers the page itself.
       const { groupPagesUnderBooks } = await import("/systems/air-bladder/module/grimoire.js");
       const ns = sheet._itemNamespaces().nameNs;
       const viaHelper = groupPagesUnderBooks(

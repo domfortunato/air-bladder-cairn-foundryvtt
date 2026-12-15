@@ -27,12 +27,12 @@ export const FATIGUE_NAME = "Fatigue";
  * ONE rule for the four surfaces that name an item the way its owner's row
  * does, so they can't drift: the inventory row (`#inventoryRows`), the order
  * the rows sort in (`_sortItemsForDisplay`, review #9: alphabetical in the
- * language the eye reads), the printed row (`#fillPrintPage`, review #12:
- * print hard-coded item.name, so a Spanish player's Fatigue printed "Fatigue"
- * and a monster's statblock items would print English the moment their
- * translation landed) and the trash's confirm (`CairnActor#deleteOwnedItem`,
- * review #9: a destructive confirm must not name a document the user can't
- * see).
+ * language the eye reads), the printed row (`fillPrintPage` in print-page.js,
+ * review #12: print hard-coded item.name, so a Spanish player's Fatigue
+ * printed "Fatigue" and a monster's statblock items would print English the
+ * moment their translation landed) and the trash's confirm
+ * (`CairnActor#deleteOwnedItem`, review #9: a destructive confirm must not
+ * name a document the user can't see).
  * @param {{name: string}} item  a document or a plain copy of one; its STORED name
  * @param {string|string[]} nameNs  the owner's `itemNamespaces(owner).nameNs`
  * @returns {string}

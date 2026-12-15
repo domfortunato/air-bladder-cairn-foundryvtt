@@ -67,6 +67,53 @@ export const settingOn = (key) => {
   }
 };
 
+// The two visibility gates the actor sheet and its printed page
+// (actor/print-page.js) both ask. They live here, beside the switches they
+// read, so that neither of those files has to import the other for them
+// (2026-12-15; until then they sat in actor-sheet.js, which built the printed
+// page itself).
+
+/**
+ * May this actor's Omen be shown AT ALL? Two terms, and both surfaces need
+ * both — which is the whole reason this is a function.
+ *
+ * The CONTENT source is structural: Barebones ships no omens table, so the
+ * field is 2e's alone whatever any switch says (the lending setting that used
+ * to hand it to Barebones was removed 2026-08-09; a legacy Barebones
+ * character's stored omen and its `omenEnabled` flag both survive on the
+ * document). The SETTING is the Warden's, 2026-08-17: a 2e table that does not
+ * use the youngest-member rule turns the field off, on the sheet and on paper
+ * alike — one switch, both surfaces, so a field hidden on screen cannot
+ * reappear in print.
+ *
+ * Print carried only the second term for a day (review #16), which is exactly
+ * the case the first one exists for: a legacy Barebones character whose sheet
+ * hides the Omen printed one.
+ *
+ * Neither term looks at `system.omenEnabled` — that is the CHARACTER's own
+ * switch, asked separately by each surface, and folding it in here would make
+ * "this table uses omens" and "this character has one" the same question.
+ * @param {CairnActor} actor
+ * @returns {boolean}
+ */
+export const omenVisible = (actor) =>
+  actor?.system?.contentSource !== "barebones"
+  && game.settings.get(SETTINGS_NS, "show-omens");
+
+/**
+ * May rolled traits and age be shown AT ALL? One term — the Warden's
+ * show-traits switch (2026-09-07) — but a function for omenVisible's reason:
+ * every surface must ask the same question, and print once regressed for a
+ * day by open-coding one of omen's two terms (review #16). Governs the trait
+ * rows, the trait sentence and the AGE row on every person sheet, the
+ * printed Traits section, and the Roll Character checklist's age/traits
+ * rows. Pronouns are NOT this switch's business — never rolled, never
+ * hidden. No per-actor term: unlike omens, traits are every edition's and
+ * every person role's.
+ * @returns {boolean}
+ */
+export const traitsVisible = () => game.settings.get(SETTINGS_NS, "show-traits");
+
 /**
  * Every key registered below, kept in registration order.
  *
