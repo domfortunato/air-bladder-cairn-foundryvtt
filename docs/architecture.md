@@ -29,10 +29,10 @@ git grep -n "_prepareContext" -- module/
 
 `system.json` names exactly one JavaScript file, `module/cairn.js`. Everything
 that runs in the browser is reachable from that file's imports; nothing else in
-the repository executes at all. It imports 31 of the system's 47 JavaScript
+the repository executes at all. It imports 32 of the system's 48 JavaScript
 files statically (one more, `weather-log.js`, through `import()`),
-registers the document classes, sheets and settings, subscribes to 24 named
-hooks (23 of Foundry's and one of its own) and one socket channel, and then
+registers the document classes, sheets and settings, subscribes to 21 named
+hooks (20 of Foundry's and one of its own) and one socket channel, and then
 gets out of the way.
 Play happens inside two document classes, two sheet classes, a combat tracker,
 and a set of feature files that mostly do not know about each other.
@@ -46,7 +46,7 @@ and a set of feature files that mostly do not know about each other.
 | `module/`, physical lines | **~45,000** |
 | `module/`, code lines | **~18,900** |
 | Comment and blank share | **~58%** |
-| JavaScript files | 47 |
+| JavaScript files | 48 |
 | Handlebars templates | 34 files, ~3,900 lines |
 | Stylesheet | 1 file, ~6,000 lines |
 | Compendium source documents | ~1,140 YAML files across 29 packs |
@@ -117,7 +117,7 @@ Two traps recorded in the code and worth carrying into any new work:
 
 ## The import graph, in tiers
 
-Sorting the 47 files by the longest chain of internal imports beneath each one
+Sorting the 48 files by the longest chain of internal imports beneath each one
 gives this. Tier says **how much has to exist before a file can load** — not how
 complicated it is. `table-banner.js` sits at tier 9 and is 116 lines of code.
 
@@ -132,7 +132,7 @@ complicated it is. `table-banner.js` sits at tier 9 and is 116 lines of code.
 | **6** | `actor/actor.js`, `item-offer.js`, `party-sheet.js`, `watch-clock.js` |
 | **7** | `character-generator.js`, `damage.js` |
 | **8** | `actor/print-page.js`, `encounters.js`, `faction-generator.js`, `item/item-sheet.js`, `kettlewright-import.js`, `monster-generator.js`, `take-over.js`, `warden-damage.js` |
-| **9** | `actor/actor-sheet.js`, `table-banner.js`, `warden-dashboard.js` |
+| **9** | `actor/actor-sheet.js`, `content-display.js`, `table-banner.js`, `warden-dashboard.js` |
 | **10** | `cairn.js` |
 
 Measured over static `import` and `export … from`, in BOTH quote styles.
@@ -147,7 +147,7 @@ learning:
 
 | Imported by | File | What it is |
 |---|---|---|
-| 25 | `i18n-content.js` | the content-translation overlay; every displayed name goes through it |
+| 26 | `i18n-content.js` | the content-translation overlay; every displayed name goes through it |
 | 24 | `settings.js` | every behavioural switch, the scope every document flag is filed under (`FLAG_SCOPE`), and the Omen and traits gates the sheet and its printed page share (`omenVisible`, `traitsVisible`) |
 | 21 | `utils.js` | dice formulas, damage helpers, the Attack window and the "which one?" picker |
 | 13 | `compendium.js` | every lookup into a compendium pack |
@@ -176,12 +176,13 @@ that a player's client never fetches it.
 
 Six things carry roughly half the logic, and nothing routes around them.
 
-1. **`module/cairn.js` — the boot and the switchboard.** Registration, 37
-   hook subscriptions (35 of them name 24 hooks between them, one of which,
-   `cairnWeatherChanged`, is the system's own; the other two sit in loops over
+1. **`module/cairn.js` — the boot and the switchboard.** Registration, 30
+   hook subscriptions (29 of them name 21 hooks between them, one of which,
+   `cairnWeatherChanged`, is the system's own; the other sits in a loop over
    a list of hook names), the socket handler, and the world migrations.
-   It is the second-largest file in the system, and it is really
-   four unrelated jobs sharing an address.
+   It is the third-largest file in the system, after the actor sheet and the
+   character generator, and it is really four unrelated jobs sharing an
+   address.
 
 2. **`module/settings.js` — the switches.** 59 setting registrations, grouped
    into four submenus by one declaration (`SETTING_GROUPS`) that both the
@@ -215,13 +216,16 @@ Six things carry roughly half the logic, and nothing routes around them.
 
 ## The leaf features
 
-Fifteen files are imported statically only by the boot file or by a sheet,
+Sixteen files are imported statically only by the boot file or by a sheet,
 which means **no other feature needs them to load**. The actor sheet's printed
 page, `actor/print-page.js`, counts as part of that sheet here, because only the
 sheet imports it (so `grimoire.js`, which it imports too, is still a leaf).
+`content-display.js`, the content overlay's display hooks, counts as part of
+the boot file for the same reason (so `encounters.js`, whose table resolver it
+borrows, is still one).
 Each can be read, understood and changed on its own once the spine is familiar:
 
-`actor/print-page.js` · `art-picker.js` · `combat.js` · `encounters.js` · `faction-generator.js` ·
+`actor/print-page.js` · `art-picker.js` · `combat.js` · `content-display.js` · `encounters.js` · `faction-generator.js` ·
 `grimoire.js` · `item-offer.js` · `kettlewright-import.js` · `macros.js` ·
 `monster-generator.js` · `table-banner.js` ·
 `warden-dashboard.js` · `watch-clock.js` · `weather-log.js` · `welcome.js`

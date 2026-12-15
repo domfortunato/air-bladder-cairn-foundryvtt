@@ -229,8 +229,9 @@ export const tableRole = (table) => {
 
 /**
  * `renderRollTableSheet` hook. NAMED, so `withHookOff` can switch it off by
- * name; its OWN registration in cairn.js, because the sheet's i18n hook beside
- * it returns on `!contentLocalized()` and a banner is owed in every language.
+ * name; its OWN registration in cairn.js, because the sheet's i18n hook
+ * (content-display.js) returns on `!contentLocalized()` and a banner is owed in
+ * every language.
  * @param {foundry.applications.sheets.RollTableSheet} app
  * @param {HTMLElement} element
  * @param {object} context

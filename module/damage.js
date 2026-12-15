@@ -784,9 +784,10 @@ export class Damage {
         // Speaker only when there is a token to name; with none, leaving it unset
         // keeps core's default rather than inventing an empty header.
         // The flavor is STORED in this client's language and REBUILT per viewer
-        // from the flag (cairn.js, localizeTableResults) — the scar row beneath
-        // it was already swept per viewer, so one card read in two languages
-        // (review #27). The flag carries no text, only that this is a scar card.
+        // from the flag (content-display.js, localizeTableResults) — the scar row
+        // beneath it was already swept per viewer, so one card read in two
+        // languages (review #27). The flag carries no text, only that this is a
+        // scar card.
         const messageData = {
             flavor: game.i18n.localize("CAIRN.ScarFlavor"),
             flags: { "air-bladder": { scarCard: true } },

@@ -72,10 +72,10 @@ export const loadContentOverlay = async () => {
  * The world sidebar tabs whose entry names this system rewrites: the hook that
  * localizes each, and the `ui` key that reaches the same application.
  *
- * ONE list, read twice — `cairn.js` registers the render hooks from it, and
- * `refreshLocalizedApps` below re-renders from it. Two lists is how a fifth
- * directory gets a hook and no late-load refresh, which stays invisible until
- * somebody's overlay fetch is slow.
+ * ONE list, read twice — `content-display.js` registers the render hooks from
+ * it, and `refreshLocalizedApps` below re-renders from it. Two lists is how a
+ * fifth directory gets a hook and no late-load refresh, which stays invisible
+ * until somebody's overlay fetch is slow.
  */
 export const LOCALIZED_DIRECTORIES = [
   { hook: "ActorDirectory", ui: "actors" },
@@ -322,9 +322,9 @@ export const localizeNameDesc = (obj, { nameNs = "item.name", descNs = "item.des
  * keys and checks the extractor emits every one.
  *
  * IT LIVES HERE, beside `translationOf`, because two surfaces render journal
- * prose now: the journal sheet (`cairn.js`) and the Vald calendar's festival
- * panel. It moved out of `cairn.js` on 2026-09-10 so the list has ONE home
- * rather than one per reader.
+ * prose now: the journal sheet (`content-display.js`) and the Vald calendar's
+ * festival panel. It moved out of `cairn.js` on 2026-09-10 so the list has ONE
+ * home rather than one per reader.
  */
 export const JOURNAL_BLOCKS = "p, h1, h2, h3, h4, h5, h6, li, td, th, blockquote, figcaption";
 
@@ -343,7 +343,7 @@ export const JOURNAL_BLOCKS = "p, h1, h2, h3, h4, h5, h6, li, td, th, blockquote
  *
  * `translationOf`, never `t`: the value written to innerHTML is then provably
  * from our own overlay JSON and DOM text can never round-trip back out as
- * markup — the same rule `swapResultNode` in `cairn.js` is written to.
+ * markup — the same rule `swapResultNode` in `content-display.js` is written to.
  */
 export const localizeJournalBlocks = (root) => {
   if (!root) return;

@@ -43,12 +43,13 @@ export { normalizeKey };
  * The source string as the RUNTIME will ask for it.
  *
  * The overlay is keyed on the English source, and the runtime's key is
- * `node.innerHTML` (`swapResultNode` in module/cairn.js). That matters because
- * the browser has already PARSED the source by then: `&mdash;` in the YAML is a
- * `—` character in the DOM, and serializing back out re-escapes only `&`, `<`,
- * `>` and a non-breaking space. So an extractor that keys on the YAML bytes emits
- * `&mdash;` for a string the runtime asks for with `—`, and the translation is
- * dead on arrival — present, finished, and never once looked up.
+ * `node.innerHTML` (`swapResultNode` in module/content-display.js). That
+ * matters because the browser has already PARSED the source by then: `&mdash;`
+ * in the YAML is a `—` character in the DOM, and serializing back out
+ * re-escapes only `&`, `<`, `>` and a non-breaking space. So an extractor that
+ * keys on the YAML bytes emits `&mdash;` for a string the runtime asks for with
+ * `—`, and the translation is dead on arrival — present, finished, and never
+ * once looked up.
  *
  * That is not hypothetical: 22 finished Spanish strings ship in exactly that
  * state (review #10), all of them `&mdash;` and `&rsquo;`. The review found them

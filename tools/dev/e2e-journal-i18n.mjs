@@ -157,8 +157,9 @@ enriched.length === 2
 domKeys.entries.every((n) => emitted.name.has(n))
   ? ok("and every entry name is emitted", domKeys.entries.join(" | "))
   : fail("and every entry name is emitted", domKeys.entries.filter((n) => !emitted.name.has(n)).join(", "));
-// A page row named like its entry reads journal.name (cairn.js), so it is
-// askable when the ENTRY name is emitted; every other row needs its own key.
+// A page row named like its entry reads journal.name (content-display.js), so
+// it is askable when the ENTRY name is emitted; every other row needs its own
+// key.
 const unaskableRows = domKeys.tocPages.filter(({ entry, page }) =>
   !emitted.pageName.has(page) && !(page === entry && emitted.name.has(entry)));
 domKeys.tocPages.length > 0 && unaskableRows.length === 0

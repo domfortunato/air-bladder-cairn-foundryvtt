@@ -79,11 +79,11 @@ const TRANSLATABLE_JOURNAL_PACKS = new Set(["journals-2e", "journals-glog", "jou
  * in this class today; both are cross-reference sentences.
  *
  * The block therefore stays English by DESIGN rather than by accident, which is
- * the same call `swapResultNode` in module/cairn.js already makes for an
- * enriched table row. `dev:journal-i18n` asserts the DOM's unmatched keys are
- * exactly the enriched ones, so this boundary is measured rather than assumed —
- * and the day it grows, the probe says so instead of the translation silently
- * thinning.
+ * the same call `swapResultNode` in module/content-display.js already makes for
+ * an enriched table row. `dev:journal-i18n` asserts the DOM's unmatched keys
+ * are exactly the enriched ones, so this boundary is measured rather than
+ * assumed — and the day it grows, the probe says so instead of the translation
+ * silently thinning.
  */
 const ENRICHED = /@[A-Za-z]+\[|\[\[/;
 
@@ -196,8 +196,8 @@ export function* stringsFromDoc(doc, pack) {
     // translating it risks a save writing Spanish back". That reason EXPIRED
     // in v14: the DRAW CARD renders the description above every roll
     // (templates/dice/table-result.hbs), and that card consults `table.desc`
-    // display-only (module/cairn.js). The sheet's read-only view mode is NOT
-    // a surface for it — core drops a root part's loose text nodes
+    // display-only (module/content-display.js). The sheet's read-only view
+    // mode is NOT a surface for it — core drops a root part's loose text nodes
     // (handlebars-application.mjs:213), so a plain-text description never
     // renders there at all. Edit mode is never translated, so the old worry
     // cannot arise.
