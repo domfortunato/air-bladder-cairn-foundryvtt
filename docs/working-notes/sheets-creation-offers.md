@@ -222,7 +222,7 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   anchor but loses core's box and joins the answers' indented rule; off,
   `.omen-display` joins the notes placeholder's rule. Gate `dev:sheet-rail` leg 20.
 - **Weapon data** (2026-11-20): the pack Gnarled Staff is not Bulky and existing
-  copies were fixed once (`migrateGnarledStaff`, cairn.js, EXPORTED for the probe;
+  copies were fixed once (`migrateGnarledStaff`, migrations.js, EXPORTED for the probe;
   marker `gnarled-staff-unbulked`); the pack Sling is d6, owned copies untouched.
 - The 2026-11-20 batch (user asks): the title bar's toggle reads "CharGen: On/Off"
   (its tooltips open "Character Creation Mode:", and the guides keep that name);

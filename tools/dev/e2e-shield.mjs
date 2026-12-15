@@ -911,9 +911,12 @@ try {
       packStaff: (await fromUuid(GNARLED))?.system?.bulky ?? null,
       packSling: (await fromUuid(SLING))?.system?.damageFormula ?? null,
     };
+    // Both one-off migrations are exported by migrations.js, which cairn.js
+    // imports at boot, so this hands back the module that's already loaded.
+    // Nothing in it runs on import: it registers no hook.
     let mod = null;
     try {
-      mod = await import("/systems/air-bladder/module/cairn.js");
+      mod = await import("/systems/air-bladder/module/migrations.js");
     } catch (e) {
       out.importError = e.message;
     }

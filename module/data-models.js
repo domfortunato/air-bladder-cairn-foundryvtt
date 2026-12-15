@@ -47,7 +47,7 @@ const fields = foundry.data.fields;
  * So the key is RESTORED rather than invented: `hireling` meant exactly this
  * before the collapse, and a world that never ran the 2026-08-01 migration
  * still stores it. Everything that was role `npc` becomes `hireling` — see
- * `migrateHirelingSplit` in cairn.js — and `npc` is reused for the new role.
+ * `migrateHirelingSplit` in migrations.js — and `npc` is reused for the new role.
  *
  * TWO CONSEQUENCES THAT WILL BITE IF FORGOTTEN. The `migrateData` conversion
  * of stored "hireling" is GONE from below, and its removal is load-bearing:
@@ -67,7 +67,7 @@ const fields = foundry.data.fields;
  * granted beast to it — and the canon backgrounds grant companions nobody
  * rides (Fletchwind's falcon, Half Witch's raven). Same retirement machinery
  * as hireling's: `migrateData` converts stored "mount" on read, the world
- * migration in cairn.js restamps on write, and the pack YAML was rewritten by
+ * migration in migrations.js restamps on write, and the pack YAML was rewritten by
  * its importer in the same commit.
  */
 export const NPC_ROLES = ["npc", "hireling", "monster", "companion", "transport", "container"];
@@ -142,7 +142,7 @@ export const PERSON_ROLES = ["npc", "hireling"];
  * PERSON_ROLES. Frozen, because it's a fact about what's registered, not a
  * list anything should push to.
  *
- * The world migrations in cairn.js keep their own literal pair: a migration
+ * The world migrations in migrations.js keep their own literal pair: a migration
  * reads history, and a type added here later must not widen what an old one
  * selects.
  */
@@ -547,7 +547,7 @@ class NpcData extends CairnDataModel {
   /**
    * Documents minted before `role` existed carry `forHire`/`inanimate` instead;
    * derive on every load, so packs and old worlds read correctly without being
-   * written. The world migration (cairn.js `migrateNpcRoles`) is a blind
+   * written. The world migration (migrations.js `migrateNpcRoles`) is a blind
    * restamp that persists `role` and nothing else: `forHire` is a live,
    * sheet-written field again, and `inanimate` is left where it lies, so this
    * shim stays the truth for any source that still carries it.

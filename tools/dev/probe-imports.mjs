@@ -377,7 +377,7 @@ function scanProbe(file, src, env, out) {
   }
 
   // `let mod = null; try { mod = await import(X); } catch …` (dev:shield reads
-  // two of cairn.js's migrations that way). The write itself isn't a read, so
+  // two migrations out of migrations.js that way). The write itself isn't a read, so
   // readsOf steps over it; any other write to the binding is reported.
   const sites = [];
   const assignedImport = new Map(); // the assigned Identifier node -> module file

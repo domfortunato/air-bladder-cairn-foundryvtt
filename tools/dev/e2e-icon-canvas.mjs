@@ -4,7 +4,8 @@
  *
  * The ordering is not a race, it is guaranteed: Game#setupGame starts the canvas
  * (game.mjs:763), AWAITS it (:776), and only then fires `ready` (:779) — which is
- * where module/cairn.js runs migrateIconsToSvg(). So on the first boot after an
+ * where cairn.js's GM ready hook runs migrateIconsToSvg() (module/migrations.js,
+ * the first phase of runWorldMigrations). So on the first boot after an
  * upgrade the canvas always draws scene tokens from paths the update deleted.
  *
  * Foundry is expected to absorb that: loadTexture falls back to mystery-man on a

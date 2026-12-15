@@ -24,8 +24,9 @@ export { FLAG_SCOPE };
 // exports is re-exported here, by name. The actor sheet, the monster
 // generator, the Kettlewright importer, the Actor class and the probes still
 // import them from this file, and this file's namespace is
-// game.cairn.characterGenerator (cairn.js runs the login portrait scan through
-// it), so a name left out here would drop out of that too.
+// game.cairn.characterGenerator, so a name left out here would drop out of
+// that too. (The login portrait scan, migrations.js's "custom portrait folder"
+// phase, imports portraits.js itself.)
 export {
   getPortraitManifest, getGameIconManifest, getTlomdevManifest, getLydiaManifest,
   customPortraitFolder, getCustomPortraitPaths, PORTRAIT_CATEGORIES, reservedPortraitCategory,

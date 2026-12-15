@@ -17,7 +17,7 @@
 
 export const ICON_DIR = "systems/air-bladder/icons";
 // SVG since 2026-07-28 (they were 512x512 PNGs: 492 KB in every release against
-// 25 KB now, and blurry when scaled up as a token). module/cairn.js migrates the
+// 25 KB now, and blurry when scaled up as a token). module/migrations.js migrates the
 // .png paths already baked into documents in existing worlds.
 const P = (n) => `${ICON_DIR}/${n}.svg`;
 

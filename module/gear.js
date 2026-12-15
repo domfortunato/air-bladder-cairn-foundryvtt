@@ -168,7 +168,7 @@ export const isHeldLight = (item) => isHoldableLight(item) && item.system?.equip
  * Is this a GLoG Grimoire: an `item` wearing the `grimoire` flag? ItemData's
  * comment in data-models.js says why it's a flag and not a type. The one test
  * the Grimoire checks share, on a document or on plain item data. Two keep
- * their own spelling: cairn.js `migrateGrimoirePages` (a migration stays as it
+ * their own spelling: migrations.js `migrateGrimoirePages` (a migration stays as it
  * was written) and light-sources.js `bookKind` (that file imports nothing, and
  * this one imports it).
  * @param {Item|Object} x

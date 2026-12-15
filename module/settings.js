@@ -178,7 +178,8 @@ export const SETTING_KEYS = [
  * they are inert once unregistered, and keeping them means a mis-migration is
  * recoverable.
  *
- * Single-writer, like the two `ready` migrations in cairn.js. `isGM` alone is not
+ * Single-writer, like the two GM `ready` hooks in cairn.js (the Warden rename,
+ * and the one that runs migrations.js's phase chain). `isGM` alone is not
  * enough: with two GMs connected, both pass it and both run this concurrently, and
  * each `has()` check reads a store that the other's write has not reached yet. Two
  * Setting DOCUMENTS then exist for one key — Foundry keeps the first it indexes, so

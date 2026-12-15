@@ -5,7 +5,7 @@
  * The icons shipped as 512x512 PNGs up to 0.1.6 and became SVGs in 0.1.7 (492 KB
  * -> 25 KB, and crisp at token size). An image path is COPIED onto a document
  * when it is created, so every world made before that update still pointed at
- * files the update deleted. module/cairn.js migrates them on ready.
+ * files the update deleted. module/migrations.js migrates them on ready.
  *
  * Asserts:
  *   1. no document anywhere still holds an icons/*.png path,

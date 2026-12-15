@@ -5,7 +5,7 @@
  * The four picker galleries moved under `art/` on 2026-08-04. That looks like a
  * folder rename and is not one: an image path is COPIED onto a document when it
  * is created and never re-read from the system, so every world made before the
- * move points at where its art used to be. `migrateArtPaths` in module/cairn.js
+ * move points at where its art used to be. `migrateArtPaths` in module/migrations.js
  * rewrites them on ready, by PREFIX, so hand-picked art moves too.
  *
  * The failure this exists for is a SURFACE THE MIGRATION FORGOT. A missed
@@ -120,9 +120,9 @@ const UNTOUCHED = [
   "systems/air-bladder/art/lydia-comer/portraits/Femme00.webp",
 ];
 
-// cairn.js's ART_MIGRATION_GENERATION, written out by hand like every other
-// expectation here (cairn.js is the entry point and cannot be imported into a
-// page that already ran it). 3 since review #34 finding 158 added surfaces.
+// migrations.js's ART_MIGRATION_GENERATION, written out by hand like every
+// other expectation here (migrations.js doesn't export it). 3 since review #34
+// finding 158 added surfaces.
 const ART_GENERATION = 3;
 
 let failed = false;
@@ -345,7 +345,7 @@ try {
   /* --- reload, and let the ready migration run --------------------------- */
 
   // The sweep is GENERATION-gated since review #17 (`art-migration-generation`
-  // against cairn.js's ART_MIGRATION_GENERATION): a world that has stamped the
+  // against migrations.js's ART_MIGRATION_GENERATION): a world that has stamped the
   // current generation skips it on every later load, planted documents
   // included — so this probe went red the day that gate landed (2026-08-21)
   // and nobody ran it until review #18. Re-open the gate for ONE load by

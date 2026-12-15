@@ -4,7 +4,7 @@
  * whole source. Moved out of cairn.js (review #34 finding 158) so the document
  * classes can use them too.
  *
- * TWO USERS. cairn.js's `migrateArtPaths` sweeps what a world already holds,
+ * TWO USERS. migrations.js's `migrateArtPaths` sweeps what a world already holds,
  * once per generation. The ARRIVAL repoint below rewrites what reaches the
  * world afterwards, which the sweep can never see: a scene or actor imported
  * from a MODULE's compendium, an Adventure's documents, and a JSON file

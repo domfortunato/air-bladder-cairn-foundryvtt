@@ -8,7 +8,7 @@ keeping matrix, cycle guard, tab reset, art/Kind decoupling) and
 `npm run dev:role-migration` (all three migration layers); the migration's one
 non-obvious constraint — "role absent in the database" is not observable from a
 running client, so selection keys on type + legacy keys + day rate — is documented
-in `migrateNpcRoles` (module/cairn.js).
+in `migrateNpcRoles` (module/migrations.js).
 
 **AMENDED 2026-08-20: the table below is true again.** Hireling and NPC were
 collapsed into one role on 2026-08-01 (see the note under the table) and split

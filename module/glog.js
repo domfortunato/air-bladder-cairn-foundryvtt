@@ -209,7 +209,7 @@ export const runGlogConversion = async () => {
     // "By: Gamemaster", because setting `scroll` pins a one-shot `uses`
     // counter into the same write (CairnItem._preUpdate) and `uses` is a
     // ledgered field. The spellscroll migration passes the flag for exactly
-    // this (cairn.js); the sweep predates the item ledger and never learned
+    // this (migrations.js); the sweep predates the item ledger and never learned
     // (review #17). Embedded items only — the ledger posts for nothing else.
     if (parent) await parent.updateEmbeddedDocuments("Item", updates, { abNoStatusCard: true });
     else await Item.updateDocuments(updates);

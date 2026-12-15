@@ -141,7 +141,8 @@ reserved tiles are captioned "Player Characters", "NPCs", "Monsters" and
   an empty-state hint and a **Refresh** button). The CC BY 4.0 Aspeheim credit
   renders **only** under the shipped tab — the custom art isn't his. The existing
   paste-a-URL row and FilePicker "Browse…" escape are unchanged.
-- **GM login refresh** (`cairn.js` ready hook, primary-GM-gated): ensures the folder
+- **GM login refresh** (the `custom portrait folder` phase in `migrations.js`, run
+  from `cairn.js`'s primary-GM-gated ready hook): ensures the folder
   and re-scans, so the cache players see stays current without a manual step.
 
 Containers and transports are untouched — they wear class icons and have their
