@@ -1,5 +1,5 @@
 import { resolveGearItem, buildGearItem, warmGearItems } from "./gear.js";
-import { resultText } from "./compendium.js";
+import { resultText, findCompendiumItem, compendiumInfoFromString } from "./compendium.js";
 import { getBackgroundsFor, withGrantSource, randomPortraitPair, kettlewrightPortraitPath, backgroundGearSource, grantContainers, BAREBONES_KIT_SOURCE, FLAG_SCOPE } from "./character-generator.js";
 import { CairnActor } from "./actor/actor.js";
 import { FATIGUE_NAME } from "./item/item.js";
@@ -183,13 +183,14 @@ const retagGranted = (items, granted, source) => {
  * to recover the shipped rows' payload flags, and a Warden's own world "Bonds"
  * table cannot hold those rows — resolving world-first here could only lose
  * the match. Do not "align" it.
+ * Found in the pack's index and then loaded alone (findCompendiumItem), so a
+ * bond no longer loads all twelve of the pack's tables to read one.
  * @param {String} text
  * @returns {Promise<{items: Object[], gold: Number}|null>}
  */
 const findBondEntry = async (text) => {
   if (!norm(text)) return null;
-  const pack = game.packs.get("air-bladder.tables-2e");
-  const table = pack ? (await pack.getDocuments()).find((t) => t.name === "Bonds") : null;
+  const table = await findCompendiumItem("air-bladder.tables-2e", "Bonds");
   const hit = bestTextMatch(text, table?.results ?? [], resultText);
   if (!hit) return null;
   return { items: hit.getFlag(FLAG_SCOPE, "items") ?? [], gold: hit.getFlag(FLAG_SCOPE, "gold") ?? 0 };
@@ -425,10 +426,10 @@ export const resolveVirtueVice = async (pair) => {
   const values = async (key) => {
     const ref = Cairn?.characterGenerator2e?.biography?.items?.[key];
     if (!ref) return new Set();
-    const [packName, tableName] = String(ref).split(";");
-    const pack = game.packs.get(packName);
-    if (!pack) return new Set();
-    const table = (await pack.getDocuments()).find((t) => t.name === tableName);
+    // The declared pack only, never the world (findBondEntry's reason), found
+    // by index like findBondEntry's table.
+    const [packName, tableName] = compendiumInfoFromString(String(ref));
+    const table = await findCompendiumItem(packName, tableName);
     return new Set(Array.from(table?.results ?? []).map((r) => resultText(r).trim().toLowerCase()));
   };
   const [virtues, vices] = await Promise.all([values("virtue"), values("vice")]);

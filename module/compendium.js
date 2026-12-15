@@ -57,8 +57,10 @@ export const findCompendiumItem = async (compendiumName, itemName) => {
  * Tables tab, New Table — so a Warden's own copy always wins and their edits
  * survive a system update, which would overwrite any edit made inside a
  * shipped pack. (Generalized from character-generator.js's module-private
- * findBondsTableByName, which this replaces; the bonds path and the Faction
- * die both resolve through here.)
+ * findBondsTableByName, which this replaces. The bonds path, the Faction
+ * picker and the Create Faction lists call it directly; the Faction die and
+ * the faction generator's rolls reach it through findDeclaredTable, which
+ * tries the world itself first and hands a bare name on to this.)
  * @param {String} name
  * @returns {Promise<RollTable|null>}
  */
@@ -234,7 +236,8 @@ export const resultPlainText = (result) => {
  * One rolled result as PLAIN TEXT off a declared table — a document row's name,
  * a text row's prose, trimmed — and the one reader every generator stores or
  * composes a rolled row through: the monster generator's names and attacks,
- * the eight 2e traits and the NPC four (`rollTextItems`), the NPC Background.
+ * the eight 2e traits and the NPC four (`rollTextItems`), the NPC Background,
+ * random names (`rollNameFromTable`), the NPC Faction die and the faction generator.
  *
  * There was a second, chat-text reader, `rollTableText`, after core's
  * deprecated `TableResult#getChatText()`. It rendered a DOCUMENT row as

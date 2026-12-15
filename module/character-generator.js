@@ -7,7 +7,7 @@ import {
   orderGrantedItems, isLightGear, RATIONS_RE,
   CANONICAL_GEAR_PACKS, SPELL_PACKS,
 } from "./gear.js";
-import { containerClass, containerClassRole, iconForTransport } from "./icons.js";
+import { containerClass, containerClassRole, iconForTransport, KIND_OF_ROLE, ROLE_OF_KIND, kindFromName } from "./icons.js";
 import { connectionHeadroom, maxConnections, connectedOwnershipShape, brokenOwnershipShape, keepOthersOwners,
   ownersGivenBy, OWNERSHIP_SYNC_FLAG } from "./connections.js";
 import { SETTINGS_NS } from "./settings.js";
@@ -862,8 +862,8 @@ export const effectivePcGoldFormula = () => pcTierFormula("pc-gold-dice");
  * Roll a PLAYER CHARACTER's Hit Protection off the Warden's `pc-hp-formula`.
  *
  * The `rollAge` shape, for the `rollAge` reason: ONE place the bad-formula
- * warning fires, so all three call sites — both generators and the sheet's Roll
- * Character checklist — behave identically. Without this wrapper the checklist
+ * warning fires, so both generators (through `rollPcStatline`) and the sheet's
+ * Roll Character checklist behave identically. Without this wrapper the checklist
  * would silently accept a formula the generators warn about, which is exactly
  * the class of split this whole change exists to end.
  *
@@ -879,6 +879,44 @@ export const rollPcHitProtection = async () => {
     ui.notifications.warn("CAIRN.Notify.BadPcHpFormula", { format: { formula: configured } });
   }
   return rollHitProtection(formula);
+};
+
+/**
+ * A player character's dice: Hit Protection, coins and the three abilities, in
+ * that order, off the Warden's dice (2026-10-02) rather than this file's
+ * literals. Both generators call it at the point they always rolled these —
+ * a player character is a player character whichever generator made it, and
+ * the content source gates generation and nothing else. All three formulas
+ * come from a helper so that the sheet's Roll Character checklist cannot
+ * disagree with generation: it rolls abilities and coins through
+ * `evaluateFormula` directly, never through `rollAbilities` (which rolls all
+ * three abilities at once) or `rollGold`, and Hit Protection through
+ * `rollPcHitProtection`.
+ *
+ * `rolls` carries the five Rolls the generation chat card shows, whole, so
+ * postGenerationRolls can hand them to ChatMessage for Dice So Nice.
+ * characterToActorData never reads that key, so it stops at the generator's
+ * result and never reaches the document. `rolls.gold` is the BARE roll, like
+ * `gold` here: 2e adds bond and background-choice gold to the gold FIELD, and
+ * the card must show what the dice on screen actually read, not the
+ * bonus-inflated total.
+ * @returns {Promise<{hp: Number, gold: Number, abilities: {STR: Number, DEX: Number, WIL: Number},
+ *   rolls: {hp: Roll, STR: Roll, DEX: Roll, WIL: Roll, gold: Roll}}>}
+ */
+const rollPcStatline = async () => {
+  const hpRoll = await rollPcHitProtection();
+  const goldRoll = await rollGold(effectivePcGoldFormula());
+  const abilityRolls = await rollAbilities(effectivePcAbilityFormula());
+  return {
+    hp: hpRoll.total,
+    gold: goldRoll.total,
+    abilities: {
+      STR: abilityRolls.STR.total,
+      DEX: abilityRolls.DEX.total,
+      WIL: abilityRolls.WIL.total,
+    },
+    rolls: { hp: hpRoll, STR: abilityRolls.STR, DEX: abilityRolls.DEX, WIL: abilityRolls.WIL, gold: goldRoll },
+  };
 };
 
 /**
@@ -906,13 +944,12 @@ export const rollTextItems = async (items) => {
  * @param {String} fallback  used when the table is missing or empty
  * @returns {Promise<String>}
  */
-export const rollNameFromTable = async (config, fallback) => {
+export const rollNameFromTable = async (config, fallback) =>
   // World first (2026-09-13): a Warden's own name table of the same name wins.
-  const table = config ? await findDeclaredTable(config) : null;
-  if (!table) return fallback;
-  const { results } = await table.roll();
-  return resultPlainText(results[0]) || fallback;
-};
+  // Through the shared reader, which resolves the declaration with
+  // findDeclaredTable and rolls it with roll(); an empty or missing
+  // declaration, table or row comes back "", and that means the fallback.
+  (await rollTablePlainText(config)) || fallback;
 
 /* -------------------------------------------------------------------------- */
 /*  Gear references -> owned items                                             */
@@ -968,13 +1005,24 @@ export const withGrantSource = (item, source) => ({
 });
 
 /**
- * A weapon or armour a background's QUESTION or a BOND grants arrives
- * EQUIPPED, as the starting gear does (review #34 finding 224), so Armor derives
- * to what the prose promises. The pack document's own `equipped` is copied
- * verbatim by itemDataFromDocument, and every shipped Item pack stores it
- * false (`check:fields` holds that since 2026-11-25), so without this every
- * Fletchwind's question-2 bow arrived unequipped. A new object, never a
- * write into the resolved data it was given.
+ * A weapon or armour that generation grants arrives EQUIPPED, so Armor derives
+ * to what the prose promises: a 2e character's starting gear at generation,
+ * any background's on a background swap and on a re-deal, a hireling's career
+ * gear, an NPC's
+ * Background gear, and what a background's QUESTION or a BOND grants (review
+ * #34 finding 224 brought those two into line with the starting gear). The
+ * pack document's own `equipped` is copied verbatim by itemDataFromDocument,
+ * and every shipped Item pack stores it false (`check:fields` holds that since
+ * 2026-11-25), so without this every Fletchwind's question-2 bow arrived
+ * unequipped. A new object, never a write into the resolved data it was given.
+ *
+ * Not Barebones generation's own grants. generateBarebonesCharacter leaves its
+ * background gear as the pack stores it, so a Soldier's Spiked Boots arrive
+ * unequipped while a swap onto Soldier equips them. Whether it should equip is
+ * an open ruling (refactor survey 2026-12-14, GEN-7). Its Additional Gear rolls
+ * and the failed-career keepsake aren't equipped either. The kit's weapon and
+ * armor (rollBarebonesEquipment) don't come through here: those equip whatever
+ * their table dealt without asking its type.
  * @param {Object} item  item data
  * @returns {Object}
  */
@@ -1479,11 +1527,6 @@ export const duplicateBackgroundToWorld = async (bg) => {
 /*  Background-granted containers                                              */
 /* -------------------------------------------------------------------------- */
 
-/** A wagon or cart is a vehicle; anything else a background grants (a donkey, a
- *  horse breed) is a mount. No container weighs on the carrier — they are reached
- *  through the Containers tab and never count against the carrier's own slots. */
-const containerKindFor = (name) => (/\b(wagon|cart|sled|sledge)\b/i.test(name) ? "vehicle" : "mount");
-
 /**
  * Mint the container Actors a background's rolled options granted, connected
  * to the new character and inheriting its ownership — the same shape the shop
@@ -1544,9 +1587,10 @@ export const grantContainers = async (actor, specs) => {
   const pack = game.packs.get("air-bladder.mounts-transports");
   const docs = pack ? await pack.getDocuments() : [];
   // Resolve a spec against that pack (art/stats/description), with
-  // sensible fallbacks for one-off beasts the pack doesn't carry. `kind` only
-  // matters on the no-document path (icon + class inference by name); a resolved
-  // Actor carries its class outright.
+  // sensible fallbacks for one-off beasts the pack doesn't carry. `kind` matters
+  // on the no-document path (icon + class inference by name). A resolved Actor
+  // carries its class and art outright; its kind is read only when it lacks
+  // either, which no shipped document does.
   // A one-off beast the pack does not carry takes the Warden's own art when
   // they keep a reserved `companion/` folder (issue #18), else the class icon
   // it has always taken. Two bounds, both deliberate:
@@ -1578,12 +1622,17 @@ export const grantContainers = async (actor, specs) => {
   //     takes, the kind's own default (a companion's is the horse); and if
   //     even that disagrees the Kind is left blank.
   // The icon is the decided Kind's, never a second reading of the name.
-  const KIND_OF_ROLE = { companion: "mount", transport: "vehicle", container: "worn" };
+  //
+  // Both directions go through icons.js (KIND_OF_ROLE, ROLE_OF_KIND,
+  // kindFromName), the tables the shop and mounts.mjs read. A pack document
+  // whose role the map doesn't know (a person or a monster someone put in the
+  // pack) gets the vehicle kind; a spec whose stated role it doesn't know gets
+  // the kind its name suggests.
   const resolve = (spec) => {
     const named = docs.find((d) => d.name.toLowerCase() === String(spec.name).toLowerCase());
     const doc = named && (!spec.role || named.system.role === spec.role) ? named : undefined;
-    const kind = doc ? (doc.system.role === "companion" ? "mount" : "vehicle")
-      : (KIND_OF_ROLE[spec.role] ?? containerKindFor(spec.name));
+    const kind = doc ? (KIND_OF_ROLE[doc.system.role] ?? "vehicle")
+      : (KIND_OF_ROLE[spec.role] ?? kindFromName(spec.name));
     let cls = doc?.system.containerClass || containerClass(spec.name, kind);
     if (!doc && spec.role && containerClassRole(cls) !== spec.role) {
       cls = containerClass("", kind);
@@ -1625,8 +1674,7 @@ export const grantContainers = async (actor, specs) => {
     const { doc, kind, art, cls } = resolve(spec);
     return {
       spec, doc, kind, art: spec.img || art, cls,
-      role: spec.role ?? doc?.system.role
-        ?? ({ mount: "companion", vehicle: "transport", worn: "container", pile: "container" }[kind] ?? "companion"),
+      role: spec.role ?? doc?.system.role ?? ROLE_OF_KIND[kind] ?? "companion",
     };
   });
   const payloads = entries.map(({ spec, doc, art, cls, role }) => {
@@ -1980,16 +2028,13 @@ export const generate2eCharacter = async (chosenBg = null) => {
   const name = names.length ? names[Math.floor(Math.random() * names.length)] : bg.name;
 
   // Starting gear: resolve each reference against the shipped pool, tag it
-  // "background", and equip weapons/armor so Armor derives to its intended value
-  // (pool items are equipped:false). Through resolveStartingGear, the ONE
-  // resolver a background swap and an NPC use too (review #34 finding 64): a
-  // bare resolveRefs dropped the instruction rows ("Spellbook", "Random
+  // "background", and equip weapons/armor (equipIfArms) so Armor derives to its
+  // intended value (pool items are equipped:false). Through resolveStartingGear,
+  // the ONE resolver a background swap and an NPC use too (review #34 finding
+  // 64): a bare resolveRefs dropped the instruction rows ("Spellbook", "Random
   // Additional Gear") that Test x10 calls rolled, so a duplicated Acolyte
   // generated a spellbook short while a swap onto it dealt one.
-  const gear = tagBackgroundGear(await resolveStartingGear(bg));
-  for (const it of gear) {
-    if (it.type === "weapon" || it.type === "armor") it.system.equipped = true;
-  }
+  const gear = tagBackgroundGear(await resolveStartingGear(bg)).map(equipIfArms);
 
   const traits = await rollTextItems(Cairn.characterGenerator2e.biography.items);
   const age = String(await rollAge(Cairn.characterGenerator2e.biography.age));
@@ -2019,32 +2064,15 @@ export const generate2eCharacter = async (chosenBg = null) => {
     bondGold += rec.bond.gold;
   }
 
-  // The Warden's dice (2026-10-02), not this function's literals. All three
-  // read a helper so that the sheet's Roll Character checklist — which rolls
-  // these same three values through `evaluateFormula` directly, never through
-  // the rollers — cannot disagree with generation. The 2e and Barebones calls
-  // are now byte-identical, which they always were in effect: every branch of
-  // the old ternaries was the same formula.
-  const hpRoll = await rollPcHitProtection();
-  const goldRoll = await rollGold(effectivePcGoldFormula());
-  const abilityRolls = await rollAbilities(effectivePcAbilityFormula());
+  // The Warden's dice, the same helper Barebones calls (rollPcStatline).
+  const stat = await rollPcStatline();
 
   return {
     name,
-    hp: hpRoll.total,
-    gold: goldRoll.total + bondGold + choices.gold,
-    abilities: {
-      STR: abilityRolls.STR.total,
-      DEX: abilityRolls.DEX.total,
-      WIL: abilityRolls.WIL.total,
-    },
-    // The five Rolls the generation chat card shows, carried out whole so
-    // postGenerationRolls can hand them to ChatMessage for Dice So Nice.
-    // characterToActorData never reads this key, so it stops here and never
-    // reaches the document. `gold` is the BARE roll -- the gold FIELD above adds
-    // bond and background-choice gold on top, and the card must show what the
-    // dice on screen actually read, not the bonus-inflated total.
-    rolls: { hp: hpRoll, STR: abilityRolls.STR, DEX: abilityRolls.DEX, WIL: abilityRolls.WIL, gold: goldRoll },
+    // hp, gold, abilities and the card's five `rolls` (gold BARE there). The
+    // gold FIELD adds bond and background-choice gold on top of the roll.
+    ...stat,
+    gold: stat.gold + bondGold + choices.gold,
     background: bg.name,
     backgroundUuid: bg.uuid,
     // Whether the background was handed in or drawn — the provenance flag's
@@ -2465,24 +2493,16 @@ export const generateBarebonesCharacter = async (chosenBg = null) => {
     if (fcItem) failedCareerItems.push(fcItem);
   }
 
-  // The Warden's dice, the same three helpers 2e reads — a player character is
-  // a player character whichever generator made it, and the content source
-  // gates generation and nothing else.
-  const hpRoll = await rollPcHitProtection();
-  const goldRoll = await rollGold(effectivePcGoldFormula());
-  const abilityRolls = await rollAbilities(effectivePcAbilityFormula());
+  // The Warden's dice, the same helper 2e calls (rollPcStatline) — a player
+  // character is a player character whichever generator made it, and the
+  // content source gates generation and nothing else. Rolled here, before the
+  // name, age and traits below, as they always were.
+  const stat = await rollPcStatline();
 
   return {
     name: await rollNameFromTable(Cairn.barebonesGenerator.name, bg.name),
-    hp: hpRoll.total,
-    gold: goldRoll.total,
-    abilities: {
-      STR: abilityRolls.STR.total,
-      DEX: abilityRolls.DEX.total,
-      WIL: abilityRolls.WIL.total,
-    },
-    // See generate2eCharacter: the five Rolls for the chat card, gold BARE.
-    rolls: { hp: hpRoll, STR: abilityRolls.STR, DEX: abilityRolls.DEX, WIL: abilityRolls.WIL, gold: goldRoll },
+    // hp, gold, abilities and the card's five `rolls`, gold BARE in both.
+    ...stat,
     background: bg.name,
     backgroundUuid: bg.uuid,
     backgroundChosen: !!chosenBg,   // see generate2eCharacter
@@ -3523,53 +3543,28 @@ export const promptFailedCareer = async (currentName = null, { windowId, exclude
   const backgrounds = await getBarebonesBackgrounds();
   if (!backgrounds.length) return false;
   // Same display-name sort as promptBackground's groups (review #9).
-  const sorted = [...backgrounds].sort((a, b) =>
-    t("bg.name", a.name).localeCompare(t("bg.name", b.name), game.i18n.lang));
+  const rows = [...backgrounds].sort((a, b) =>
+    t("bg.name", a.name).localeCompare(t("bg.name", b.name), game.i18n.lang))
+    .map((bg) => ({
+      // Display-only: the radio VALUE keeps the English name (it is what gets
+      // stored as the failed career), only the visible label is localized.
+      value: bg.name,
+      label: t("bg.name", bg.name),
+      // Show the career's gear so the player can see what the keepsake item might be.
+      tag: (bg.system?.startingGear ?? []).map((g) => bgEsc(t("item.name", g.name))).join(", "),
+    }));
 
-  // Random takes the check when currentName sits on no row — the
-  // :indeterminate rule at promptBackground's list.
-  const hasCurrent = !!currentName && sorted.some((bg) => bg.name === currentName);
-  let list = `<label class="bg-pick-row"><input type="radio" name="bg" value="${BG_RANDOM}"${hasCurrent ? "" : " checked"}>
-    <span class="bg-pick-name"><i class="fas fa-dice"></i> ${game.i18n.localize("CAIRN.RandomBackground")}</span></label>`;
-  for (const bg of sorted) {
-    // Show the career's gear so the player can see what the keepsake item might be.
-    const gear = (bg.system?.startingGear ?? []).map((g) => bgEsc(t("item.name", g.name))).join(", ");
-    // Display-only: the radio VALUE keeps the English name (it is what gets stored
-    // as the failed career), only the visible label is localized.
-    list += `<label class="bg-pick-row"><input type="radio" name="bg" value="${bgEsc(bg.name)}"${bg.name === currentName ? " checked" : ""}>
-      <span class="bg-pick-name">${bgEsc(t("bg.name", bg.name))}</span>${gear ? `<span class="bg-pick-tag">${gear}</span>` : ""}</label>`;
-  }
-
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (v) => { if (!done) { done = true; resolve(v); } };
-    const dialog = new foundry.applications.api.DialogV2({
-      window: { title: game.i18n.localize("CAIRN.ChangeFailedCareer"), icon: "fas fa-user-slash" },
-      position: { width: 420 },
-      content: `<div class="bg-picker single"><div class="bg-pick-list">${list}</div></div>`,
-      buttons: [
-        {
-          action: "choose",
-          label: game.i18n.localize("CAIRN.Choose"),
-          default: true,
-          callback: () => {
-            const form = dialog.element.querySelector("form") ?? dialog.element;
-            finish(form?.elements?.bg?.value || BG_RANDOM);
-          },
-        },
-        { action: "cancel", label: game.i18n.localize("CAIRN.Cancel"), callback: () => finish(false) },
-      ],
-    });
-    const origClose = dialog.close.bind(dialog);
-    dialog.close = (...a) => { finish(false); return origClose(...a); };
-    // The launching sheet's own window when it is popped out (review #34
-    // finding 1; the reasoning is at `_confirmAction` in actor-sheet.js).
-    dialog.render({ force: true, window: { windowId } });
-  }).then(async (choice) => {
-    if (!choice) return false;
-    if (choice === BG_RANDOM) return { name: await rollFailedCareerName(exclude) };
-    return { name: choice };
-  });
+  // promptFromRows, the person-sheet pickers' dialog, under its own title
+  // icon: the user-slash. 261abcd1 moved the pickers to the list icon but kept
+  // two on purpose, this one and promptBackground's open book. Random takes the
+  // check when currentName sits on no row, and
+  // the Random row is answered HERE, after the dialog closes, so it can avoid
+  // `exclude`.
+  const choice = await promptFromRows("CAIRN.ChangeFailedCareer", rows, currentName,
+    { windowId, icon: "fas fa-user-slash" });
+  if (!choice) return false;
+  if (choice === BG_RANDOM) return { name: await rollFailedCareerName(exclude) };
+  return { name: choice };
 };
 
 /**
@@ -3762,19 +3757,17 @@ export const changeBackground = async (actor, newBg = null, { ignoreHandBuilt = 
   if (toDelete.length) await actor.deleteEmbeddedDocuments("Item", toDelete, { render: false, abNoStatusCard: true });
   await clearGrantedContainers(actor);
 
-  // In with the new. Weapons and armor arrive equipped, as at generation, so
-  // Armor derives to the value the background intends. resolveStartingGear, not a
-  // plain reference lookup, so a Barebones background whose gear includes an SRD
-  // instruction ("Spellbook", "Random Additional Gear") grants it here too.
+  // In with the new. Weapons and armor arrive equipped (equipIfArms), as at 2e
+  // generation, so Armor derives to the value the background intends.
+  // resolveStartingGear, not a plain reference lookup, so a Barebones
+  // background whose gear includes an SRD instruction ("Spellbook", "Random
+  // Additional Gear") grants it here too.
   // ...unless this sheet is HAND-BUILT, in which case the background's name and
   // its questions land and NOTHING is handed over. See HAND_BUILT_FLAG: the
   // empty sheet exists to transcribe a character already rolled on paper, and
   // its owner is typing the gear they already know about.
   const handBuilt = isHandBuilt(actor) && !ignoreHandBuilt;
-  const gear = handBuilt ? [] : tagBackgroundGear(await resolveStartingGear(bg));
-  for (const it of gear) {
-    if (it.type === "weapon" || it.type === "armor") it.system.equipped = true;
-  }
+  const gear = handBuilt ? [] : tagBackgroundGear(await resolveStartingGear(bg)).map(equipIfArms);
   const choices = await applyChoiceTables(bg);
   // The question ROWS stay — they are what the pickers below hang on — but a
   // hand-built sheet banks none of their coins. Zeroing the stored `gold` is
@@ -3947,12 +3940,9 @@ export const redealBackgroundGear = async (actor) => {
   }
   if (toDelete.length) await actor.deleteEmbeddedDocuments("Item", toDelete, { render: false, abNoStatusCard: true });
 
-  // In with the new — resolveStartingGear, weapons/armor equipped, exactly as
-  // changeBackground grants.
-  const gear = tagBackgroundGear(await resolveStartingGear(bg));
-  for (const it of gear) {
-    if (it.type === "weapon" || it.type === "armor") it.system.equipped = true;
-  }
+  // In with the new — resolveStartingGear, weapons/armor equipped (equipIfArms),
+  // exactly as changeBackground grants.
+  const gear = tagBackgroundGear(await resolveStartingGear(bg)).map(equipIfArms);
   if (gear.length) await actor.createEmbeddedDocuments("Item", gear, { render: false, abNoStatusCard: true });
   await replaceGrantedContainers(actor, "background",
     (bg.system.containers ?? []).map((c) => ({ ...c })));
@@ -4049,6 +4039,24 @@ export const rerollAllBonds = async (actor) => {
 /* -------------------------------------------------------------------------- */
 
 /**
+ * Generated abilities, at full: `value` and `max` both the rolled number. ONE
+ * builder for every generator's create and regenerate payloads — player
+ * characters (characterToActorData), hirelings and NPCs, and monsters
+ * (monster-generator.js). A hireling's numbers come off its career, an NPC's
+ * and a character's off the dice, a monster's off its tier's weights, but a
+ * fresh actor is a fresh actor, and they must not differ on whether `max`
+ * gets written. Shared by the two person generators since 2026-08-20.
+ * Not the Kettlewright import's: an imported value and max legitimately differ.
+ * @param {{STR: Number, DEX: Number, WIL: Number}} abilities
+ * @returns {{STR: {value: Number, max: Number}, DEX: {value: Number, max: Number}, WIL: {value: Number, max: Number}}}
+ */
+export const abilitiesAtFull = (abilities) => ({
+  STR: { value: abilities.STR, max: abilities.STR },
+  DEX: { value: abilities.DEX, max: abilities.DEX },
+  WIL: { value: abilities.WIL, max: abilities.WIL },
+});
+
+/**
  * @param {Object} characterData
  * @returns {Object} Foundry create/update data for a character
  */
@@ -4066,11 +4074,7 @@ const characterToActorData = (characterData) => ({
     // intent should survive any future default change (the container and
     // marketplace writers already model this).
     generationEnabled: false,
-    abilities: {
-      STR: { value: characterData.abilities.STR, max: characterData.abilities.STR },
-      DEX: { value: characterData.abilities.DEX, max: characterData.abilities.DEX },
-      WIL: { value: characterData.abilities.WIL, max: characterData.abilities.WIL },
-    },
+    abilities: abilitiesAtFull(characterData.abilities),
     hp: { max: characterData.hp, value: characterData.hp },
     background: characterData.background,
     backgroundUuid: characterData.backgroundUuid ?? "",
@@ -4545,31 +4549,16 @@ const rollNpcName = () =>
 
 /**
  * A generated NPC's canonical loadout, resolved from the pool: weapons and armor
- * equipped (so Armor derives via calcArmor to the book value -- pool items are
- * equipped:false), each tagged grantSource "profession" so a profession re-roll
- * replaces exactly these and leaves GM-added gear alone.
+ * equipped (equipIfArms, so Armor derives via calcArmor to the book value --
+ * pool items are equipped:false), each tagged grantSource "profession" so a
+ * profession re-roll replaces exactly these and leaves GM-added gear alone.
  * @param {Object} entry
  * @returns {Promise<Object[]>}
  */
 const buildHirelingItems = async (entry) => {
   const items = await resolveRefs(entry?.gear ?? []);
-  return items.map((item) => {
-    if (item.type === "weapon" || item.type === "armor") item.system.equipped = true;
-    return withGrantSource(item, "profession");
-  });
+  return items.map((item) => withGrantSource(equipIfArms(item), "profession"));
 };
-
-/**
- * A generated person's abilities, at full. Shared by BOTH person generators
- * since 2026-08-20 — a hireling's numbers come off its career and an NPC's off
- * 3d6, but a fresh person is a fresh person, and the two must not differ on
- * whether `max` gets written.
- */
-const personAbilityData = (abilities) => ({
-  STR: { value: abilities.STR, max: abilities.STR },
-  DEX: { value: abilities.DEX, max: abilities.DEX },
-  WIL: { value: abilities.WIL, max: abilities.WIL },
-});
 
 /** Generate a full HIRELING from a random 2e career. @returns {Promise<Object>} */
 export const generateHireling = async () => {
@@ -4611,7 +4600,7 @@ const hirelingToActorData = (h) => ({
     forHire: true,
     profession: h.profession ?? "",
     dayRate: h.rate ?? 0,
-    abilities: personAbilityData(h.abilities),
+    abilities: abilitiesAtFull(h.abilities),
     hp: { value: h.hp, max: h.hp },
     // The rolled biography (generateHireling): identity fields, kept by every
     // partial re-roll and replaced only by a full regenerate.
@@ -4674,7 +4663,7 @@ export const regenerateHireling = async (actor) => {
       forHire: true,
       profession: h.profession,
       dayRate: h.rate,
-      abilities: personAbilityData(h.abilities),
+      abilities: abilitiesAtFull(h.abilities),
       hp: { value: h.hp, max: h.hp },
       // The biography re-rolls with everything else: a regenerate is a whole
       // new person. The PARTIAL re-rolls below keep all three by OMISSION —
@@ -4765,7 +4754,7 @@ const applyHirelingCareer = async (actor, h) => {
       // silently wiped by picking a Career, under abNoStatusCard so no card
       // said so either. Its twin applyNpcBackground writes only the Background.
       ...(handBuilt ? {} : {
-        abilities: personAbilityData(h?.abilities ?? { STR: 10, DEX: 10, WIL: 10 }),
+        abilities: abilitiesAtFull(h?.abilities ?? { STR: 10, DEX: 10, WIL: 10 }),
         hp: { value: h?.hp ?? 6, max: h?.hp ?? 6 },
         critical: false,
       }),
@@ -4793,10 +4782,11 @@ export const rerollNpcName = async (actor) => {
 
 /**
  * Re-roll only an NPC's or Monster's FACTION, leaving everything else alone.
- * The table resolves BY NAME, world first (findTableByName): a Warden's own
- * "Warden: NPC - Faction" beats the shipped warden-npcs copy, so their
- * campaign's faction list survives a system update. roll(), never draw() —
- * the Warden's-tables invariant (module/config.js).
+ * The table resolves BY NAME, world first, through rollTablePlainText — the
+ * declaration is a bare name, which findDeclaredTable hands to findTableByName:
+ * a Warden's own "Warden: NPC - Faction" beats the shipped warden-npcs copy, so
+ * their campaign's faction list survives a system update. roll(), never
+ * draw() — the Warden's-tables invariant (module/config.js).
  *
  * The rolled text is baked through t("table.result") — the ratified
  * monster-generation exception: a rolled faction is WORLD content authored
@@ -4808,11 +4798,7 @@ export const rerollNpcName = async (actor) => {
  * @returns {Promise<CairnActor>}
  */
 export const rerollNpcFaction = async (actor) => {
-  const tableName = CONFIG.Cairn?.npcGenerator?.faction;
-  const table = tableName ? await findTableByName(tableName) : null;
-  if (!table) return actor;
-  const { results } = await table.roll();
-  const raw = resultPlainText(results[0]);
+  const raw = await rollTablePlainText(CONFIG.Cairn?.npcGenerator?.faction);
   if (raw) await actor.update({ "system.faction": t("table.result", raw) });
   return actor;
 };
@@ -4878,7 +4864,10 @@ const rollNpcTraits = async () => ({
  * (Cairn.npcGenerator.backgroundGear), because that is the only background list
  * in the system whose entries carry gear — an NPC Background is a word off a
  * d20 table and a 2e background grants far more than a stranger should have.
- * Lord and Politician map to nothing and get nothing.
+ * Lord and Politician map to nothing and get nothing. Weapons and armor arrive
+ * equipped (equipIfArms), as a hireling's career gear and a 2e character's
+ * starting gear do (a Barebones character's isn't equipped at generation; see
+ * equipIfArms).
  *
  * Through `resolveStartingGear`, NOT a bare `resolveRefs`. Nine Barebones
  * backgrounds write a row as an INSTRUCTION rather than an item ("Random
@@ -4913,10 +4902,7 @@ const buildNpcItems = async (background, avoid = new Set()) => {
   const bg = await getBarebonesBackgroundByName(target);
   if (!bg) return [];
   const items = await resolveStartingGear(bg, avoid);
-  return items.map((item) => {
-    if (item.type === "weapon" || item.type === "armor") item.system.equipped = true;
-    return withGrantSource(item, "background");
-  });
+  return items.map((item) => withGrantSource(equipIfArms(item), "background"));
 };
 
 /**
@@ -5030,7 +5016,7 @@ export const generateNpc = async () => {
   // with its career and an NPC has no career, so an NPC is made the way every
   // other person in Cairn is — 3d6 a piece and 1d6 Hit Protection. No `rolls`
   // key beside them: neither person generator posts a generation chat card, so
-  // the Roll objects would have no reader (see characterGenerator's `rolls`).
+  // the Roll objects would have no reader (see rollPcStatline's `rolls`).
   const abilityRolls = await rollAbilities(Cairn.npcGenerator.ability);
   const hpRoll = await rollHitProtection(Cairn.npcGenerator.hitProtection);
   const background = await rollNpcBackground();
@@ -5063,7 +5049,7 @@ const npcToActorData = (n) => ({
     // Off-by-default, stated rather than inherited — see characterToActorData.
     generationEnabled: false,
     background: n.background ?? "",
-    abilities: personAbilityData(n.abilities),
+    abilities: abilitiesAtFull(n.abilities),
     hp: { value: n.hp, max: n.hp },
     pronouns: n.pronouns ?? "",
     age: n.age ?? "",
@@ -5138,7 +5124,7 @@ export const regenerateNpc = async (actor) => {
       // A whole new person is a whole new statblock, the same as its hireling
       // twin — and BOTH halves of each ability, so a re-rolled NPC arrives at
       // full rather than carrying the last one's damage on a new maximum.
-      abilities: personAbilityData(n.abilities),
+      abilities: abilitiesAtFull(n.abilities),
       hp: { value: n.hp, max: n.hp },
       pronouns: n.pronouns,
       age: n.age,
@@ -5254,14 +5240,17 @@ const applyNpcBackground = async (actor, rolled) => {
  * sheet's background row already has, brought to the Career, Background and
  * Faction rows — a Warden picks a specific value instead of rolling one, and
  * the picker is offered whether or not the Randomization toggle is on, because
- * a deliberate choice is not randomization. All three share promptFailedCareer's
- * dialog shape: radio rows, a Random row on top, ENGLISH value stored where the
- * stored string is a match key, translated label shown.
+ * a deliberate choice is not randomization. All three open promptFromRows, the
+ * dialog promptFailedCareer opens too: radio rows, a Random row on top, ENGLISH
+ * value stored where the stored string is a match key, translated label shown.
  * ------------------------------------------------------------------------ */
 
-/** One radio-list picker dialog. `rows` are {value, label, tag?}; resolves the
- *  chosen value, BG_RANDOM for the Random row, or false. @private */
-const promptFromRows = (titleKey, rows, current = null, { windowId } = {}) => {
+/** One radio-list picker dialog. `rows` are {value, label, tag?}; `label` is
+ *  escaped here, `tag` must arrive escaped. Resolves the chosen value,
+ *  BG_RANDOM for the Random row, or false. `icon` is the title bar's: the
+ *  list icon unless the caller has its own (promptFailedCareer's user-slash).
+ *  @private */
+const promptFromRows = (titleKey, rows, current = null, { windowId, icon = "fas fa-list-ul" } = {}) => {
   // Random takes the check when `current` sits on no row — the
   // :indeterminate rule at promptBackground's list. The NAME picker hits
   // this routinely: a hand-edited name is rarely a bare row value.
@@ -5276,7 +5265,7 @@ const promptFromRows = (titleKey, rows, current = null, { windowId } = {}) => {
     let done = false;
     const finish = (v) => { if (!done) { done = true; resolve(v); } };
     const dialog = new foundry.applications.api.DialogV2({
-      window: { title: game.i18n.localize(titleKey), icon: "fas fa-list-ul" },
+      window: { title: game.i18n.localize(titleKey), icon },
       position: { width: 420 },
       content: `<div class="bg-picker single"><div class="bg-pick-list">${list}</div></div>`,
       buttons: [

@@ -4,11 +4,14 @@
  * JournalEntry this system mints: a faction is campaign machinery, not an
  * Actor, and a chat card would scroll away.
  *
- * Every roll resolves BY NAME, WORLD FIRST (findTableByName), so a Warden who
- * has replaced or edited any of the tables feeds the generator their own
- * content automatically — the same contract as the NPC sheet's Faction die.
- * roll(), never draw(): these are the Warden's tables and a draw would dirty
- * their drawn state (the config.js invariant).
+ * Every roll resolves BY NAME, WORLD FIRST, so a Warden who has replaced or
+ * edited any of the tables feeds the generator their own content
+ * automatically — the same contract as the NPC sheet's Faction die, and the
+ * same reader: rollTablePlainText, where a bare name goes through
+ * findDeclaredTable to findTableByName. The Create Faction lists read every
+ * row of the same tables through findTableByName directly. roll(), never
+ * draw(): these are the Warden's tables and a draw would dirty their drawn
+ * state (the config.js invariant).
  *
  * The dossier is baked in the SESSION'S language via t("table.result") — the
  * ratified monster-generation exception: generated world content is authored
@@ -25,7 +28,7 @@
  * what happens when nobody says otherwise, and it is meant to be replaced.
  */
 
-import { findTableByName, resultPlainText } from "./compendium.js";
+import { findTableByName, resultPlainText, rollTablePlainText } from "./compendium.js";
 import { t } from "./i18n-content.js";
 import { promptCreation } from "./character-generator.js";
 
@@ -43,10 +46,7 @@ const TABLES = {
 
 /** One rolled cell, display-language baked; "" when the table is missing/empty. */
 const rollText = async (tableName) => {
-  const table = await findTableByName(tableName);
-  if (!table) return "";
-  const { results } = await table.roll();
-  const raw = resultPlainText(results[0]);
+  const raw = await rollTablePlainText(tableName);
   return raw ? t("table.result", raw) : "";
 };
 

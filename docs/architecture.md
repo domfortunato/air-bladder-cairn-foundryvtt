@@ -63,7 +63,7 @@ at least one token outside a comment, by a JavaScript tokenizer (acorn), so a
 
 **Do not size a job here with `wc -l`.** More than half of `module/` is prose.
 `connections.js` is 291 physical lines of which 76 are code; `compendium.js` is
-338 of which 88; `art-picker.js` is 611 of which 309. The ratio is not uniform,
+339 of which 88; `art-picker.js` is 611 of which 309. The ratio is not uniform,
 either, so scaling a page count by half is also wrong.
 
 The code figure counts non-blank lines outside comments, with quotes and
@@ -154,7 +154,7 @@ learning:
 | 13 | `compendium.js` | every lookup into a compendium pack |
 | 12 | `gear.js` | gear resolution, loadout order, capacity verdicts, and what's in hand: held shields, lights and books, Hands full, lighting and its chat card |
 | 10 | `character-generator.js` | generation, and the helpers other features borrow from it |
-| 8 | `icons.js` | the class-art table |
+| 8 | `icons.js` | the class-art table, and the Kind and role vocabulary the shop, generation and `mounts.mjs` share (`TRANSPORT_KINDS`, `ROLE_OF_KIND`, `KIND_OF_ROLE`) |
 | 8 | `item/item.js` | the Item document class |
 | 7 | `config.js` | `CONFIG.Cairn`: the declared tables and dice tiers |
 | 7 | `data-models.js` | the schemas, the named role lists (`NPC_ROLES` and its three subsets) and each role's label key (`ROLE_LABEL_KEYS`) |

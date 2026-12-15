@@ -8,6 +8,8 @@
  *     pool item / monster at author time;
  *   - generation (a resolved gear item, a random scroll, an owned container);
  *   - the sheet, when a player creates an item or container by hand.
+ * It also holds the Kind and role vocabulary the shop, generation and
+ * mounts.mjs share (TRANSPORT_KINDS, ROLE_OF_KIND, KIND_OF_ROLE, kindFromName).
  *
  * Pure string logic — NO Foundry globals — so the Node importer can import it as
  * plain ESM. Keep it that way.
@@ -42,6 +44,52 @@ export const TRANSPORT_KINDS = {
 };
 
 /**
+ * A kind's role and a role's kind, written down once. Four places turn one into
+ * the other: generation's `grantContainers` goes both ways, the shop's
+ * `acquireTransport` gives a legacy transport Item a role from its kind, and
+ * tools/import/mounts.mjs gives each pack document one. They used to spell it
+ * out themselves, as two object literals and three ternaries: grantContainers
+ * held both literals and a ternary of its own for a pack document's role, which
+ * gave every role but companion the vehicle kind.
+ *
+ * The kinds are the retired `transportKind` dialect, so the animate kind is
+ * still "mount" while its role has been "companion" since 2026-08-08. A pile is
+ * a container. Going back, a container role gives "worn", never "pile".
+ *
+ * Neither map has a fallback, because each caller answers a miss differently.
+ * Generation makes an unknown kind a companion, and an unknown role a vehicle on
+ * a pack document or the name's kind on a spec; the shop and the importer make
+ * an unknown legacy kind a container. A null prototype, so that a lookup
+ * on "constructor" or "toString" misses and reaches that fallback instead of
+ * handing back one of Object's methods.
+ */
+export const ROLE_OF_KIND = Object.freeze({
+  __proto__: null,
+  mount: "companion",
+  vehicle: "transport",
+  worn: "container",
+  pile: "container",
+});
+export const KIND_OF_ROLE = Object.freeze({
+  __proto__: null,
+  companion: "mount",
+  transport: "vehicle",
+  container: "worn",
+});
+
+/**
+ * The kind a name alone suggests, for a granted beast or vehicle nothing else
+ * describes: a wagon, cart or sled is drawn ("vehicle"), and anything else a
+ * background grants, a donkey or a horse breed, is ridden or led ("mount").
+ * Generation reads it for a beast with no pack document and no role that
+ * KIND_OF_ROLE maps, and mounts.mjs for every beast it reads out of the 2e
+ * backgrounds.
+ * @param {String} name
+ * @returns {"vehicle"|"mount"}
+ */
+export const kindFromName = (name) => (/\b(wagon|cart|sled|sledge)\b/i.test(name) ? "vehicle" : "mount");
+
+/**
  * Every kind of container a Warden can pick, as art + label + a default capacity.
  *
  * What a container IS, as one classification with two consumers: its art, and
@@ -73,16 +121,18 @@ export const CONTAINER_CLASSES = {
   wagon: { icon: "wagon", label: "CAIRN.ClassWagon", slots: 8, role: "transport" },
   // `funeralwagon` was a row here until 2026-08-02 — a wagon with most of its
   // bed spoken for (6 slots). It died with the strict Type pick list: a hearse
-  // is a WAGON a Warden has named, not a kind of its own, and the one shipped
-  // consumer (the Bonekeeper's Burial Wagon) stores `wagon` AND wagon.svg now —
-  // NOT the coffin art (an earlier version of this comment claimed it kept the
-  // coffin; the pack points at wagon.svg, verified). migrateData converts every
-  // stored "funeralwagon" on read; the classifier below still catches
-  // funeral/hearse/burial and answers "wagon" so the art fallback never sends a
-  // Hearse to the chest. funeralwagon.svg still SHIPS (it is in ICONS and
-  // CREDITS, and a pre-2026-08-02 world may have stored that path directly as an
-  // actor's img, which migrateArtPaths does not rewrite) — so do not delete the
-  // file, and do not re-add the row.
+  // is a WAGON a Warden has named, not a kind of its own. The one shipped
+  // consumer, the Bonekeeper's Burial Wagon, stores class `wagon` and keeps the
+  // coffin as its portrait (its token draws the wagon): art chosen over a known
+  // Kind. This comment said wagon.svg for a while, because 7cd36268 re-arted it
+  // by rerunning mounts.mjs and 0.1.13 shipped that; 68902b7f put the coffin
+  // back, and mounts.mjs now writes it (FUNERAL_WAGON_ICON below). migrateData
+  // converts every stored "funeralwagon" class on read; the classifier below
+  // still catches funeral/hearse/burial and answers "wagon" so the art fallback
+  // never sends a Hearse to the chest. funeralwagon.svg still SHIPS (that
+  // portrait, ICONS and CREDITS, and a pre-2026-08-02 world may have stored the
+  // path directly as an actor's img, which migrateArtPaths does not rewrite) —
+  // so do not delete the file, and do not re-add the row.
   // Open 2e gives no capacity for a boat -- there is no boat in it. 8 is the
   // wagon's number, chosen because a rowboat and a wagon hold about one load of
   // gear each; a Warden who disagrees types over it, which is what the field is for.
@@ -229,6 +279,12 @@ export const SPELLBOOK_ICON = P("spellbook");
  * 2026-07-28 SVG swap.
  */
 export const TOOLS_ICON = P("tools");
+/**
+ * The Burial Wagon's portrait, the coffin. Its class is `wagon` and its token
+ * draws the wagon, so nothing here would ever pick this picture for it:
+ * mounts.mjs writes it by name. Exported for the same reason as TOOLS_ICON.
+ */
+export const FUNERAL_WAGON_ICON = P("funeralwagon");
 
 /**
  * Actor art by type, for the PACK IMPORTER (tools/import/item-icons.mjs) — the

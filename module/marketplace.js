@@ -1,6 +1,6 @@
 import { findTableItems, warmResultDocuments, resultText, MARKETPLACE_PACK, compendiumInfoFromString } from "./compendium.js";
 import { Cairn } from "./config.js";
-import { iconForTransport, TRANSPORT_KINDS } from "./icons.js";
+import { iconForTransport, TRANSPORT_KINDS, ROLE_OF_KIND } from "./icons.js";
 import { atConnectionLimit, maxConnections, connectedOwnershipShape, OWNERSHIP_SYNC_FLAG } from "./connections.js";
 import { actorDisplayName, localizeNameDesc, t } from "./i18n-content.js";
 import { formatCount, concealSecrets, isBulky } from "./utils.js";
@@ -504,17 +504,16 @@ export const acquireTransport = async (actor, doc, pay) => {
   // (the transportKind) is a creature. Without this a bought Backpack came out
   // animate — and, having no hp field either, was handed the schema's default
   // 6 HP on the way through (the same phantom-6 trap mounts.mjs documents). A
-  // kindless legacy Item keeps its old animate reading, a companion.
+  // kind ROLE_OF_KIND doesn't know is a container here, and a kindless legacy
+  // Item keeps its old animate reading, a companion.
   //
-  // The animate ROLE is `companion` (renamed from `mount` on 2026-08-08); the
-  // `transportKind === "mount"` test stays because "mount" is a live KIND value,
-  // not a role. Writing "mount" as a role here relied on migrateData rewriting
-  // it on read — a shim for legacy data doing live work for a current write.
+  // ROLE_OF_KIND is icons.js's table, the one generation and mounts.mjs read.
+  // The animate ROLE is `companion` (renamed from `mount` on 2026-08-08) and
+  // "mount" is still a live KIND value, which is what that table maps. Writing
+  // "mount" as a role here relied on migrateData rewriting it on read — a shim
+  // for legacy data doing live work for a current write.
   const role = s.role
-    ?? (s.transportKind
-      ? (s.transportKind === "mount" ? "companion"
-        : s.transportKind === "vehicle" ? "transport" : "container")
-      : "companion");
+    ?? (s.transportKind ? (ROLE_OF_KIND[s.transportKind] ?? "container") : "companion");
   const isThing = THING_ROLES.includes(role);
   // An npc, not a `container`. What is bought is now the same kind of document as
   // what the compendium ships, so a Horse bought from the shop and a Horse

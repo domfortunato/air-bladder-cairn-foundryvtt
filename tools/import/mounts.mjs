@@ -17,15 +17,16 @@
  * pack is GONE (dropped from system.json, src/packs/transports deleted,
  * transports.mjs deleted), and everything it did lives here.
  *
- * WHAT IS HERE. Three folders, fifteen documents:
+ * WHAT IS HERE. Three folders, seventeen documents:
  *   Containers  Backpack, Sack — the worn shapes. These were deliberately NOT
  *               documents while the Item pack shipped ("a Warden makes one by
  *               picking the class"), but the shop has to reference SOMETHING
  *               to sell, and with the Item rows gone the only honest home is
  *               here — which is also the folder layout the user originally
  *               asked for (Containers / Mounts / Transports).
- *   Mounts      Mule, Horse, and every beast a 2e background grants (the six
- *               Outrider breeds, the Kettlewright/Bonekeeper donkey…).
+ *   Companions  Mule, Horse, and every beast a 2e background grants (the six
+ *               Outrider breeds, the Kettlewright/Bonekeeper donkey…). The
+ *               folder was Mounts until 2026-08-08 (see FOLDERS).
  *   Transports  Handcart, Cart, Wagon, Burial Wagon.
  *
  * BACKGROUND BEASTS are read straight out of src/packs/backgrounds-2e (so the
@@ -46,7 +47,8 @@
  * used to inherit whatever art the source Items carried at read time, which
  * made it order-dependent on item-icons.mjs — a rerun in the wrong order
  * silently regressed all thirteen icons to Foundry-stock webp. Authoring the
- * icon directly kills that trap.
+ * icon directly kills that trap. One portrait isn't its class's, the Burial
+ * Wagon's coffin, and actorYaml names it.
  *
  * VALUES. Cairn 2e's core book is not open; these are the authoritative OPEN
  * numbers from the Barebones Edition marketplace, as tuned in the fork and
@@ -58,12 +60,30 @@
  *
  * Run order: barebones.mjs -> marketplace.mjs -> THIS -> table-icons.mjs.
  * marketplace.mjs wipes the whole marketplace table dir, so it must run first
- * or it deletes the shop table written here. Rebuild afterwards:
- * npm run build:packs (stop Foundry first).
+ * or it deletes the shop table written here. table-icons.mjs is last for the
+ * other tables; this one's rows already carry their documents' art. Once the
+ * diff is classified (below), rebuild: npm run build:packs (stop Foundry first).
  *
- * Re-runnable and byte-stable: both dirs' own docs are rewritten from scratch
- * and every id is a sha256 of a fixed seed, so a rerun with unchanged input
- * produces no diff.
+ * Re-runnable, and the same output on every run: both dirs' own docs are
+ * rewritten from scratch and every id is a sha256 of a fixed seed. That output
+ * is NOT the committed YAML byte for byte, though. The YAML has been extracted
+ * from Foundry since, and an extract writes more than this file does, so a rerun
+ * on an unchanged tree rewrites all 17 actors and the shop table (measured
+ * 2026-12-14: 16 lines in, 1,250 out). Every one of those differences is one a
+ * build and Foundry treat alike:
+ *   - core's prototypeToken defaults, which the YAML spells out and this file
+ *     leaves to core (it writes the token's name and texture);
+ *   - YAML quoting and line folding of the same string;
+ *   - `&amp;` in the shop table's description, where this file writes `&`;
+ *   - `description: ''` on each table row, and the extract's `_stats` stamps on
+ *     the table (its systemVersion and six nulls), which core fills in when
+ *     they're missing (systemVersion with the running version; nothing in this
+ *     system reads it).
+ * Names, art, system fields, ids and folders come out identical. Even so, read
+ * and classify a rerun's diff before keeping any of it (CLAUDE.md's EXTRACT
+ * BEFORE YOU BUILD, detail in docs/working-notes/packs.md): the src/packs YAML
+ * is the source of truth, so keep the content change you ran this for and never
+ * commit the rest of its output over the YAML.
  *
  * Game text: CC BY-SA 4.0, Yochai Gal (attribution required; see README).
  */
@@ -73,7 +93,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { packUuid } from "./uuid.mjs";
-import { containerClass, iconForTransport } from "../../module/icons.js";
+import { containerClass, iconForTransport, kindFromName, ROLE_OF_KIND, FUNERAL_WAGON_ICON } from "../../module/icons.js";
 
 const require = createRequire(import.meta.url);
 const yaml = require("js-yaml");
@@ -145,7 +165,8 @@ const backgroundContainers = () => {
           out.set(key, {
             name: c.name,
             // A wagon/cart is drawn; a donkey or a horse breed is ridden or led.
-            kind: /\b(wagon|cart|sled|sledge)\b/i.test(c.name) ? "vehicle" : "mount",
+            // The same test generation runs on a beast with no pack document.
+            kind: kindFromName(c.name),
             slots: c.slots ?? 0,
             cost: 0,          // not for sale — rolled, not bought
             // The option's own prose is the beast's mechanics (HP, armor, hooves,
@@ -227,18 +248,26 @@ const actorYaml = (t, id, folderId) => {
   // the sheet shows and the art the token draws, so they cannot disagree.
   const cls = containerClass(t.name, t.kind);
   const img = iconForTransport(t.name, t.kind);
+  // The one portrait that isn't its class's: the Burial Wagon keeps the coffin
+  // (class wagon, token still the wagon). A rerun of this file once wrote
+  // wagon.svg over it (7cd36268) and 0.1.13 shipped that; 68902b7f put the
+  // coffin back in the YAML, and naming it here keeps the next rerun from
+  // undoing that. dev:item-pile's coffin leg reads it.
+  const portrait = t.name === "Burial Wagon" ? FUNERAL_WAGON_ICON : img;
   const stats = statsFromProse(t.description);
   const { hp, armor } = stats;
   // Role by kind, matching the pack's three folders: worn shapes are
   // containers, vehicles are transports, only a beast is a creature — and the
   // creature role is COMPANION (2026-08-08; the internal kind vocabulary
   // deliberately still says "mount", it is the retired transportKind dialect).
-  const role = t.kind === "mount" ? "companion" : t.kind === "vehicle" ? "transport" : "container";
+  // ROLE_OF_KIND is the table the shop and generation read; a kind it doesn't
+  // know is a container, as the shop has it.
+  const role = ROLE_OF_KIND[t.kind] ?? "container";
   const lines = [
     `_id: ${id}`,
     `name: ${y(t.name)}`,
     "type: npc",
-    `img: ${y(img)}`,
+    `img: ${y(portrait)}`,
     "prototypeToken:",
     `  name: ${y(t.name)}`,
     `  texture:`,

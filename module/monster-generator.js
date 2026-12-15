@@ -1,7 +1,7 @@
 import { CairnActor } from "./actor/actor.js";
 import { Cairn } from "./config.js";
 import { rollTablePlainText } from "./compendium.js";
-import { getGameIconManifest, customPoolFor, promptCreation, clearHandBuilt } from "./character-generator.js";
+import { getGameIconManifest, customPoolFor, promptCreation, clearHandBuilt, abilitiesAtFull } from "./character-generator.js";
 // Aliased: the tier config is locally `t` throughout generateMonster.
 import { t as tr } from "./i18n-content.js";
 
@@ -127,12 +127,6 @@ const rollMonsterAbilities = (tier) => ({
   WIL: pickWeighted(BASE_W),
 });
 
-const abilityData = (a) => ({
-  STR: { value: a.STR, max: a.STR },
-  DEX: { value: a.DEX, max: a.DEX },
-  WIL: { value: a.WIL, max: a.WIL },
-});
-
 /**
  * Generate a full monster as plain data — no document writes here.
  * @param {"standard"|"hardier"|"serious"|"random"} tierChoice
@@ -247,7 +241,7 @@ const monsterToActorData = (m) => ({
     // switch reads Off, same as the 205 shipped ones pin it.
     generationEnabled: false,
     hp: { value: m.hp, max: m.hp },
-    abilities: abilityData(m.abilities),
+    abilities: abilitiesAtFull(m.abilities),
     description: m.description,
     armor: null,
     armorOverride: null,
@@ -373,7 +367,7 @@ export const regenerateMonster = async (actor, tierChoice) => {
     system: {
       role: "monster",
       hp: { value: m.hp, max: m.hp },
-      abilities: abilityData(m.abilities),
+      abilities: abilitiesAtFull(m.abilities),
       description: m.description,
       critical: false,
       // Reset the whole defensive/status set the create payload (monsterToActorData)
