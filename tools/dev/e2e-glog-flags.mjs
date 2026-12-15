@@ -17,6 +17,9 @@
  *        declared by ticking a box on a rope — with the grid variant on exactly
  *        that sheet; the GLOG box on the spellbook. 2e's Scroll box shows in
  *        both states, because it is not the hack's.
+ *   GAP  in both states, on all three sheets, the tabs sit right under the
+ *        last counter, each leg with an in-page control that pins the tabs a
+ *        row too low and must turn it red.
  *
  * Red-first: with the template conditions removed, every OFF leg and the
  * plain-item ON leg fail. Fixtures are found by ID DIFFERENCE, flagged
@@ -107,7 +110,22 @@ try {
           plain: !!grid?.classList.contains("plain-item"),
           compact: !!grid?.classList.contains("compact"),
           gap: tabs && last ? Math.round(tabs.getBoundingClientRect().top - last.getBoundingClientRect().bottom) : null,
+          planted: null,
         };
+        // The gap legs' control, in this page and on this one sheet: a style
+        // that pins the tabs to `grid-row: -1`, one row past the grid's last
+        // (the layout the refactor survey's CSS-6 must never produce), and the
+        // same gap measured again. Nothing is written; the style goes in the finally.
+        if (el && tabs && last) {
+          const style = document.createElement("style");
+          style.textContent = `#${CSS.escape(el.id)} .item-sheet-section-tabs { grid-row: -1; }`;
+          try {
+            document.head.append(style);
+            out[k].planted = Math.round(tabs.getBoundingClientRect().top - last.getBoundingClientRect().bottom);
+          } finally {
+            style.remove();
+          }
+        }
         await sheet.close();
       }
     } finally {
@@ -141,13 +159,40 @@ try {
     ? ok("a spellbook shows the GLOG box beside Scroll with the hack on")
     : fail(`spellbook, hack on: ${JSON.stringify(on.spell)}`);
 
+  /* Every grid here puts 8px between one row and the next, so a last counter
+   * right above its tabs is 8px from them, and any row between them, even an
+   * empty one squeezed to nothing, makes it 16 or more. 12 sits between the two.
+   * The plain item and the Grimoire item had their gap measured and never
+   * asserted until 2026-12-14 (refactor survey CSS-6, which changes how the
+   * tabs find their row). Each gap leg is followed by its control: the same
+   * check, on the same sheet, with the tabs pinned one row past the grid's
+   * last, has to go red, and has to read a different gap: the same gap means
+   * the tabs already sat there or the planted style never applied. */
+  const snug = (gap) => gap !== null && gap >= 0 && gap <= 12;
+  const control = (what, r) => {
+    if (r.planted === null) fail(`control, ${what}: the gap with the tabs pinned to grid-row: -1 was never measured`);
+    else if (r.planted === r.gap) fail(`control, ${what}: the tabs pinned to grid-row: -1 read the same ${r.gap}px, so either they already sit a row too low (see the gap line above) or the planted style never applied`);
+    else if (snug(r.planted)) fail(`control, ${what}: with the tabs pinned to grid-row: -1 the gap reads ${r.planted}px and the check still passes`);
+    else ok(`control, ${what}: with the tabs pinned to grid-row: -1 the gap reads ${r.planted}px and the check goes red`);
+  };
+
   console.log("\nno empty counter row above the tabs");
-  off.spell.compact && off.spell.gap !== null && off.spell.gap <= 12
+  off.spell.compact && snug(off.spell.gap)
     ? ok(`a plain spellbook with the hack off takes the compact grid — ${off.spell.gap}px between its last counter and the tabs`)
     : fail(`spellbook, hack off: compact=${off.spell.compact} gap=${off.spell.gap}px — the third counter row is sitting empty above the tabs`);
-  !on.spell.compact && on.spell.gap !== null && on.spell.gap <= 12
+  control("spellbook, hack off", off.spell);
+  !on.spell.compact && snug(on.spell.gap)
     ? ok(`with the hack on it keeps the three-row grid, no gap either (${on.spell.gap}px)`)
     : fail(`spellbook, hack on: compact=${on.spell.compact} gap=${on.spell.gap}px`);
+  control("spellbook, hack on", on.spell);
+  for (const [state, r] of [["off", off], ["on", on]]) {
+    for (const [k, what] of [["rope", "plain item"], ["grimoire", "Grimoire item"]]) {
+      snug(r[k].gap)
+        ? ok(`the ${what} with the hack ${state} — ${r[k].gap}px between its last counter and the tabs`)
+        : fail(`${what}, hack ${state}: gap=${r[k].gap}px between its last counter and the tabs — the tabs aren't right under it`);
+      control(`${what}, hack ${state}`, r[k]);
+    }
+  }
 
   /* The toggle must reach an OPEN item sheet (review #30): the setting has no
    * reload, its onChange fanned re-renders over ACTOR sheets only, and an open

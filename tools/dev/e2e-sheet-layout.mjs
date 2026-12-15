@@ -151,6 +151,29 @@ try {
     };
 
     /**
+     * How far an item sheet's tabs start below the lowest counter (2026-12-14,
+     * refactor survey CSS-6): the tabs top minus that counter's bottom, with
+     * the grid's own row gap to judge it by. The background sheet has no
+     * counters, so there it's measured from the bottom of the portrait image,
+     * the lowest thing drawn above its tabs. Returns null when either end is
+     * missing.
+     */
+    window.__abTabsGap = (root) => {
+      const grid = root.querySelector(".item-sheet-grid");
+      const tabs = grid?.querySelector(":scope > .item-sheet-section-tabs");
+      if (!tabs) return null;
+      const counters = [...grid.querySelectorAll(":scope > .resource-counter")];
+      const above = counters.length ? counters : [...grid.querySelectorAll(":scope > .item-sheet-section-portrait img")];
+      if (!above.length) return null;
+      const bottom = Math.max(...above.map((el) => el.getBoundingClientRect().bottom));
+      return {
+        gap: Math.round(tabs.getBoundingClientRect().top - bottom),
+        from: counters.length ? "lowest counter" : "portrait",
+        rowGap: parseFloat(getComputedStyle(grid).rowGap) || 0,
+      };
+    };
+
+    /**
      * The CHARACTER sheet, since 2026-11-19. It has no `.charater-sheet-grid`
      * any more: five pages turned from a thumb-tab rail hung outside the frame
      * (laid out after Base Knavery's), page 1 a head (portrait | name and
@@ -467,8 +490,8 @@ try {
       await new Promise((r) => setTimeout(r, 400));
       const entry = { type: label, ...(node() ? window.__abLayout(node()) : { error: "never rendered" }) };
       // Every counter must actually be ON TOP at its own centre. This grid declares
-      // a fixed row count per item type with the tabs section pinned to a numbered
-      // row, so one counter too many auto-places into an implicit row BELOW the
+      // a fixed row count per item type with the tabs section in the last of those
+      // rows, so one counter too many auto-places into an implicit row BELOW the
       // tabs — off the bottom of the window, present in the DOM, and invisible to
       // both the region count and the clipped-label check. That is exactly how the
       // scroll's fifth counter shipped hidden for one commit.
@@ -489,6 +512,28 @@ try {
           })
         : [];
       entry.counters = root ? root.querySelectorAll(".resource-counter").length : 0;
+      // The tabs gap, then its control, in this page and on this one sheet: a
+      // style that pins the tabs to `grid-row: -1`, one row past the grid's last
+      // (the layout CSS-6 must never produce), and the gap measured again.
+      // Nothing is written, the style goes in the finally, and a throw here is
+      // recorded rather than raised, so the item below is still deleted.
+      entry.tabs = null;
+      entry.tabsPlanted = null;
+      if (root) {
+        const style = document.createElement("style");
+        try {
+          entry.tabs = window.__abTabsGap(root);
+          if (entry.tabs) {
+            style.textContent = `#${CSS.escape(root.id)} .item-sheet-section-tabs { grid-row: -1; }`;
+            document.head.append(style);
+            entry.tabsPlanted = window.__abTabsGap(root)?.gap ?? null;
+          }
+        } catch (e) {
+          entry.tabsError = `${e.name}: ${e.message}`;
+        } finally {
+          style.remove();
+        }
+      }
       out.push(entry);
       await item.sheet.close();
       await item.delete();
@@ -510,11 +555,39 @@ try {
   // it would mean a permanently red gate over a non-defect, which is worse than no
   // gate. If the item grid is ever retuned so those sections carry real content,
   // this is the line to revisit.
+  //
+  // THE TABS SIT RIGHT UNDER THE LOWEST COUNTER (2026-12-14, refactor survey
+  // CSS-6, which changes how the tabs find their row). Push the tabs into a row
+  // of their own below the grid's last and every check above still passes: the
+  // counters stay visible and their labels still fit. Neighbouring rows are one
+  // row gap apart, and anything between the lowest counter's row and the tabs',
+  // even an empty row squeezed to nothing, adds a second, so the gap has to come
+  // in under two of that grid's own row gaps. A fixed 12px can't serve every
+  // sheet: the transport's rows are 40px with 12px between, and its 36px counters
+  // leave 4px of their row unfilled, so the CSS puts it at 16 with nothing wrong.
+  // The background has no counters and is measured from its 140px portrait, 4px
+  // short of the 144px its first three rows and the two gaps between them take,
+  // so with the next row gap the CSS puts it at 12 against a limit of 16. Each
+  // line is followed by its control: the same check, with the tabs pinned one
+  // row too low, has to go red and has to read a different gap. The same gap
+  // means the tabs already sat there or the planted style never applied.
+  const snug = (t, gap) => gap !== null && gap >= 0 && gap < 2 * t.rowGap;
   for (const r of items) {
     if (r.error) { fail(r.type, r.error); continue; }
     if (r.clippedLabels?.length) fail(r.type, `counter label does not fit: ${r.clippedLabels.join(", ")}`);
     else if (r.hidden?.length) fail(r.type, `counter present but not visible: ${r.hidden.join(", ")}`);
     else ok(r.type, `${r.count} regions, ${r.counters ?? "all"} counters visible, no clipped labels`);
+
+    const t = r.tabs;
+    if (r.tabsError) { fail(r.type, `tabs gap: the measurement threw (${r.tabsError})`); continue; }
+    if (!t) { fail(r.type, "tabs gap: no tabs section, or nothing above it to measure from"); continue; }
+    snug(t, t.gap)
+      ? ok(r.type, `tabs right under the ${t.from}: ${t.gap}px, two row gaps would be ${2 * t.rowGap}`)
+      : fail(r.type, `tabs ${t.gap}px below the ${t.from}; in the next row they'd be under ${2 * t.rowGap}px`);
+    if (r.tabsPlanted === null) fail(r.type, "control: the gap with the tabs pinned to grid-row: -1 was never measured");
+    else if (r.tabsPlanted === t.gap) fail(r.type, `control: the tabs pinned to grid-row: -1 read the same ${t.gap}px, so either they already sit a row too low (see the gap line above) or the planted style never applied`);
+    else if (snug(t, r.tabsPlanted)) fail(r.type, `control: with the tabs pinned to grid-row: -1 the gap reads ${r.tabsPlanted}px and the check still passes`);
+    else ok(r.type, `control: with the tabs pinned to grid-row: -1 the gap reads ${r.tabsPlanted}px and the check goes red`);
   }
 } catch (e) {
   fail("probe threw", `${e.name}: ${e.message}`);
