@@ -5,7 +5,30 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
 The rule itself, and EXTRACT BEFORE YOU BUILD, stay in CLAUDE.md (Deliberate deviations).
 
   - The guard compares against `.pack-sync.json` using `canonicalDoc` (meaning, not
-    bytes). **Bump `MARKER_FORMAT` on any change to `canonicalDoc`.**
+    bytes). **`MARKER_FORMAT` and `GOLDEN` move together.** `GOLDEN`, beside
+    `MARKER_FORMAT` in `tools/pack-guard.mjs`, is what this format's fingerprint
+    makes of a fixture document and a fixture pack. Change `canonicalDoc` or
+    `packFingerprint` in a way the fixtures exercise and the self-test fails on
+    the hashes. It doesn't check the number: new hashes under the old number pass
+    it, and then every existing marker is compared with fingerprints that mean
+    something else, so the guard cries wolf. Bump `MARKER_FORMAT` and
+    `GOLDEN.format` first, by hand, then record the new hashes.
+  - What the guard decides lives in `tools/pack-guard.mjs` (`comparableMarker`,
+    `preDecide`, `postDecide`), which reads nothing and runs nothing when it's
+    imported. `tools/packs.mjs` does the reading, the backups and every message.
+    The order is the one it's always had: `--force` skips the guard before it
+    reads the marker or `packs/` (the re-stamp afterwards still parses the
+    marker, so `--force` doesn't mend an unparseable one); a marker of another
+    format counts as none; with no
+    comparable marker, a build backs up if anything at all is built; with one,
+    `packs/` is fingerprinted, and a pack that can't be read refuses before one
+    that changed, which refuses before a pack with no baseline is backed up.
+  - `node tools/pack-guard.mjs --self-test` runs every branch of that decision and
+    the golden in memory: no `packs/`, no marker, no backup. It also shows each
+    check can fail, by defeating one thing at a time in its own copy of the guard
+    and expecting the cases it names to go red. It's a manual command, not a CI
+    gate. Run it after any change to `pack-guard.mjs`. A change to the guard's I/O
+    in `packs.mjs` still needs a throwaway clone with `AB_FOUNDRY_HOME` in scratch.
   - A built pack that `system.json` no longer declares is compared like a declared
     one BEFORE the build prunes it (since 2026-12-14): changed since the last sync
     refuses, no baseline takes a backup, unchanged goes. Only `--force` prunes

@@ -11,16 +11,14 @@
  */
 
 import { compilePack, extractPack } from "@foundryvtt/foundryvtt-cli";
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createRequire } from "node:module";
-
-// js-yaml arrives with @foundryvtt/foundryvtt-cli, which is this file's only
-// non-builtin import and is what a server installs with --no-save. Required
-// rather than imported: it is CommonJS.
-const yaml = createRequire(import.meta.url)("js-yaml");
+// What the guard below decides, and the fingerprint's canonical form. That file
+// reads nothing, so `node tools/pack-guard.mjs --self-test` tests it without a
+// build. @foundryvtt/foundryvtt-cli stays this file's only non-builtin import,
+// because it's all a server installs (with --no-save).
+import { MARKER_FORMAT, comparableMarker, packFingerprint, postDecide, preDecide } from "./pack-guard.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const srcRoot = path.join(root, "src", "packs");
@@ -80,9 +78,13 @@ const countYaml = dir =>
  *   only question that matters here.
  *
  * The marker is gitignored and disposable. If it is missing (fresh clone, first
- * ever build) there is no baseline to compare against, so the build takes a
- * BACKUP first and proceeds — a fresh clone has nothing to lose, and a snapshot
- * costs seconds.
+ * ever build) there is no baseline to compare against, so a build with anything
+ * already in packs/ takes a BACKUP first and proceeds; a snapshot costs
+ * seconds. A fresh clone with nothing built has nothing to lose and takes none.
+ *
+ * What the guard decides lives in tools/pack-guard.mjs (comparableMarker,
+ * preDecide, postDecide). This file does the reading, the backups and the
+ * talking.
  */
 const SYNC_MARKER = path.join(root, ".pack-sync.json");
 
@@ -101,93 +103,14 @@ const listYaml = (dir) => {
 };
 
 /**
- * The fingerprint's canonical form of one document.
- *
- * Hashing the extracted YAML TEXT was the first cut and it made the guard cry
- * wolf: Foundry fills schema defaults into a compendium document merely by
- * loading the world, so the extract that follows carries `_stats` blocks and
- * empty-string members the committed YAML omits, and the hash moves without a
- * single Warden keystroke. Twice on 2026-08-13 the guard named five packs and
- * every difference in them was default-filling — and a guard that fires on
- * nothing teaches the same reflex the mtime design did: reach for --force.
- * That reflex is what destroys the work this exists to protect.
- *
- * So the comparison is on MEANING, not bytes:
- *   - `_stats` goes entirely. Every member of it moves on any write, and
- *     modifiedTime moves on writes that changed nothing. Provenance is not this
- *     gate's job — `check:fields` holds compendiumSource/exportSource/ownership
- *     clean, straight from the YAML.
- *   - `_key` goes: it is derived from the id.
- *   - null, undefined and "" are dropped, because "absent" and "empty" is
- *     exactly the difference default-filling creates. This does NOT hide a
- *     Warden clearing a field: the repo side still holds the old text, so text
- *     against absent still differs. Only empty-against-empty collapses.
- *   - keys are sorted, so serialization order cannot register as change.
- */
-const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-
-/**
- * Foundry stores HTML with entities DECODED. The committed YAML carries them
- * encoded (`&#39;`, `&quot;`) because that is what the doc importers and the
- * ProseMirror serializer emit, so every journal page differs the moment a world
- * has loaded — same markup, different spelling of the same characters. Decoding
- * both sides makes them agree; it cannot mask an edit, because two different
- * texts stay different after decoding.
- */
-const decodeEntities = (s) => s.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (m, body) => {
-  if (body[0] !== "#") return ENTITIES[body.toLowerCase()] ?? m;
-  const code = body[1] === "x" || body[1] === "X"
-    ? parseInt(body.slice(2), 16)
-    : parseInt(body.slice(1), 10);
-  return Number.isFinite(code) ? String.fromCodePoint(code) : m;
-});
-
-/**
- * Keys Foundry FILLS with a non-empty default the first time a world loads the
- * pack, which nothing in this system ever authors. Empty defaults (`image: {}`,
- * `system: {}`, `categories: []`) need no list — they collapse under the
- * empty-container rule below. Keep this list short and justified: dropping a key
- * blinds the guard to it, which is why `system` is NOT here (it is where every
- * Item and Actor keeps its content, and it is dropped only when empty).
- */
-const FOUNDRY_FILLED = new Set(["video"]);
-
-const canonicalDoc = (v) => {
-  if (typeof v === "string") return decodeEntities(v);
-  if (Array.isArray(v)) {
-    const out = v.map(canonicalDoc);
-    return out.length ? out : undefined;
-  }
-  if (v && typeof v === "object") {
-    const out = {};
-    for (const k of Object.keys(v).sort()) {
-      if (k === "_stats" || k === "_key" || FOUNDRY_FILLED.has(k)) continue;
-      const c = canonicalDoc(v[k]);
-      if (c === null || c === undefined || c === "") continue;
-      out[k] = c;
-    }
-    return Object.keys(out).length ? out : undefined;
-  }
-  return v;
-};
-
-/**
- * Marker format version. The fingerprint's meaning changed when normalization
- * landed, so an older marker's hashes are not comparable — and comparing them
- * anyway would report every pack as drifted, which is the false alarm this
- * change exists to end. A mismatch is treated as NO marker: back up, proceed,
- * re-stamp. Bump this on any change to canonicalDoc or to what is hashed.
- */
-const MARKER_FORMAT = 3;
-
-/**
  * A per-pack fingerprint of the CURRENT contents of packs/, plus the names of
  * the built packs that could not be READ.
  *
- * An unreadable pack is UNKNOWN, and unknown refuses (review #34 finding 19).
- * This used to `continue` past an extract failure with "the build itself will
- * report it". That holds only on Windows, where the server's open handles make
- * the rmSync below fail with EPERM. On Linux and macOS, rmSync unlinks a
+ * An unreadable pack is UNKNOWN, and unknown refuses (review #34 finding 19;
+ * postDecide in pack-guard.mjs does the refusing). This used to `continue` past
+ * an extract failure with "the build itself will report it". That holds only on
+ * Windows, where the server's open handles make the rmSync below fail with
+ * EPERM. On Linux and macOS, rmSync unlinks a
  * LevelDB directory that a running server holds open, and compilePack writes a
  * fresh one. LevelDB's own lock still makes the extract here fail. So the guard
  * compared nothing, passed, and the build destroyed the world's edits: the
@@ -213,18 +136,7 @@ const fingerprintBuilt = async (names = packs.map((p) => p.name)) => {
       unreadable.push({ name, reason: `${err.message.split("\n")[0]}${cause}` });
       continue;
     }
-    const docs = listYaml(path.join(scratch, name));
-    // Keyed by the document's own id, not the filename: `extract` renames files
-    // to <Name>_<id>.yml, so a document renamed in the world would otherwise
-    // register twice over - once as content, once as a path.
-    const canon = [...docs.keys()].map((k) => {
-      let doc = null;
-      try { doc = yaml.load(docs.get(k)); } catch { /* unparseable: fall back to the text */ }
-      return doc && typeof doc === "object"
-        ? `${doc._id ?? k}::${JSON.stringify(canonicalDoc(doc))}`
-        : `${k}::${docs.get(k)}`;
-    }).sort();
-    out[name] = crypto.createHash("sha256").update(canon.join("\n")).digest("hex");
+    out[name] = packFingerprint(listYaml(path.join(scratch, name)));
   }
   fs.rmSync(scratch, { recursive: true, force: true });
   return { hashes: out, unreadable };
@@ -249,14 +161,11 @@ if (mode === "build" && !process.argv.includes("--force")) {
   const stored = fs.existsSync(SYNC_MARKER)
     ? JSON.parse(fs.readFileSync(SYNC_MARKER, "utf8"))
     : null;
-  // A marker written before the fingerprint was normalized holds hashes of the
-  // extracted TEXT, which are not comparable with these. Comparing anyway would
-  // report every pack as drifted — the exact false alarm the normalization was
-  // added to end — so an old marker is treated as no marker: back up, build,
-  // re-stamp. Costs one backup, once.
-  const marker = stored && stored.__format === MARKER_FORMAT ? stored.packs : null;
-  if (stored && !marker) {
-    console.log(`  sync marker is format ${stored.__format ?? 1}, this build wants ${MARKER_FORMAT}`
+  // Said before packs/ is listed, as it always was. comparableMarker says why a
+  // marker of another format counts as no marker at all.
+  const { marker, staleFormat } = comparableMarker(stored);
+  if (staleFormat !== null) {
+    console.log(`  sync marker is format ${staleFormat}, this build wants ${MARKER_FORMAT}`
       + " — re-stamping (the fingerprint now compares meaning, not bytes)");
   }
 
@@ -278,29 +187,28 @@ if (mode === "build" && !process.argv.includes("--force")) {
     }
   };
 
-  // Nothing built at all (a fresh clone, CI) has nothing to lose and needs no
-  // backup. An undeclared pack left in packs/ counts as built: the prune at the
-  // end deletes it.
+  // An undeclared pack left in packs/ counts as built: the prune at the end
+  // deletes it.
   const orphans = orphanPacks();
   const builtAny = orphans.length > 0 || packs.some(({ name }) => fs.existsSync(path.join(outRoot, name)));
-  if (!marker && !builtAny) {
+  // An outcome these branches don't know stops the build with an error: falling
+  // through would build with no guard at all.
+  const pre = preDecide({ marker, builtAny });
+  if (pre.outcome === "proceed") {
     console.log("  no sync marker and nothing built yet — nothing to lose, no backup needed");
-  } else if (!marker) {
+  } else if (pre.outcome === "backup") {
     console.log("  no comparable sync marker — taking a backup before building");
-    await backupOrRefuse("first-build", "no sync marker");
-  } else {
-    const { hashes: all, unreadable } = await fingerprintBuilt([...packs.map((p) => p.name), ...orphans]);
-    const now = Object.fromEntries(Object.entries(all).filter(([n]) => !orphans.includes(n)));
-    // Own keys only: the names are folder names, and `marker` is parsed JSON.
-    const has = (o, n) => Object.hasOwn(o, n);
-    const isOrphan = (n) => orphans.includes(n);
-    if (unreadable.length) {
-      const lockedOnes = unreadable.filter((u) => !isOrphan(u.name));
-      const strayOnes = unreadable.filter((u) => isOrphan(u.name));
+    await backupOrRefuse(pre.label, "no sync marker");
+  } else if (pre.outcome === "fingerprint") {
+    const { hashes, unreadable } = await fingerprintBuilt([...packs.map((p) => p.name), ...orphans]);
+    const post = postDecide({ marker, hashes, unreadable, orphans });
+    if (post.outcome === "refuse-unreadable") {
+      const lockedOnes = post.unreadable.filter((u) => !u.orphan);
+      const strayOnes = post.unreadable.filter((u) => u.orphan);
       console.error(
         "\nREFUSING TO BUILD — these built packs could not be read, so the guard cannot tell\n"
         + "whether they hold edits made inside Foundry:\n\n"
-        + unreadable.map((u) => `  ${u.name}${isOrphan(u.name) ? " (not in system.json)" : ""}  ${u.reason}`).join("\n")
+        + post.unreadable.map((u) => `  ${u.name}${u.orphan ? " (not in system.json)" : ""}  ${u.reason}`).join("\n")
         + "\n\n"
         + (lockedOnes.length
           ? "Usually a running Foundry server holds them locked. Stop it (or close the world)\n"
@@ -315,17 +223,8 @@ if (mode === "build" && !process.argv.includes("--force")) {
         + "  npm run build:packs -- --force  only if you mean to discard whatever ALL of packs/ holds\n");
       process.exit(1);
     }
-    // Drift is judged on the declared packs and the undeclared ones together, so
-    // one refusal names every pack at risk. A declared pack's refusal used to
-    // exit first and hide an undeclared one's, and its advice (run
-    // extract:packs) left the undeclared pack's edits behind.
-    const drifted = Object.keys(now).filter((n) => has(marker, n) && marker[n] !== now[n]);
-    // The undeclared packs the prune below will delete, judged the same way.
-    // An unreadable one already refused above. One that changed since the last
-    // sync refuses here; one with no baseline is backed up below; one that
-    // matches its baseline holds nothing the YAML lacks, and goes.
-    const orphanDrifted = orphans.filter((n) => has(marker, n) && has(all, n) && marker[n] !== all[n]);
-    if (drifted.length || orphanDrifted.length) {
+    if (post.outcome === "refuse-drift") {
+      const { drifted, orphanDrifted } = post;
       console.error(
         "\nREFUSING TO BUILD — packs/ has changed since the last build or extract.\n\n"
         + [...drifted, ...orphanDrifted.map((n) => `${n} (not in system.json)`)].map((n) => `  ${n}`).join("\n")
@@ -348,20 +247,16 @@ if (mode === "build" && !process.argv.includes("--force")) {
         + "  npm run build:packs -- --force  only if you mean to discard those edits\n");
       process.exit(1);
     }
-    // A pack that is built and readable but has no baseline of its own is as
-    // unknown as a pack with no marker at all (review #34 finding 182). The
-    // re-stamp records only the packs it could read, and a run that fails exits
-    // before it, so a pack first built in that run has no entry either. The
-    // drift test above skips such a pack, and the build used to recompile it
-    // with no comparison and no backup.
-    const unbaselined = Object.keys(now).filter((n) => !has(marker, n));
-    const orphanUnbaselined = orphans.filter((n) => has(all, n) && !has(marker, n));
-
-    if (unbaselined.length || orphanUnbaselined.length) {
+    if (post.outcome === "backup") {
+      const { unbaselined, orphanUnbaselined } = post;
       const named = [...unbaselined, ...orphanUnbaselined.map((n) => `${n} (not in system.json)`)];
       console.log(`  no baseline for ${named.join(", ")} — taking a backup before building`);
-      await backupOrRefuse(unbaselined.length ? "no-baseline" : "orphan", "no baseline for those packs");
+      await backupOrRefuse(post.label, "no baseline for those packs");
+    } else if (post.outcome !== "proceed") {
+      throw new Error(`pack guard: postDecide gave an outcome this doesn't know, ${JSON.stringify(post.outcome)}`);
     }
+  } else {
+    throw new Error(`pack guard: preDecide gave an outcome this doesn't know, ${JSON.stringify(pre.outcome)}`);
   }
 }
 
