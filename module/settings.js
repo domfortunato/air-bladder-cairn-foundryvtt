@@ -1,6 +1,6 @@
 import { Cairn } from "./config.js";
 import { registerSettingMenus } from "./settings-menus.js";
-import { DEFAULT_RAIL_SIDE } from "./actor/tab-rail.js";
+import { DEFAULT_RAIL_SIDE, placeEveryRail } from "./actor/tab-rail.js";
 
 /**
  * The namespace every game setting is registered under.
@@ -804,8 +804,12 @@ export const registerSettings = () => {
       right: "CAIRN.Settings.TabRailSideChoice.Right",
     },
     default: DEFAULT_RAIL_SIDE,
+    // ASYNC on purpose, though nothing in it waits: core calls a client
+    // setting's onChange in the middle of its write, before it fires
+    // `clientSettingChanged` (client-settings.mjs, `#setClient`), so a throw
+    // out of a plain function would skip that hook. Here it's a rejected
+    // promise instead.
     onChange: async () => {
-      const { placeEveryRail } = await import("./actor/tab-rail.js");
       placeEveryRail();
     },
   });

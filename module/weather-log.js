@@ -1,6 +1,6 @@
 import { settingOn } from "./settings.js";
 import {
-  describeTime, formatValdDate, currentSeason, todayWeather, dayCount,
+  describeTime, formatValdDate, currentSeason, todayWeather, dayCount, displayYear, todayShown,
 } from "./game-time.js";
 import { marksOn, isWardenJournal } from "./calendar-events.js";
 
@@ -91,7 +91,7 @@ const logJournal = async () => {
 const pageFor = (time) => {
   if (time.vald) {
     const c = game.time.components ?? {};
-    const year = (c.year ?? 0) + (game.time.calendar?.years?.yearZero ?? 0);
+    const year = displayYear(c);
     const month = game.time.calendar?.months?.values?.[c.month ?? 0]?.name ?? "";
     return {
       key: `vald:${year}:${c.month ?? 0}`,
@@ -139,12 +139,7 @@ const lineFor = async (weather) => {
   let line = esc(game.i18n.format("CAIRN.WeatherLog.Entry", { when, weather }));
 
   if (time.vald) {
-    const c = game.time.components ?? {};
-    const names = await marksOn({
-      year: (c.year ?? 0) + (game.time.calendar?.years?.yearZero ?? 0),
-      month: c.month ?? 0,
-      day: (c.dayOfMonth ?? 0) + 1,
-    });
+    const names = await marksOn(todayShown());
     if (names.length) {
       line += ` <em>${esc(game.i18n.format("CAIRN.WeatherLog.Marks", { names: names.join(", ") }))}</em>`;
     }

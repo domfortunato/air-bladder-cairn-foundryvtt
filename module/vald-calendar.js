@@ -1,9 +1,9 @@
 import {
-  valdEnabled, VALD_CALENDAR_CONFIG, buildMonth, monthChoices, formatValdDate,
+  valdCalendarActive, todayShown, requireWarden, buildMonth, monthChoices, formatValdDate,
   currentWatch, setDate, timeForDate, describeDateAt, describeShift, todayWeather, setTodayWeather, weatherTableForToday, WEATHER_MAX,
 } from "./game-time.js";
 import { t, localizeJournalBlocks } from "./i18n-content.js";
-import { resultPlainText } from "./compendium.js";
+import { findTableByName, resultPlainText } from "./compendium.js";
 import {
   marksByDay, watchLineFor, promptAddEvent, openEvent, removeEvent, _resetFestivals,
 } from "./calendar-events.js";
@@ -70,18 +70,27 @@ export { _resetFestivals };
  * a Warden who wants to announce a rain of ash has chat, and the calendar
  * carries it to everyone in any case.
  *
- * Built as an ELEMENT with the values read in the button callback, because
- * DialogV2 sanitizes a string it is handed and listeners on sanitized markup
- * are dead — the trap `promptSetDate` and `warden-damage.js` already carry.
+ * Built as an ELEMENT with the values read in the button callback, the way
+ * `promptSetDate` and `promptAddEvent` are: DialogV2 cleans a string it's
+ * handed (`cleanHTML`, dialog.mjs:192) and keeps an element's markup rather
+ * than the element (`innerHTML`, dialog.mjs:190), so a listener attached
+ * beforehand never reaches the dialog.
+ *
+ * THE SUGGESTIONS COME FROM THE TABLE TODAY'S WEATHER ROLLS: `findTableByName`,
+ * world first and then every RollTable pack, the lookup `postTableDraw` makes.
+ * The Warden-table packs are ownership NONE, which is sidebar CONCEALMENT and
+ * not a read wall, so this works for the Warden without importing anything.
+ * The suggestions are a convenience: no table (or a calendar with no weather
+ * table, where `weatherTableForToday` answers undefined) leaves the datalist
+ * empty, and the field is simply a field.
  */
 export const promptSetWeather = async ({ windowId } = {}) => {
-  if (!game.user.isGM) {
-    ui.notifications.warn(game.i18n.localize("CAIRN.Notify.TimeWardenOnly"));
-    return null;
-  }
+  if (!requireWarden()) return null;
   const esc = foundry.utils.escapeHTML;
-  const table = game.tables?.getName?.(weatherTableForToday() ?? "")
-    ?? (await suggestionsFromPack(weatherTableForToday()));
+  // Guarded, because `findTableByName(undefined)` would look for a table
+  // called "undefined".
+  const name = weatherTableForToday();
+  const table = name ? await findTableByName(name) : null;
   // `description` is the v14 field and the one every other reader here uses
   // (see `postSetDraw` in warden-dashboard.js). Tags are stripped because a datalist option
   // is plain text, and the Cairn tables bold their keyword.
@@ -140,23 +149,6 @@ export const promptSetWeather = async ({ windowId } = {}) => {
   return setTodayWeather(picked.text);
 };
 
-/**
- * The season's six rows, when the table is only in a compendium.
- *
- * The Warden-table packs are ownership NONE, which is sidebar CONCEALMENT and
- * not a read wall, so this works for the Warden without importing anything.
- * Suggestions are a convenience: a miss returns nothing and the field is simply
- * a field.
- */
-const suggestionsFromPack = async (name) => {
-  if (!name) return null;
-  for (const pack of game.packs.filter((p) => p.documentName === "RollTable")) {
-    const index = pack.index.find((e) => e.name === name);
-    if (index) return pack.getDocument(index._id);
-  }
-  return null;
-};
-
 /* -------------------------------------------- */
 /*  The window                                  */
 /* -------------------------------------------- */
@@ -207,19 +199,9 @@ class ValdCalendarApp extends foundry.applications.api.HandlebarsApplicationMixi
   /** The day whose panel is open, or null for today. */
   #selected = null;
 
-  /** Today, as a {year, month, day} in DISPLAYED terms. */
-  #today() {
-    const c = game.time.components ?? {};
-    return {
-      year: (c.year ?? 0) + (game.time.calendar?.years?.yearZero ?? 0),
-      month: c.month ?? 0,
-      day: (c.dayOfMonth ?? 0) + 1,
-    };
-  }
-
-  /** Come back to today, and select it. */
+  /** Come back to today (`todayShown`, in DISPLAYED terms), and select it. */
   reset() {
-    const now = this.#today();
+    const now = todayShown();
     this.#view = { year: now.year, month: now.month };
     this.#selected = { ...now };
   }
@@ -249,7 +231,7 @@ class ValdCalendarApp extends foundry.applications.api.HandlebarsApplicationMixi
   /** @override */
   async _prepareContext() {
     if (!this.#view) this.reset();
-    const now = this.#today();
+    const now = todayShown();
     const month = buildMonth(this.#view);
 
     // A month that has stopped existing — Reclamation in a year that is not a
@@ -401,10 +383,7 @@ class ValdCalendarApp extends foundry.applications.api.HandlebarsApplicationMixi
    * fixing the date at dusk means the same dusk on another day, not dawn.
    */
   static async #onSetToDay() {
-    if (!game.user.isGM) {
-      ui.notifications.warn(game.i18n.localize("CAIRN.Notify.TimeWardenOnly"));
-      return;
-    }
+    if (!requireWarden()) return;
     const at = this.#selectionInView();
     const date = { year: at.year, month: at.month, dayOfMonth: at.day, watch: currentWatch() };
     // ASK FIRST (2026-09-13, user ruling). Of the three ways to move the
@@ -473,9 +452,9 @@ class ValdCalendarApp extends foundry.applications.api.HandlebarsApplicationMixi
 /** The one instance. */
 let app = null;
 
-/** Is there a Vald calendar to show at all? */
-export const valdCalendarAvailable = () =>
-  valdEnabled() && game.time?.calendar?.name === VALD_CALENDAR_CONFIG.name;
+/** Is there a Vald calendar to show at all? `valdCalendarActive`, under the
+ *  name the calendar bar and the Dashboard import it by. */
+export const valdCalendarAvailable = valdCalendarActive;
 
 /**
  * Open it, or bring it forward. Anyone may — reading the calendar needs no

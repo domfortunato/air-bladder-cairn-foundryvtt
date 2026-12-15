@@ -16,7 +16,7 @@ import { CairnCombat, CairnCombatTracker, registerCombatOrderGuard, markInitiati
 import { handleOfferSocket, bindOfferCard } from "./item-offer.js";
 import { createCairnMacro, rollItemMacro } from "./macros.js";
 import { Damage, DAMAGE_APPLIED_FLAG, DAMAGE_SOURCE_FLAG, localizeDamageCard } from "./damage.js";
-import { registerWardenDashboardControl, refreshDashboardTime, localizeDashboardCard } from "./warden-dashboard.js";
+import { registerWardenDashboardControl, refreshDashboardTime, localizeDashboardCard, openShownTable, SHOW_TABLE_ACTION } from "./warden-dashboard.js";
 import { handlePileQuery, localizePileCard, PILE_DROP_QUERY, askWhatToDrop, dropItemToPile, partyFolderId, stripPlantedPileFlags, findDroppedPile, mayQueryWarden, sayCannotQueryWarden } from "./party-pile.js";
 import { mustDropForFatigue, registerHeldLightSync, registerBothHands, localizeLightCard } from "./gear.js";
 import { installWorldCalendar, checkWorldCalendar } from "./game-time.js";
@@ -28,6 +28,7 @@ import { connectionHeadroom, connectedOwnershipShape, syncPendingOwnership, OWNE
 import { loadContentOverlay, t, translationOf, contentLocalized, tokenDisplayName, actorDisplayName, speakerDisplayName, LOCALIZED_DIRECTORIES, localizeJournalBlocks } from "./i18n-content.js";
 import { injectEncounterButton, localizeEncounterQty, resolveTable } from "./encounters.js";
 import { bindGrimoireFatigueButton, localizeGlogCastCard } from "./grimoire.js";
+import { resumeGlogConversion, seedGlogGrimoires } from "./glog.js";
 import { nameableTokens, DAMAGE_QUALITY_KEYS, localizeD20Card, localizeRollFlavor, damageDiceIcons, windowIdOf, relayedLabel, labelIconControl } from "./utils.js";
 import { movedArt, movedFields, registerArtArrival } from "./art-paths.js";
 import { openWelcome, welcomeDue, maybeOpenWelcome, guidePack, openGuide } from "./welcome.js";
@@ -1293,10 +1294,13 @@ Hooks.once("init", () => {
     // Caught for the handler's standing reason (review #17): fromUuid THROWS
     // on a malformed uuid, and a throw here escapes an async socket handler
     // nothing awaits, as an anonymous unhandled rejection.
-    if (msg?.action === "showTable") {
+    //
+    // The action name and the popup come from the static import at the top,
+    // the same one `refreshTimeSurfaces` reads (an `import()` stood here once
+    // and bought nothing, for the reason that comment gives).
+    if (msg?.action === SHOW_TABLE_ACTION) {
       if (!game.users.get(senderId)?.isGM) return;
       try {
-        const { openShownTable } = await import("./warden-dashboard.js");
         await openShownTable(msg.uuid);
       } catch (err) {
         console.error(`Air Bladder | showing a table from ${game.users.get(senderId)?.name ?? senderId} failed:`, err);
@@ -1853,8 +1857,9 @@ Hooks.once("ready", async () => {
   // later phase (the portrait scan) behind it. (a1cb97a9's message blamed this
   // phase for a dev:review-batch2 red; that was the probe's own election race,
   // fixed in the probe — GLOG is off on the fleet and this returns at once.)
+  // glog.js comes in with the static imports at the top: the Actor class
+  // already loads it, so the `import()` that stood here fetched nothing.
   await phase("GLOG conversion resume", async () => {
-    const { resumeGlogConversion, seedGlogGrimoires } = await import("./glog.js");
     // Grimoires for a world that already had GLOG on when the option arrived
     // (2026-11-20), FIRST, so a resumed sweep converts with them in force.
     await seedGlogGrimoires();

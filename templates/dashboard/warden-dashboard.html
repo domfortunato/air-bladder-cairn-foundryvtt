@@ -24,7 +24,35 @@
   were the symptom. Labels WRAP to a second line rather than truncating — a
   hidden half-label is worse than a taller row, and the CSS lets the pair
   stretch so the eye still matches the two halves.
+
+  ONE TABLE BUTTON AND ITS EYE, written once below (`tablePair`) and used by
+  the tab's own grid and by every group's. It sits outside the root element,
+  where core keeps its own inline partials, and it renders nothing there, so
+  the part still has one root. The time band's two pairs can't use it (an
+  inline partial belongs to its own template) and needn't: their ids are
+  load-bearing.
+
+  THE ODD INDENTING IS ON PURPOSE. Foundry compiles every template with
+  `preventIndent` (client/applications/handlebars.mjs, `getTemplate`), so
+  the spaces in front of `{{> tablePair}}` are written once, before the
+  first line, and never added to the rest. So the first line starts at the
+  margin and every other line carries the indent it has where it's used,
+  which keeps the rendered markup byte for byte what the two loops wrote out
+  by hand before.
 --}}
+{{#*inline "tablePair"}}
+<span class="cairn-dashboard-pair">
+                                <button type="button" data-action="rollTable"
+                                        data-table="{{btn.table}}">
+                                    <i class="fa-solid {{btn.icon}}"></i>
+                                    <span>{{btn.label}}</span>
+                                </button>
+                                <button type="button" class="cairn-show-btn" data-action="showTable"
+                                        data-table="{{btn.table}}"
+                                        data-tooltip="{{localize 'CAIRN.Dashboard.ShowTable'}}"
+                                        aria-label="{{localize 'CAIRN.Dashboard.ShowTable'}}"><i class="fas fa-eye"></i></button>
+                            </span>
+{{/inline}}
 <div class="cairn-dashboard-inner tab {{pageTabs.tables.cssClass}}" data-group="page" data-tab="tables">
 
     {{!--
@@ -60,17 +88,7 @@
                 {{#if panel.hasGrid}}
                     <div class="cairn-dashboard-grid">
                         {{#each panel.tables as |btn|}}
-                            <span class="cairn-dashboard-pair">
-                                <button type="button" data-action="rollTable"
-                                        data-table="{{btn.table}}">
-                                    <i class="fa-solid {{btn.icon}}"></i>
-                                    <span>{{btn.label}}</span>
-                                </button>
-                                <button type="button" class="cairn-show-btn" data-action="showTable"
-                                        data-table="{{btn.table}}"
-                                        data-tooltip="{{localize 'CAIRN.Dashboard.ShowTable'}}"
-                                        aria-label="{{localize 'CAIRN.Dashboard.ShowTable'}}"><i class="fas fa-eye"></i></button>
-                            </span>
+                            {{> tablePair btn=btn}}
                         {{/each}}
 
                         {{!--
@@ -104,17 +122,7 @@
                     <h3 class="cairn-dashboard-head">{{group.head}}</h3>
                     <div class="cairn-dashboard-grid">
                         {{#each group.tables as |btn|}}
-                            <span class="cairn-dashboard-pair">
-                                <button type="button" data-action="rollTable"
-                                        data-table="{{btn.table}}">
-                                    <i class="fa-solid {{btn.icon}}"></i>
-                                    <span>{{btn.label}}</span>
-                                </button>
-                                <button type="button" class="cairn-show-btn" data-action="showTable"
-                                        data-table="{{btn.table}}"
-                                        data-tooltip="{{localize 'CAIRN.Dashboard.ShowTable'}}"
-                                        aria-label="{{localize 'CAIRN.Dashboard.ShowTable'}}"><i class="fas fa-eye"></i></button>
-                            </span>
+                            {{> tablePair btn=btn}}
                         {{/each}}
                     </div>
                 {{/each}}

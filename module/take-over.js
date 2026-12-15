@@ -475,21 +475,16 @@ export const runTableTakeOver = async (plan) => {
   const folders = { Item: null, Actor: null, RollTable: null };
 
   let added = 0;
-  // Each copy just made, by the shipped uuid its source stamp carries.
+  // Each copy just made, by the shipped uuid its source stamp carries. Items,
+  // then Actors, and each type's folder made only when it has something to
+  // add.
   const madeFor = new Map();
-  if (plan.items.add.length) {
-    folders.Item = await takeOverFolder("Item", spec);
-    const into = await sourceFolders("Item", spec, folders.Item, plan.targets.values(), plan.items.add);
-    const made = await Item.implementation.createDocuments(
-      plan.items.add.map((d) => worldCopy(game.items, d, into.get(d.pack) ?? folders.Item)), { keepId: true });
-    for (const d of made) madeFor.set(d._stats?.compendiumSource, d.uuid);
-    added += made.length;
-  }
-  if (plan.actors.add.length) {
-    folders.Actor = await takeOverFolder("Actor", spec);
-    const into = await sourceFolders("Actor", spec, folders.Actor, plan.targets.values(), plan.actors.add);
-    const made = await Actor.implementation.createDocuments(
-      plan.actors.add.map((d) => worldCopy(game.actors, d, into.get(d.pack) ?? folders.Actor)), { keepId: true });
+  for (const [type, bucket, collection] of [["Item", plan.items, game.items], ["Actor", plan.actors, game.actors]]) {
+    if (!bucket.add.length) continue;
+    folders[type] = await takeOverFolder(type, spec);
+    const into = await sourceFolders(type, spec, folders[type], plan.targets.values(), bucket.add);
+    const made = await getDocumentClass(type).createDocuments(
+      bucket.add.map((d) => worldCopy(collection, d, into.get(d.pack) ?? folders[type])), { keepId: true });
     for (const d of made) madeFor.set(d._stats?.compendiumSource, d.uuid);
     added += made.length;
   }
@@ -615,6 +610,18 @@ const countsPhrase = (pairs) => {
   return parts.length ? game.i18n.getListFormatter().format(parts) : "";
 };
 
+/** A table plan's three counts for `countsPhrase`, tables, items, then mounts
+ *  or transports: what it would add (`"add"`) or what it would keep (`"kept"`).
+ *  The confirm and the result window both read them from here.
+ *  @param {object} plan  from planTableTakeOver
+ *  @param {"add"|"kept"} which
+ *  @returns {[string, number][]} */
+const planCounts = (plan, which) => [
+  ["CAIRN.TakeOver.NTables", plan.tables[which].length],
+  ["CAIRN.TakeOver.NItems", plan.items[which].length],
+  ["CAIRN.TakeOver.NActors", plan.actors[which].length],
+];
+
 /** What one button would add, and what it would leave alone. A LOCKED world
  *  background compendium with something to add is refused by the run
  *  (`runBackgroundsTakeOver`), so the confirm counts none and says why
@@ -629,12 +636,8 @@ const countsFor = (kind, tables, backgrounds) => {
     kept.push(["CAIRN.TakeOver.NBackgrounds", backgrounds.kept.length]);
   }
   if (tables?.ok) {
-    add.push(["CAIRN.TakeOver.NTables", tables.tables.add.length],
-      ["CAIRN.TakeOver.NItems", tables.items.add.length],
-      ["CAIRN.TakeOver.NActors", tables.actors.add.length]);
-    kept.push(["CAIRN.TakeOver.NTables", tables.tables.kept.length],
-      ["CAIRN.TakeOver.NItems", tables.items.kept.length],
-      ["CAIRN.TakeOver.NActors", tables.actors.kept.length]);
+    add.push(...planCounts(tables, "add"));
+    kept.push(...planCounts(tables, "kept"));
   }
   return { add: countsPhrase(add), kept: countsPhrase(kept), locked };
 };
@@ -757,11 +760,7 @@ const DIRECTORIES = [
 const showResult = async (kind, { tables, backgrounds }) => {
   const lines = [];
   const values = namesFor(kind, tables?.folders);
-  const made = tables ? countsPhrase([
-    ["CAIRN.TakeOver.NTables", tables.counts?.tables ?? 0],
-    ["CAIRN.TakeOver.NItems", tables.counts?.items ?? 0],
-    ["CAIRN.TakeOver.NActors", tables.counts?.actors ?? 0],
-  ]) : "";
+  const made = tables ? countsPhrase(tables.madePairs ?? []) : "";
 
   if (backgrounds?.locked) lines.push(`<p class="warning">${game.i18n.format("CAIRN.TakeOver.PackLocked", values)}</p>`);
   else if (backgrounds?.added) {
@@ -784,9 +783,7 @@ const showResult = async (kind, { tables, backgrounds }) => {
 
   const kept = countsPhrase([
     ["CAIRN.TakeOver.NBackgrounds", backgrounds?.kept ?? 0],
-    ["CAIRN.TakeOver.NTables", tables?.keptCounts?.tables ?? 0],
-    ["CAIRN.TakeOver.NItems", tables?.keptCounts?.items ?? 0],
-    ["CAIRN.TakeOver.NActors", tables?.keptCounts?.actors ?? 0],
+    ...(tables?.keptPairs ?? []),
   ]);
   if (kept) lines.push(`<p>${game.i18n.format("CAIRN.TakeOver.Result.Kept", { kept: esc(kept) })}</p>`);
   for (const k of tables?.keptTables ?? []) {
@@ -916,18 +913,11 @@ export const openTakeOver = async (name) => {
       out.tables = await runTableTakeOver(tablePlan);
       // The counts the result window quotes are the PLAN's, not a re-read: the
       // run created exactly what the plan listed, and re-deriving them would be
-      // a second answer to a question already settled.
+      // a second answer to a question already settled. The same pairs the
+      // confirm counted (`planCounts`).
       if (out.tables) {
-        out.tables.counts = {
-          tables: tablePlan.tables.add.length,
-          items: tablePlan.items.add.length,
-          actors: tablePlan.actors.add.length,
-        };
-        out.tables.keptCounts = {
-          tables: tablePlan.tables.kept.length,
-          items: tablePlan.items.kept.length,
-          actors: tablePlan.actors.kept.length,
-        };
+        out.tables.madePairs = planCounts(tablePlan, "add");
+        out.tables.keptPairs = planCounts(tablePlan, "kept");
       }
     }
   } catch (err) {

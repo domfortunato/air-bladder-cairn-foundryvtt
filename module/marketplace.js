@@ -23,6 +23,18 @@ const playerMarketClosed = () =>
   !game.user.isGM && !game.settings.get(SETTINGS_NS, "allow-player-marketplace");
 
 /**
+ * The refusal all three of those checks make, in one place: true, with the
+ * warning shown, when the shop is closed to this user. Each caller returns
+ * what it always has (`openMarketplace` nothing, the two acquires `false`).
+ * @returns {boolean}
+ */
+const refuseClosedShop = () => {
+  if (!playerMarketClosed()) return false;
+  ui.notifications.warn(game.i18n.localize("CAIRN.Notify.MarketplaceDisabled"));
+  return true;
+};
+
+/**
  * The marketplace: a shop dialog a character opens from their Inventory tab.
  *
  * Unlike the fork's inlined price list, the catalog is a REFERENCE pack. The
@@ -358,10 +370,7 @@ const rowHtml = ({ idx, cost, name, tagsHtml, metaHtml, descHtml }) =>
  * @returns {Promise<boolean>} whether the item was added
  */
 const acquire = async (actor, data, pay) => {
-  if (playerMarketClosed()) {
-    ui.notifications.warn(game.i18n.localize("CAIRN.Notify.MarketplaceDisabled"));
-    return false;
-  }
+  if (refuseClosedShop()) return false;
   const cost = data.system.cost ?? 0;
   // Every message below names the item through t(): the row the player clicked
   // showed the localized name, and the toast answering the click read the
@@ -449,10 +458,7 @@ const acquire = async (actor, data, pay) => {
  * @returns {Promise<boolean>}
  */
 export const acquireTransport = async (actor, doc, pay) => {
-  if (playerMarketClosed()) {
-    ui.notifications.warn(game.i18n.localize("CAIRN.Notify.MarketplaceDisabled"));
-    return false;
-  }
+  if (refuseClosedShop()) return false;
   // A transport is an Actor; players can't create actors by default, so bail
   // BEFORE charging rather than take the gold and fail on Actor.create.
   if (!game.user.hasPermission("ACTOR_CREATE")) {
@@ -610,10 +616,7 @@ export const openMarketplace = async (actor, opts = {}) => {
   // A stale sheet's shop button (rendered before the Warden flipped the
   // switch) must refuse at the door, not open a dialog whose every click
   // would refuse one row at a time.
-  if (playerMarketClosed()) {
-    ui.notifications.warn(game.i18n.localize("CAIRN.Notify.MarketplaceDisabled"));
-    return;
-  }
+  if (refuseClosedShop()) return;
   const catalog = await getMarketplaceCatalog();
   let categories = catalog.categories ?? [];
   if (opts.only) categories = categories.filter((c) => c.name === opts.only);
@@ -655,20 +658,16 @@ export const openMarketplace = async (actor, opts = {}) => {
       // Transports, which the extractor files under monster.* — the default
       // item.* lookup could only ever miss for those, so every transport row
       // read English while the gear beside it read Spanish.
-      const d = localizeNameDesc(data, isCarrier(data)
+      const carrier = isCarrier(data);
+      const d = localizeNameDesc(data, carrier
         ? { nameNs: "monster.name", descNs: "monster.desc" }
         : undefined);
-      if (isCarrier(data)) {
-        const idx = built.push(data) - 1;
-        const cap = data.system.slots ?? 0;
-        const tags = transportChips(data).map((c) => `<span class="mkt-chip">${esc(c)}</span>`).join("");
-        const metaHtml = `<span class="mkt-slots mkt-capacity" title="${game.i18n.localize("CAIRN.TransportCapacity")}">+${esc(formatCount("CAIRN.NSlot", cap))}</span>`;
-        return rowHtml({ idx, cost: data.system.cost ?? 0, name: d.name, tagsHtml: tags, metaHtml, descHtml: descHtmlOf(d.system.description, PAYLOAD_OWNED.get(data) === true) });
-      }
       const idx = built.push(data) - 1;
-      const slots = slotsNeeded(data.system);
-      const tags = chips(data).map((c) => `<span class="mkt-chip">${esc(c)}</span>`).join("");
-      const metaHtml = `<span class="mkt-slots">${esc(formatCount("CAIRN.NSlot", slots))}</span>`;
+      // The two kinds differ in their chips and their slot column, nothing else.
+      const tags = (carrier ? transportChips : chips)(data).map((c) => `<span class="mkt-chip">${esc(c)}</span>`).join("");
+      const metaHtml = carrier
+        ? `<span class="mkt-slots mkt-capacity" title="${game.i18n.localize("CAIRN.TransportCapacity")}">+${esc(formatCount("CAIRN.NSlot", data.system.slots ?? 0))}</span>`
+        : `<span class="mkt-slots">${esc(formatCount("CAIRN.NSlot", slotsNeeded(data.system)))}</span>`;
       return rowHtml({ idx, cost: data.system.cost ?? 0, name: d.name, tagsHtml: tags, metaHtml, descHtml: descHtmlOf(d.system.description, PAYLOAD_OWNED.get(data) === true) });
     }).join("");
     return `<div class="mkt-cat"><div class="mkt-cat-name">${esc(cat.label ?? cat.name)}</div>${rows}</div>`;
@@ -697,15 +696,21 @@ export const openMarketplace = async (actor, opts = {}) => {
   // Warn once, on leaving, if they walk out over capacity — and only an actor
   // whose HP that zeroes, since the words say so: a sack or a mule filled to
   // the brim is in its normal state (review #34 finding 129).
-  const origClose = dialog.close.bind(dialog);
-  let warnedLeave = false;
-  dialog.close = (...a) => {
-    if (!warnedLeave && actor.livesByPlayerRules && actor.isEncumbered()) {
-      warnedLeave = true;
+  //
+  // On core's own "close" event rather than a wrapper around `dialog.close`.
+  // Every way out goes through `close()` (the Close button and the header's X
+  // both carry the "close" action, which ApplicationV2's #onClickAction hands
+  // straight to close(), application.mjs:1937; Escape goes through DialogV2's
+  // _onKeyDown, dialog.mjs:314), and `#close` emits
+  // the event once the window is gone (application.mjs:140 lists it, :1032
+  // sends it).
+  // `DialogV2.wait` listens for it the same way (dialog.mjs:415). `once`
+  // makes it a single warning.
+  dialog.addEventListener("close", () => {
+    if (actor.livesByPlayerRules && actor.isEncumbered()) {
       ui.notifications.warn(game.i18n.localize("CAIRN.Notify.LeftOverloaded"));
     }
-    return origClose(...a);
-  };
+  }, { once: true });
 
   // ONE PURCHASE AT A TIME — see the click handler below (review #34 finding 91).
   let busy = false;

@@ -29,8 +29,8 @@ git grep -n "_prepareContext" -- module/
 
 `system.json` names exactly one JavaScript file, `module/cairn.js`. Everything
 that runs in the browser is reachable from that file's imports; nothing else in
-the repository executes at all. It imports 30 of the system's 44 JavaScript
-files statically (two more, `glog.js` and `weather-log.js`, through `import()`),
+the repository executes at all. It imports 31 of the system's 44 JavaScript
+files statically (one more, `weather-log.js`, through `import()`),
 registers the document classes, sheets and settings, subscribes to 26 named
 hooks (25 of Foundry's and one of its own) and one socket channel, and then
 gets out of the way.
@@ -154,17 +154,18 @@ learning:
 | 13 | `compendium.js` | every lookup into a compendium pack |
 | 12 | `gear.js` | gear resolution, loadout order, capacity verdicts, and what's in hand: held shields, lights and books, Hands full, lighting and its chat card |
 | 10 | `character-generator.js` | generation, and the helpers other features borrow from it |
+| 8 | `glog.js` | the GLoG hack's two switches (`glogEnabled`, `grimoiresEnabled`) and its conversion |
 | 8 | `icons.js` | the class-art table, and the Kind and role vocabulary the shop, generation and `mounts.mjs` share (`TRANSPORT_KINDS`, `ROLE_OF_KIND`, `KIND_OF_ROLE`) |
 | 8 | `item/item.js` | the Item document class |
 | 7 | `config.js` | `CONFIG.Cairn`: the declared tables and dice tiers |
 | 7 | `data-models.js` | the schemas, the named role lists (`NPC_ROLES` and its three subsets) and each role's label key (`ROLE_LABEL_KEYS`) |
-| 7 | `glog.js` | the GLoG hack's two switches (`glogEnabled`, `grimoiresEnabled`) and its conversion |
 | 6 | `game-time.js` | watches and the calendar |
 
 These are static imports, counted the same way as the tiers. Three rows also
 have importers that reach them only through `import()`: `character-generator.js`
-(the Actor class, `settings.js` and the dashboard), `glog.js` (`cairn.js` and
-`settings.js`) and `utils.js` (`settings.js`).
+(the Actor class, `settings.js` and the dashboard), `glog.js` (`settings.js`,
+where the `import()` breaks a cycle, since `glog.js` imports `settings.js`) and
+`utils.js` (`settings.js`).
 
 Two files are imported by nothing: `cairn.js`, because it is the entry point,
 and `weather-log.js`, which `cairn.js` reaches through a dynamic `import()` so
@@ -235,7 +236,7 @@ Five more are shared by a few features rather than the system:
 `vald-calendar.js` (imported by the boot file, the dashboard and the clock),
 `calendar-events.js` (by the Vald calendar, the weather log and the party pile),
 `warden-damage.js` and `party-sheet.js` (each by the dashboard alone, whose pages they are since
-2026-11-21), `actor/tab-rail.js` (by the actor sheet and the dashboard, both of which hang its rail, and by `settings.js` for the default side). `settings-menus.js`
+2026-11-21), `actor/tab-rail.js` (by the actor sheet and the dashboard, both of which hang its rail, and by `settings.js` for the default side and to move every rail when the side changes). `settings-menus.js`
 is a leaf of `settings.js` rather than of the system, and `welcome-data.js` a
 leaf of `welcome.js` (it has no Foundry in it, so `tools/build-readme.mjs`
 reads it too: README.md's top and bottom are the welcome window's words).

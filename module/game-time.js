@@ -78,8 +78,9 @@ export const VALD_CALENDAR_CONFIG = {
     //
     // The risk, stated: core's one-line type doc reads "the year which is
     // presented as 0 when formatting a time", which suggests the OPPOSITE
-    // reading. Nothing in core acts on either. `formatValdDate` below is the
-    // only reader in this system.
+    // reading. Nothing in core acts on either. In this system it's read by
+    // `displayYear` and `internalYear` below, and by calendar-events.js's
+    // `monthLengths`, which tests a year without rounding it.
     yearZero: 7728,
 
     // 0 = Market Day. This is the load-bearing arithmetic of the whole
@@ -201,6 +202,21 @@ const RECLAMATION_DAYS = [
  * `registerSettings()` has run.
  */
 export const valdEnabled = () => settingOn("enable-vald-calendar");
+
+/**
+ * Is the Vald calendar the one in play? The hack is on AND the live calendar is
+ * Vald's. Switched on while another package holds `CONFIG.time`, the dates on
+ * screen aren't Vald's, and nothing should read them as if they were
+ * (`checkWorldCalendar` warns about exactly that).
+ *
+ * TWO READERS ASK `valdEnabled()` ALONE, ON PURPOSE. `installWorldCalendar` is
+ * what puts the calendar there, so there's no calendar to ask yet. And the
+ * Dashboard's travel tab swaps Cairn's weather for Vald's on the setting alone,
+ * read live: the reload the setting asks for is about the calendar, not about
+ * those buttons.
+ */
+export const valdCalendarActive = () =>
+  valdEnabled() && game.time?.calendar?.name === VALD_CALENDAR_CONFIG.name;
 
 /**
  * Vald's calendar, with core's leap-week decomposition corrected.
@@ -344,8 +360,7 @@ export const installWorldCalendar = () => {
  * at all. Called at `ready`.
  */
 export const checkWorldCalendar = () => {
-  if (!valdEnabled()) return;
-  if (game.time?.calendar?.name === VALD_CALENDAR_CONFIG.name) return;
+  if (!valdEnabled() || valdCalendarActive()) return;
   console.warn("air-bladder | the Vald calendar is switched on, but another package has"
     + " replaced CONFIG.time.worldCalendarConfig. Dates will not be Vald's.");
 };
@@ -435,6 +450,20 @@ const seasonOf = (components) => {
 };
 
 /**
+ * The year a reader sees: the internal year plus `yearZero` (see the note on
+ * `VALD_CALENDAR_CONFIG.years`). A missing piece counts as 0, so a calendar
+ * with no `yearZero` shows the internal year.
+ */
+export const displayYear = (components) =>
+  (components?.year ?? 0) + (game.time.calendar?.years?.yearZero ?? 0);
+
+/** Today as a reader sees it: `{year, month, day}`, the year displayed and the day one-based. */
+export const todayShown = () => {
+  const c = game.time.components ?? {};
+  return { year: displayYear(c), month: c.month ?? 0, day: (c.dayOfMonth ?? 0) + 1 };
+};
+
+/**
  * The Vald date, long and short.
  *
  * A Reclamation day takes the leap week's own day names rather than the weekday
@@ -443,7 +472,7 @@ const seasonOf = (components) => {
  */
 export const formatValdDate = (components = game.time.components, { short = false } = {}) => {
   const cal = calendar();
-  const year = (components?.year ?? 0) + (cal.years?.yearZero ?? 0);
+  const year = displayYear(components);
   const month = cal.months?.values?.[components?.month];
   const dayOfMonth = (components?.dayOfMonth ?? 0) + 1;
 
@@ -478,7 +507,7 @@ export const describeTime = () => {
   const components = game.time.components ?? {};
   const watch = game.i18n.localize(WATCH_KEYS[currentWatch()]);
   const watchLine = game.i18n.format("CAIRN.Time.WatchOf", { watch });
-  const vald = valdEnabled() && calendar().name === VALD_CALENDAR_CONFIG.name;
+  const vald = valdCalendarActive();
 
   if (!vald) {
     // A plain elapsed-day count is the only honest thing to show under
@@ -587,9 +616,7 @@ const CAIRN_WEATHER_BY_SEASON = {
 export const weatherTableForToday = () => {
   const season = seasonOf(game.time.components);
   if (!season?.name) return undefined;
-  const map = valdEnabled() && calendar().name === VALD_CALENDAR_CONFIG.name
-    ? VALD_WEATHER_BY_SEASON
-    : CAIRN_WEATHER_BY_SEASON;
+  const map = valdCalendarActive() ? VALD_WEATHER_BY_SEASON : CAIRN_WEATHER_BY_SEASON;
   return map[season.name];
 };
 
@@ -698,14 +725,23 @@ export const setTodayWeather = async (text) => {
 /* -------------------------------------------- */
 
 /**
- * Only the Warden moves the world's clock.
+ * Only the Warden moves the world's clock or edits its calendar: the watch and
+ * day buttons, Set the Date, Set the Weather, Set to this day, and adding or
+ * removing an event. One refusal for all of them, so it's the same warning
+ * wherever it was pressed from.
  *
- * `core.time` is world-scoped (`client/game.mjs`), so the SERVER refuses a
- * player's write and this is the affordance half of the pair — the Dashboard is
- * already GM-only, so in practice this catches a macro. The clock in the left
- * column has no controls at all, so a player has nothing to click.
+ * This is the affordance half of the pair; the SERVER is the enforcement.
+ * `core.time` is world-scoped (`client/game.mjs`) and so is the day's weather,
+ * so the server refuses a player's write to either, and an event is a page in
+ * a journal players can't write to (`makeEventsJournal`, calendar-events.js).
+ * The Dashboard is already GM-only, so in practice this catches a macro. The
+ * calendar bar only opens the calendar, and the calendar shows a player none
+ * of these buttons.
+ *
+ * Exported so `promptSetDate`, `promptSetWeather`, the calendar's Set to this
+ * day, `promptAddEvent` and `removeEvent` refuse with this one copy.
  */
-const requireWarden = () => {
+export const requireWarden = () => {
   if (game.user.isGM) return true;
   ui.notifications.warn(game.i18n.localize("CAIRN.Notify.TimeWardenOnly"));
   return false;
@@ -766,11 +802,26 @@ export const dayOfYear = (monthIndex, dayOfMonth, leap) => {
   const months = calendar().months?.values ?? [];
   let day = 0;
   for (let i = 0; i < monthIndex && i < months.length; i++) {
-    const m = months[i];
-    day += (leap ? (m.leapDays ?? m.days) : m.days) ?? 0;
+    day += monthLength(months[i], leap);
   }
   return day + Math.max(0, dayOfMonth - 1);
 };
+
+/**
+ * How many days a month entry has: its leap length in a leap year (its plain
+ * length when it has no leap one), and 0 for a month that isn't there. One
+ * copy, for the reason `dayOfYear` gives: a month's length read two ways is a
+ * leap week drawn a day out of step.
+ */
+export const monthLength = (m, leap) => (leap ? (m?.leapDays ?? m?.days) : m?.days) ?? 0;
+
+/**
+ * A year a Warden typed, as the calendar counts it: rounded, then `yearZero`
+ * taken off (`displayYear` backwards). Not for `monthChoices`' null, which
+ * means today's year, and not for calendar-events.js's `monthLengths`, which
+ * doesn't round.
+ */
+const internalYear = (displayed) => Math.round(displayed) - (calendar().years?.yearZero ?? 0);
 
 /**
  * Set the world clock to a displayed date.
@@ -794,11 +845,11 @@ export const setDate = async (date = {}) => {
  */
 export const componentsForDate = ({ year, month = 0, dayOfMonth = 1, watch = 0 } = {}) => {
   const cal = calendar();
-  const internalYear = Math.round(year) - (cal.years?.yearZero ?? 0);
-  const leap = cal.isLeapYear?.(internalYear) ?? false;
+  const internal = internalYear(year);
+  const leap = cal.isLeapYear?.(internal) ?? false;
   const hoursPerWatch = cal.days.hoursPerDay / 3;
   return {
-    year: internalYear,
+    year: internal,
     day: dayOfYear(month, dayOfMonth, leap),
     hour: Math.round(Math.min(2, Math.max(0, watch)) * hoursPerWatch),
     minute: 0,
@@ -817,7 +868,7 @@ export const timeForDate = (date) => calendar().componentsToTime(componentsForDa
  */
 export const describeDateAt = (time) => {
   const cal = calendar();
-  if (!(valdEnabled() && cal.name === VALD_CALENDAR_CONFIG.name)) {
+  if (!valdCalendarActive()) {
     return game.i18n.format("CAIRN.Time.DayCount", { day: Math.floor(time / secondsPerDay()) + 1 });
   }
   return formatValdDate(cal.timeToComponents(time));
@@ -845,12 +896,10 @@ export const describeShift = (time) => {
  */
 export const monthChoices = (year = null) => {
   const cal = calendar();
-  const internalYear = year === null
-    ? (game.time.components?.year ?? 0)
-    : Math.round(year) - (cal.years?.yearZero ?? 0);
-  const leap = cal.isLeapYear?.(internalYear) ?? false;
+  const internal = year === null ? (game.time.components?.year ?? 0) : internalYear(year);
+  const leap = cal.isLeapYear?.(internal) ?? false;
   return (cal.months?.values ?? [])
-    .map((m, index) => ({ index, label: nameOf(m), days: (leap ? (m.leapDays ?? m.days) : m.days) ?? 0 }))
+    .map((m, index) => ({ index, label: nameOf(m), days: monthLength(m, leap) }))
     .filter((m) => m.days > 0);
 };
 
@@ -891,10 +940,10 @@ export const reclamationDayName = (index) =>
  */
 export const buildMonth = ({ year, month }) => {
   const cal = calendar();
-  const internalYear = Math.round(year) - (cal.years?.yearZero ?? 0);
-  const leap = cal.isLeapYear?.(internalYear) ?? false;
+  const internal = internalYear(year);
+  const leap = cal.isLeapYear?.(internal) ?? false;
   const entry = cal.months?.values?.[month];
-  const length = ((leap ? (entry?.leapDays ?? entry?.days) : entry?.days) ?? 0);
+  const length = monthLength(entry, leap);
   const perDay = secondsPerDay();
   const todayTime = game.time.worldTime;
   const todayIndex = Math.floor(todayTime / perDay);
@@ -903,7 +952,7 @@ export const buildMonth = ({ year, month }) => {
 
   const days = [];
   for (let d = 1; d <= length; d++) {
-    const time = cal.componentsToTime({ year: internalYear, day: dayOfYear(month, d, leap) });
+    const time = cal.componentsToTime({ year: internal, day: dayOfYear(month, d, leap) });
     const components = cal.timeToComponents(time);
     const season = cal.seasons?.values?.[components.season];
     // Step back over a leap-only month unless this cell is in one: the season

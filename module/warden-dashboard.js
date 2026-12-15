@@ -54,7 +54,7 @@ import { placeRail, placeRailSoon, isPrimaryDetached, fitDetached, preferredRail
 import {
   valdEnabled, describeTime, weatherTableForToday, monthChoices, WATCH_KEYS,
   advanceWatch, backWatch, advanceDay, toNextMorning, setDate, timeForDate, describeDateAt, describeShift,
-  SEASON_ICONS, seasonIconFor, currentSeason, setTodayWeather,
+  SEASON_ICONS, seasonIconFor, currentSeason, setTodayWeather, requireWarden, displayYear, currentWatch,
 } from "./game-time.js";
 import { openValdCalendar, valdCalendarAvailable, promptSetWeather } from "./vald-calendar.js";
 
@@ -329,19 +329,6 @@ const TIME_EVENTS = [
  */
 const DEFAULT_MESSAGE_MODE = "gm";
 
-/** Tab order, and the one place a tab id is spelled. */
-const TAB_IDS = ["travel", "encounters", "people", "factions", "monsters", "yours"];
-
-/** A glyph per tab, so the strip reads at a glance when the window is narrow. */
-const TAB_ICONS = {
-  travel: "fa-route",
-  encounters: "fa-paw",
-  people: "fa-users",
-  factions: "fa-flag",
-  monsters: "fa-dragon",
-  yours: "fa-table-list",
-};
-
 /**
  * The generators, resolved lazily.
  *
@@ -448,6 +435,27 @@ const postTableDraw = async (name, messageMode) => {
 };
 
 /**
+ * The inside of a combined-draw card: the set's title, then one row per table.
+ *
+ * One copy for the card as it's posted (`postSetDraw`) and as each viewer
+ * rebuilds it (`localizeDashboardCard`), the way `renderTableRows` serves the
+ * reveal's popup and card, so the two can't drift. The title and each row's
+ * label are escaped here. A row's `html` arrives already enriched, and that's
+ * where the two callers differ on purpose: the poster enriches against the
+ * drawn row (`relativeTo`), and the rebuild first cleans the flag, which it
+ * can't trust.
+ *
+ * @param {string} labelKey  the set's UI key
+ * @param {{label: string, html: string}[]} rows
+ * @returns {string} HTML
+ */
+const setCardInner = (labelKey, rows) => {
+  const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
+  return `<div class="cairn-set-title">${esc(game.i18n.localize(labelKey))}</div>\n`
+    + rows.map((r) => `<div class="cairn-set-row"><strong>${esc(r.label)}</strong>: ${r.html}</div>`).join("\n");
+};
+
+/**
  * Post several tables as ONE card.
  *
  * A card of our own, which is only safe because no set here contains an
@@ -473,6 +481,9 @@ const postTableDraw = async (name, messageMode) => {
  * table description must not reach players merely because the Warden rolled it.
  *
  * The row LABEL stays escaped. It is a name, never markup.
+ *
+ * The card's inside is `setCardInner`'s, the same call each viewer's rebuild
+ * makes, so the stored card and the rebuilt one can't come apart.
  *
  * @param {string} labelKey
  * @param {string[]} names
@@ -507,17 +518,13 @@ const postSetDraw = async (labelKey, names, messageMode) => {
       // exactly. Each viewer cleans, translates and enriches it themselves.
       source,
       tableName: table.name,
-      value: await foundry.applications.ux.TextEditor.implementation.enrichHTML(raw, {
+      html: await foundry.applications.ux.TextEditor.implementation.enrichHTML(raw, {
         relativeTo: result,
         secrets: false,
       }),
     });
   }
   if (!rows.length) return null;
-  const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
-  const body = rows
-    .map((r) => `<div class="cairn-set-row"><strong>${esc(r.label)}</strong>: ${r.value}</div>`)
-    .join("\n");
   // `applyMode` is v14's way to turn a visibility choice into whisper/blind on
   // candidate data (chat-message.mjs:151), and there is no `messageMode` field
   // on the document, so this runs over the data BEFORE create. Passing
@@ -531,15 +538,14 @@ const postSetDraw = async (labelKey, names, messageMode) => {
   // wrong note about an API is how the next call site gets written badly.
   const chatData = {
     content: `<div class="cairn-dashboard-set">
-  <div class="cairn-set-title">${esc(game.i18n.localize(labelKey))}</div>
-  ${body}
+  ${setCardInner(labelKey, rows)}
 </div>`,
     speaker: { alias: game.i18n.localize("CAIRN.Dashboard.Title") },
     // REBUILT PER VIEWER off this flag (review #26). The rows above already go
     // through the overlay, which fixed the AUTHOR's copy and nothing else: the
     // content is STORED, so a Spanish player still read the Warden's English.
     // The precedent is the generation, save and GLOG cast cards. `label` is a
-    // table NAME (overlay namespace) and `value` is already-enriched HTML the
+    // table NAME (overlay namespace) and `html` is already-enriched HTML the
     // server sanitized on write; the title is a UI key. Nothing here is
     // player-authored, and every field is re-escaped on rebuild anyway.
     flags: {
@@ -771,10 +777,9 @@ export const localizeDashboardCard = (message, html) => {
   const set = message.getFlag(SCOPE, SET_CARD_FLAG);
   if (set?.rows?.length) {
     relabelSender();
-    const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
     (async () => {
       const enrich = foundry.applications.ux.TextEditor.implementation.enrichHTML;
-      const parts = [];
+      const rows = [];
       for (const r of set.rows) {
         // cleanDescription BEFORE enriching: the flag is client-authored and
         // the server never sanitizes one, so this is the coercion review #24
@@ -782,12 +787,11 @@ export const localizeDashboardCard = (message, html) => {
         // TableResult the row came from is not resolved here, and an @UUID in
         // the text still enriches without it.
         const text = await enrich(cleanDescription(t("table.result", r.source)), { secrets: false });
-        parts.push(`<div class="cairn-set-row"><strong>${esc(t("table.name", r.tableName))}</strong>: ${text}</div>`);
+        rows.push({ label: t("table.name", r.tableName), html: text });
       }
+      // The posted card's own inside (`setCardInner`), in this viewer's words.
       const card = html.querySelector(".cairn-dashboard-set");
-      if (card) {
-        card.innerHTML = `<div class="cairn-set-title">${esc(game.i18n.localize(set.labelKey))}</div>\n${parts.join("\n")}`;
-      }
+      if (card) card.innerHTML = setCardInner(set.labelKey, rows);
     })().catch((err) => console.error("Air Bladder | combined-draw card rebuild failed", err));
     return;
   }
@@ -848,9 +852,10 @@ export const localizeDashboardCard = (message, html) => {
 /**
  * Open the popup for a table on THIS client.
  *
- * Exported because the socket handler in `cairn.js` calls it, and because the
- * Warden's own client calls it directly rather than listening to its own
- * broadcast (a socket emit is not delivered back to its sender).
+ * Exported because the socket handler in `cairn.js` calls it, through the
+ * static import it reads `SHOW_TABLE_ACTION` from too. It's its own function
+ * because the Warden's own client calls it directly rather than listening to
+ * its own broadcast (a socket emit is not delivered back to its sender).
  *
  * @param {string} uuid  a RollTable uuid — world or compendium
  */
@@ -926,20 +931,18 @@ const showTableToPlayers = async (name) => {
  * WATCHES, NOT HOURS. Cairn has no unit finer than a watch, so offering a
  * Warden minutes would be inventing precision the rules do not have.
  *
- * The content is built as an ELEMENT rather than a string: DialogV2 sanitizes
- * a string it is handed, and takes an element's markup verbatim. Values are
- * read in the button callback because listeners attached to sanitized HTML are
- * dead — the trap `warden-damage.js` already carries.
+ * The content is built as an ELEMENT rather than a string: DialogV2 cleans a
+ * string it's handed (`cleanHTML`, dialog.mjs:192) and takes an element's
+ * markup as it is. It keeps the markup rather than the element (`innerHTML`,
+ * dialog.mjs:190), so a listener attached beforehand never reaches the dialog:
+ * values are read in the button callback, and the preview is wired in
+ * `render`. `promptSetWeather` and `promptAddEvent` are built the same way.
  */
 const promptSetDate = async ({ windowId } = {}) => {
-  if (!game.user.isGM) {
-    ui.notifications.warn(game.i18n.localize("CAIRN.Notify.TimeWardenOnly"));
-    return null;
-  }
+  if (!requireWarden()) return null;
   const now = game.time.components ?? {};
-  const cal = game.time.calendar;
-  const year = (now.year ?? 0) + (cal.years?.yearZero ?? 0);
-  const watchNow = Math.min(2, Math.max(0, Math.floor((now.hour ?? 0) / (cal.days.hoursPerDay / 3))));
+  const year = displayYear(now);
+  const watchNow = currentWatch();
   const esc = foundry.utils.escapeHTML;
   const L = (k) => esc(game.i18n.localize(k));
   // ONE builder for the month options, used for the first paint and for every
@@ -1171,6 +1174,18 @@ class WardenDashboard extends foundry.applications.api.HandlebarsApplicationMixi
    * been visited. TWO GROUPS since the pages (2026-11-21), so core no longer
    * supplies `context.tabs` (it does for exactly one group, application.mjs:693)
    * and `_prepareContext` calls `_prepareTabs` for each.
+   *
+   * `primary`'s order is the strip's order: `_prepareContext` builds
+   * `panelList` off the prepared tabs. Its ids aren't spelled only here,
+   * though. `PANELS` is keyed by the same ids (a tab it doesn't know quietly
+   * gets no buttons), `initial` names `travel`, and `_prepareContext` names
+   * `yours` and `travel` for the Warden's own tables and the Vald weather
+   * swap, so renaming a tab means changing all of them. Each carries a glyph
+   * so the strip reads at a glance when the window
+   * is narrow. It reaches the template because `_prepareTabs` spreads the
+   * rest of each entry into the prepared tab (application.mjs:707-710), the
+   * way the page group's icons reach the rail. The class is bare (`fa-route`)
+   * because the strip's template writes `fa-solid` in front of it.
    */
   static TABS = {
     page: {
@@ -1187,12 +1202,12 @@ class WardenDashboard extends foundry.applications.api.HandlebarsApplicationMixi
     primary: {
       initial: "travel",
       tabs: [
-        { id: "travel", label: "CAIRN.Dashboard.Tab.Travel" },
-        { id: "encounters", label: "CAIRN.Dashboard.Tab.Encounters" },
-        { id: "people", label: "CAIRN.Dashboard.Tab.People" },
-        { id: "factions", label: "CAIRN.Dashboard.Tab.Factions" },
-        { id: "monsters", label: "CAIRN.Dashboard.Tab.Monsters" },
-        { id: "yours", label: "CAIRN.Dashboard.Tab.Yours" },
+        { id: "travel", label: "CAIRN.Dashboard.Tab.Travel", icon: "fa-route" },
+        { id: "encounters", label: "CAIRN.Dashboard.Tab.Encounters", icon: "fa-paw" },
+        { id: "people", label: "CAIRN.Dashboard.Tab.People", icon: "fa-users" },
+        { id: "factions", label: "CAIRN.Dashboard.Tab.Factions", icon: "fa-flag" },
+        { id: "monsters", label: "CAIRN.Dashboard.Tab.Monsters", icon: "fa-dragon" },
+        { id: "yours", label: "CAIRN.Dashboard.Tab.Yours", icon: "fa-table-list" },
       ],
     },
   };
@@ -1217,10 +1232,13 @@ class WardenDashboard extends foundry.applications.api.HandlebarsApplicationMixi
       .sort((a, b) => a.label.localeCompare(b.label));
 
     // ONE list the template loops, each entry already carrying core's tab
-    // state (`context.tabs` is a record keyed by id, application.mjs:707) as
-    // well as its own buttons. The alternative is six near-identical blocks of
-    // markup and a Handlebars `lookup` chain to pair each with its tab.
-    context.panelList = TAB_IDS.map((id) => {
+    // state and glyph as well as its own buttons. `context.tabs` is a record
+    // keyed by id, filled in the order `TABS.primary` declares
+    // (application.mjs:707-712), so its values are the strip in order. The
+    // alternative is six near-identical blocks of markup and a Handlebars
+    // `lookup` chain to pair each with its tab.
+    context.panelList = Object.values(context.tabs).map((tab) => {
+      const { id } = tab;
       const panel = PANELS[id] ?? {};
       const tables = id === "yours" ? yours : buttons(panel.tables ?? []);
       const sets = (panel.sets ?? []).map((s) => ({
@@ -1230,8 +1248,7 @@ class WardenDashboard extends foundry.applications.api.HandlebarsApplicationMixi
         tables: s.tables.join(";"),
       }));
       return {
-        ...context.tabs[id],
-        icon: TAB_ICONS[id],
+        ...tab,
         empty: id === "yours" && !yours.length,
         tables,
         sets,

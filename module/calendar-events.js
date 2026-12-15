@@ -1,4 +1,4 @@
-import { WATCH_KEYS } from "./game-time.js";
+import { WATCH_KEYS, monthLength, requireWarden } from "./game-time.js";
 import { t } from "./i18n-content.js";
 
 /**
@@ -50,12 +50,17 @@ let FESTIVALS = null;
  * The live calendar's month lengths in `year` (the DISPLAY year, the one the
  * flags store), leap week included when that year has one. `null` = no year
  * known (a yearless festival): the standard lengths.
+ *
+ * Each length is game-time.js's `monthLength`, but the leap test stays this
+ * one's own: it doesn't round the year, and anything that isn't a finite
+ * number (null, NaN) means the standard lengths — where `monthChoices` reads
+ * null as today's year.
  */
 const monthLengths = (year) => {
   const cal = game.time.calendar;
   const values = cal?.months?.values ?? [];
   const leap = Number.isFinite(year) && !!cal?.isLeapYear?.(year - (cal?.years?.yearZero ?? 0));
-  return values.map((m) => (leap ? (m.leapDays ?? m.days) : m.days) ?? 0);
+  return values.map((m) => monthLength(m, leap));
 };
 
 /**
@@ -442,18 +447,16 @@ export const marksOn = async ({ year, month, day }) => {
 /**
  * Ask the Warden what happens, and write it as a page.
  *
- * BUILT AS AN ELEMENT, with the values read in the button callback. DialogV2
- * sanitizes a string it is handed and listeners on sanitized markup are dead —
- * the trap `promptSetDate`, `promptSetWeather` and `warden-damage.js` all
- * carry.
+ * BUILT AS AN ELEMENT, with the values read in the button callback, the way
+ * `promptSetDate` and `promptSetWeather` are. DialogV2 cleans a string it's
+ * handed (`cleanHTML`, dialog.mjs:192) and keeps an element's markup rather
+ * than the element (`innerHTML`, dialog.mjs:190), so a listener attached
+ * beforehand never reaches the dialog.
  *
  * @param {{year: number, month: number, day: number}} at  the day on screen
  */
 export const promptAddEvent = async (at, { windowId } = {}) => {
-  if (!game.user.isGM) {
-    ui.notifications.warn(game.i18n.localize("CAIRN.Notify.TimeWardenOnly"));
-    return null;
-  }
+  if (!requireWarden()) return null;
   const esc = foundry.utils.escapeHTML;
   const L = (k) => esc(game.i18n.localize(k));
 
@@ -580,10 +583,7 @@ export const openEvent = async (uuid) => {
 /** Take one off the calendar. The page goes with it — there is nothing else to it.
  *  The confirm opens in the caller's window (review #34 finding 119). */
 export const removeEvent = async (uuid, { windowId } = {}) => {
-  if (!game.user.isGM) {
-    ui.notifications.warn(game.i18n.localize("CAIRN.Notify.TimeWardenOnly"));
-    return null;
-  }
+  if (!requireWarden()) return null;
   const page = await fromUuid(uuid);
   if (!page?.flags?.["air-bladder"]?.wardenEvent) return null;
   const ok = await foundry.applications.api.DialogV2.confirm({
