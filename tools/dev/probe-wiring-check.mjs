@@ -20,12 +20,19 @@
  * silently: it keeps passing in the imagination and stops testing anything. The
  * cost of writing one is wasted the moment it drops out of the release routine.
  *
- * This is deliberately dumb and offline so it can never be the slow step.
+ * It holds more than wiring now, each rule with its story below: the run list
+ * and the fleet's own rule, three rules over the probes' text, the import
+ * check (every module export a probe reaches still exists, in
+ * probe-imports.mjs, which reads module/ for those exports), and one rule
+ * that holds module/'s own code: no stacked docblocks.
+ *
+ * This is deliberately offline so it can never be the slow step.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { checkProbeImports, probeImportsSelfTest } from "./probe-imports.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -36,6 +43,7 @@ const pkg = require(path.join(ROOT, "package.json"));
 const NOT_PROBES = new Map([
   ["lib.mjs", "shared harness (joinAsGM, watchErrors, VIEWPORT) — imported, never run"],
   ["unpause.mjs", "operational helper, run by hand after a server restart"],
+  ["probe-imports.mjs", "this gate's import check (CRIT-5), imported by this file, never run on its own"],
 ]);
 
 const dir = path.join(ROOT, "tools", "dev");
@@ -209,37 +217,47 @@ batchDestructures.length === 0
   ? ok("no probe reads a batch create's documents by position")
   : fail(`${batchDestructures.length} batch create(s) destructured by position — the server returns them in completion order; supply _ids with keepId and read by id:\n         ${batchDestructures.join("\n         ")}`);
 
-// A TOAST IS NEVER HANDED TO CORE ALREADY FORMATTED. `Notifications#notify`
-// escapes each `format` value and leaves a known key alone; a sentence built
-// with `game.i18n.format` first is not a key, so core cleans the WHOLE toast
-// as HTML and sets it with innerHTML. A name with an angle bracket in it
-// ("Torch <the Old>") then cuts the toast short, and allowed markup in a name
-// is rendered. Review #20 fixed three sites and wrote the rule down in one
-// file; review #36 found fifty more, the newest a day old. So this holds it,
-// over module/ (one of the two checks here that read the system, not the probes):
-// `ui.notifications.<level>("CAIRN.Key", { format: {...} })`, always. It sees
-// the direct call, a ternary of two, and a variable formatted first; a
-// function that RETURNS a formatted sentence for a caller to show is out of
-// its reach (`lightingRefusal` returns `{key, format}` for that reason).
+// EVERY MODULE EXPORT A PROBE REACHES STILL EXISTS (CRIT-5). A probe takes
+// module code in the browser, through `await import("/systems/air-bladder/
+// module/x.js")` or game.cairn's namespaces, so a moved or renamed export
+// used to break it only on the fleet, as "undefined is not a function" inside
+// a page.evaluate. tools/dev/probe-imports.mjs reads every file here with
+// acorn and checks each name a probe takes against the exports of the file
+// it comes from; its header lists the shapes it follows. It reads module/ for
+// those exports, as the docblock rule below reads it for its own reason. When
+// a split moves something, the FAIL lines name what it has to re-export.
+//
+// An import() whose path it can't resolve, or a read it can't follow (a
+// namespace, game or game.cairn used whole, a name declared again, page code
+// in a string), fails unless it's listed here: file, a piece of the flagged
+// text, and why. A real miss is passed only by a needle with a `#` in it.
+// Same rule as NOT_PROBES: keep it short, and a stale entry fails too.
+const IMPORT_ALLOWLIST = [
+  ["e2e-vald-time.mjs", "new Function(\"gt\"", "withVald and withValdOn hand game-time.js's namespace to a body the caller passes as source text, so the bodies' gt.* reads aren't followed (the helpers' own gt.* reads are)"],
+  ["field-audit.mjs", "data-models.js", "Node-side: check:fields loads module/data-models.js from a path it builds at run time; that's an offline gate, so a missing export fails it on the workstation, not on the fleet"],
+  ["trait-parse-check.mjs", "data:text/javascript", "check:traits loads parser code it cuts out of module/kettlewright-import.js's text as a data: URL, not the module itself; it's offline and stops when a cut marker is gone"],
+];
 const moduleDir = path.join(ROOT, "module");
 const moduleFiles = fs.readdirSync(moduleDir, { recursive: true })
   .map(String).filter((f) => f.endsWith(".js"));
-const SKIP = "(?:\\s|//[^\\n]*\\n)*";
-const TOAST = "notifications\\.(?:notify|info|warn|error|success)\\(" + SKIP;
-const formattedToasts = [];
-for (const f of moduleFiles) {
-  const src = fs.readFileSync(path.join(moduleDir, f), "utf8");
-  const lineOf = (index) => src.slice(0, index).split("\n").length;
-  const direct = new RegExp(TOAST + "(?:[^;(]*\\?" + SKIP + ")?game\\.i18n\\.format\\(", "g");
-  for (const m of src.matchAll(direct)) formattedToasts.push(`${f.replace(/\\/g, "/")}:${lineOf(m.index)}`);
-  for (const v of src.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*game\.i18n\.format\(/g)) {
-    const shown = new RegExp(TOAST + v[1].replace(/\$/g, "\\$") + "\\s*[,)]", "g");
-    for (const m of src.matchAll(shown)) formattedToasts.push(`${f.replace(/\\/g, "/")}:${lineOf(m.index)} (${v[1]})`);
-  }
-}
-formattedToasts.length === 0
-  ? ok("no toast in module/ is handed to core already formatted (key + {format}, so a name prints as typed)")
-  : fail(`${formattedToasts.length} toast(s) built with game.i18n.format — core cleans the whole sentence as HTML; pass the key and { format: {...} }:\n         ${formattedToasts.join("\n         ")}`);
+const imports = checkProbeImports({
+  probes: files.map((f) => ({ file: f, src: fs.readFileSync(path.join(dir, f), "utf8") })),
+  readModule: (rel) => (fs.existsSync(path.join(moduleDir, rel)) ? fs.readFileSync(path.join(moduleDir, rel), "utf8") : null),
+  moduleFiles: moduleFiles.map((f) => f.replace(/\\/g, "/")),
+  systemId: require(path.join(ROOT, "system.json")).id,
+  probeDir: dir,
+  moduleDir,
+  allow: IMPORT_ALLOWLIST,
+});
+const importProblems = [...imports.misses, ...imports.unresolved, ...imports.stale];
+const st = imports.stats;
+importProblems.length === 0
+  ? ok(`every module export a probe reaches exists (${st.files} files, ${st.sites} import sites, ${st.names} names, ${st.cairnReads} game.cairn reads, ${st.allowed} allowlisted sites)`)
+  : fail(`${importProblems.length} module import problem(s) — a missing export breaks the probe on the fleet; re-export it, or fix the probe (an unreadable site goes in IMPORT_ALLOWLIST with a reason):\n         ${importProblems.join("\n         ")}`);
+const importSelfTest = probeImportsSelfTest();
+importSelfTest.length === 0
+  ? ok("the import check's self-test catches every planted miss, reports a read of each kind it can't follow, and checks exactly what its clean fixture reads")
+  : fail(`the import check's self-test failed, so the import check's result above can't be trusted:\n         ${importSelfTest.join("\n         ")}`);
 
 // A DOCBLOCK SITS ON THE FUNCTION IT DESCRIBES. A `/** … */` with another
 // `/**` on the very next line describes nothing where it is. It's usually

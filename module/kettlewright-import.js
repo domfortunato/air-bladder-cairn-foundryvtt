@@ -1329,7 +1329,7 @@ export const importKettlewrightCharacter = async () => {
       // a pre-formatted message is cleaned WHOLE — an angle bracket in the
       // value (an error message, a hand-edited name) silently truncates the
       // toast (core's `Notifications#notify`). Same rule at EVERY toast that
-      // interpolates a value, system-wide (review #36); `check:probes`
+      // interpolates a value, system-wide (review #36); `i18n:source`
       // refuses a `game.i18n.format` handed to `ui.notifications`.
       ui.notifications.error("CAIRN.KWImport.CreateFailed", { format: { reason: e.message }, permanent: true });
       return null;

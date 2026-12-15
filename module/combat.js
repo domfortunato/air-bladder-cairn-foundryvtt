@@ -249,11 +249,15 @@ const BUCKET_HEADER = {
  * save. Word on every row AND the dividers (user ruling): a row stays readable
  * even when the list renders mid-roll.
  *
- * The fork is safe only as long as someone checks it: system.json declares no
+ * The fork is safe only while core's part holds still: system.json declares no
  * `compatibility.maximum`, so a later core can change tracker.hbs under the
- * copy. Byte-identical in 14.365 and 14.369 at the review #34 verified bump;
- * diff it at every one (review #34 finding 15; the old "the deploy target is
- * pinned" was never true of the public install).
+ * copy (review #34 finding 15; the old "the deploy target is pinned" was never
+ * true of the public install). `dev:combat` pins it: it asks the server for
+ * core's templates/sidebar/tabs/combat/tracker.hbs over the socket, the way
+ * core's getTemplate does, and compares its sha256 with a pinned hash, so it
+ * goes red on any build where core has changed the file. Then re-diff the copy
+ * against core's and bump `CORE_TRACKER_SHA256` in that probe. Core's file was
+ * byte-identical in 14.365 and 14.368 to 14.371 when the hash was pinned.
  */
 export class CairnCombatTracker extends foundry.applications.sidebar.tabs.CombatTracker {
   /** @override */

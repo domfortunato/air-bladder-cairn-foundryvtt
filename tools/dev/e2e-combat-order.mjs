@@ -17,9 +17,13 @@
  * DEX 20 and fails DEX 0 every time, which forces every bucket by fixture — no
  * dice-decided assertion (the 0.1.12 lesson).
  *
+ * Section 2b holds the fork itself to account: our tracker part is a copy of
+ * core's, and that leg goes red when core's copy changes under it.
+ *
  * The dev world has NO actors; every fixture is created here and removed.
  * Needs `npm run dev:players` (Alice) for the unowned-skip leg.
  */
+import { createHash } from "node:crypto";
 import { chromium } from "playwright";
 import { FOUNDRY_URL, VIEWPORT, dismissChrome, joinAs, joinAsGM, watchErrors, watchdog } from "./lib.mjs";
 
@@ -27,6 +31,20 @@ let failures = 0;
 const ok = (l, d = "") => console.log(`  ok    ${l.padEnd(38)} ${d}`);
 const fail = (l, d = "") => { console.log(`  FAIL  ${l.padEnd(38)} ${d}`); failures++; };
 const check = (l, cond, d = "") => (cond ? ok(l, d) : fail(l, d));
+
+// CORE'S TRACKER PART, PINNED (section 2b). templates/sidebar/combat-tracker.html
+// is a fork of this file, and system.json declares no compatibility.maximum, so
+// any later core can change it under the copy (review #34 finding 15). The hash
+// is sha256 of the file with CRLF turned into LF, measured on the local installs
+// of 14.365, 14.368, 14.369, 14.370 and 14.371 (identical on all five). When
+// core changes the file: re-diff our copy against the new one, then bump this.
+const CORE_TRACKER = "templates/sidebar/tabs/combat/tracker.hbs";
+const CORE_TRACKER_SHA256 = "e16f05869afaede1bd728969c8afbeb656ae90430aca15bea36f64072064474e";
+// Pure, so the leg can feed it altered copies without another server call.
+const trackerHash = (html, pinned = CORE_TRACKER_SHA256) => {
+  const sha = createHash("sha256").update(String(html).replace(/\r\n/g, "\n"), "utf8").digest("hex");
+  return { sha, matches: sha === pinned };
+};
 
 watchdog(420000, "combat-order");
 const browser = await chromium.launch();
@@ -414,6 +432,48 @@ check("the POPPED-OUT tracker styles its dividers", pop.hasPopout
   && pop.dividerDisplay === "flex" && /small-caps/.test(pop.dividerCaps ?? "")
   && /small-caps/.test(pop.wordCaps ?? ""),
   `popout id="${pop.popoutId}" divider display=${pop.dividerDisplay} caps=${pop.dividerCaps} word=${pop.wordCaps}`);
+
+/* ---------------------------------------------------------------------------
+ * 2b. Core's tracker part is still the one the fork was made from.
+ *
+ * Our tracker part is a copy of core's tracker.hbs with three changes, and
+ * the copy's headers used to promise a diff at every verified bump, which
+ * only a person could keep. So the server is asked for core's file the way
+ * core's own getTemplate asks (handlebars.mjs): the
+ * "template" socket event, answered by the server's Files.loadTemplate with
+ * the file as read from the app root, or with an error. A plain fetch of
+ * /templates/... is a 404, so it can't go over HTTP. The hash is taken here
+ * in Node: crypto.subtle doesn't exist on the fleet's plain-http LAN origin.
+ * An error or an empty answer is a red, never a pass on nothing. Then two
+ * controls on the same answer, with no write and no second call: one changed
+ * character must read as a change, and a CRLF copy must not.
+ * ------------------------------------------------------------------------- */
+console.log("\ncore's tracker part is still the one we forked");
+const core = await page.evaluate(async (path) => {
+  const resp = await Promise.race([
+    new Promise((r) => game.socket.emit("template", path, r)),
+    new Promise((r) => setTimeout(() => r({ error: "the server didn't answer in 15 s" }), 15000)),
+  ]);
+  return { html: typeof resp?.html === "string" ? resp.html : "", error: resp?.error ?? null };
+}, CORE_TRACKER);
+const served = !core.error && core.html !== "";
+check("the server hands over core's tracker part", served,
+  core.error ?? (served ? `${core.html.length} chars` : "an empty answer — nothing to compare"));
+if (served) {
+  const now = trackerHash(core.html);
+  check("core's tracker part matches the pinned hash", now.matches,
+    now.matches ? `sha256 ${now.sha.slice(0, 12)}…`
+      : `sha256 ${now.sha}, pinned ${CORE_TRACKER_SHA256} — core changed ${CORE_TRACKER}: re-diff templates/sidebar/combat-tracker.html against it, then bump CORE_TRACKER_SHA256`);
+  // Against the answer's own hash, which IS the pin whenever the leg above is
+  // green, so a real change in core reds that leg alone and not these too.
+  const i = core.html.length >> 1;
+  const changed = core.html.slice(0, i) + (core.html[i] === "#" ? "%" : "#") + core.html.slice(i + 1);
+  const crlf = core.html.replace(/\r?\n/g, "\r\n");
+  check("control: one changed character reads as a change", !trackerHash(changed, now.sha).matches,
+    `char ${i} of ${core.html.length} changed — a comparator that can't go red proves nothing`);
+  check("control: a CRLF copy still matches", crlf.includes("\r\n") && trackerHash(crlf, now.sha).matches,
+    "every LF turned into CRLF — a server with CRLF line endings mustn't false-fail");
+}
 
 /* ---------------------------------------------------------------------------
  * 3. A player's roll: hers lands, an id she does not own is SKIPPED.

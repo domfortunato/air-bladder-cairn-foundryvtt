@@ -44,5 +44,5 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   `game.i18n.format` first isn't a key, so core cleans the whole toast as HTML
   and a name with an angle bracket in it cuts the toast short. A helper that
   hands a refusal back for its caller to show returns `{key, format}`
-  (`lightingRefusal`). `check:probes` refuses a formatted toast in `module/`,
+  (`lightingRefusal`). `i18n:source` refuses a formatted toast in `module/`,
   and a probe that records toasts must format the key itself, as core does.

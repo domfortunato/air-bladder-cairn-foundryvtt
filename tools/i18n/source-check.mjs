@@ -9,7 +9,7 @@
  * `title="Double click to change limit"` shipped, the only hint the
  * double-click-to-set-equipment-limit feature exists.
  *
- * Four classes, all checkable offline:
+ * Eight classes, all checkable offline:
  *
  *   missing    a key referenced by module/, templates/ or the macros pack's
  *              command JS that en.json lacks. Foundry renders the raw key, so
@@ -20,6 +20,8 @@
  *              through game.i18n. Untranslatable by construction.
  *   unlabelled a gallery category in a MANIFEST with no label key — the one the
  *              first two are structurally blind to. See CATEGORY_LABELS below.
+ *   packlabel  a pack `label` in system.json that isn't a CAIRN.* key. Core
+ *              localizes it per viewer, so a literal is hardcoded English.
  *   rawattr    a `{{{ }}}` inside an HTML attribute, where not escaping means a
  *              quotation mark in the value ends the attribute. Added 2026-08-07.
  *   duplicate  the same key declared twice in one object of a lang file.
@@ -31,9 +33,15 @@
  *              re-worded that one's tooltip. This is the only class here that
  *              reads the lang files as TEXT, because it is invisible to
  *              anything that parses them first.
+ *   toast      a toast in module/ handed to core already formatted
+ *              (`game.i18n.format` first, not the key + `{ format }`), so core
+ *              cleans the whole sentence as HTML. Moved here from check:probes
+ *              on 2026-12-14; see formattedToasts below.
  *
- * All six are errors. A warning that is permanently non-zero is a gate nobody
- * reads, which is the failure mode this file exists to correct.
+ * All eight are errors. A warning that is permanently non-zero is a gate nobody
+ * reads, which is the failure mode this file exists to correct. The toast
+ * matcher also runs a self-test on every run, from fixtures in this file: if
+ * it stops catching a shape it was written for, that's an error too.
  *
  *   node tools/i18n/source-check.mjs [--verbose]
  */
@@ -531,6 +539,65 @@ for (const f of langFiles) {
   }
 }
 
+/**
+ * A TOAST IS NEVER HANDED TO CORE ALREADY FORMATTED. `Notifications#notify`
+ * escapes each `format` value and leaves a known key alone; a sentence built
+ * with `game.i18n.format` first is not a key, so core cleans the WHOLE toast
+ * as HTML and sets it with innerHTML. A name with an angle bracket in it
+ * ("Torch <the Old>") then cuts the toast short, and allowed markup in a name
+ * is rendered. Review #20 fixed three sites and wrote the rule down in one
+ * file; review #36 found fifty more, the newest a day old. So this holds it,
+ * over module/: `ui.notifications.<level>("CAIRN.Key", { format: {...} })`,
+ * always. It sees the direct call, a ternary of two, and a variable formatted
+ * first; a function that RETURNS a formatted sentence for a caller to show is
+ * out of its reach (`lightingRefusal` returns `{key, format}` for that reason).
+ *
+ * It lived in check:probes until 2026-12-14 and moved here unchanged, beside
+ * the other checks of module/'s strings. It reads the source raw, comments and
+ * all, as it always has; a `//` line inside the call is skipped by SKIP.
+ */
+const SKIP = "(?:\\s|//[^\\n]*\\n)*";
+const TOAST = "notifications\\.(?:notify|info|warn|error|success)\\(" + SKIP;
+const formattedToasts = (relPath, src) => {
+  const hits = [];
+  const direct = new RegExp(TOAST + "(?:[^;(]*\\?" + SKIP + ")?game\\.i18n\\.format\\(", "g");
+  for (const m of src.matchAll(direct)) hits.push(`${relPath}:${lineOf(src, m.index)}`);
+  for (const v of src.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*game\.i18n\.format\(/g)) {
+    const shown = new RegExp(TOAST + v[1].replace(/\$/g, "\\$") + "\\s*[,)]", "g");
+    for (const m of src.matchAll(shown)) hits.push(`${relPath}:${lineOf(src, m.index)} (${v[1]})`);
+  }
+  return hits;
+};
+const toasts = JS_FILES.flatMap((f) => formattedToasts(rel(f), fs.readFileSync(f, "utf8")));
+
+// The matcher's self-test, on every run: each shape it was written for must
+// be caught, and the right way to write a toast must not be.
+const TOAST_PLANTED = [
+  ["a toast handed game.i18n.format directly", [
+    "ui.notifications.warn(",
+    "  // why it warns",
+    "  game.i18n.format(\"CAIRN.Planted\", { name }));",
+  ]],
+  ["a ternary of two formats", [
+    "ui.notifications.info(ok ? game.i18n.format(\"CAIRN.PlantedA\", { name }) : game.i18n.format(\"CAIRN.PlantedB\", { name }));",
+  ]],
+  ["a variable formatted first and shown later", [
+    "const msg = game.i18n.format(\"CAIRN.Planted\", { name });",
+    "if (msg) ui.notifications.error(msg);",
+  ]],
+];
+const TOAST_CLEAN = [
+  "ui.notifications.notify(\"CAIRN.Key\", \"warning\", { format: { name } });",
+  "ui.notifications.warn(\"CAIRN.Key\", { format: { name: actor.name } });",
+  "const label = game.i18n.format(\"CAIRN.Key\", { name });",
+  "button.textContent = label;",
+];
+const toastSelfTest = [
+  ...TOAST_PLANTED.filter(([, lines]) => !formattedToasts("fixture.js", lines.join("\n")).length)
+    .map(([what]) => `${what} wasn't caught`),
+  ...formattedToasts("fixture.js", TOAST_CLEAN.join("\n")).map((h) => `the clean fixture was flagged at ${h}`),
+];
+
 const list = (label, rows, fmt) => {
   console.log(`  ${rows.length ? "x" : "ok -"} ${label}: ${rows.length}`);
   for (const r of rows) console.log(`      ${fmt(r)}`);
@@ -550,8 +617,11 @@ list("manifest categories with no label key", unlabelled, (r) => `${r.key}   nee
 list("hardcoded pack labels in system.json", packLabels, (r) => `${r.site}   ${r.what}`);
 list("unescaped {{{ }}} inside an HTML attribute", rawAttrs, (r) => `${r.site}   ${r.what}`);
 list("keys declared twice in one lang file", duplicates, (r) => `${r.site}   ${r.what}`);
+list("toasts handed to core already formatted (pass the key and { format })", toasts,
+  (h) => `${h}   built with game.i18n.format — core cleans the whole sentence as HTML; pass the key and { format: {...} }`);
+list(`toast check self-test failures (${TOAST_PLANTED.length} planted shapes, 1 clean fixture)`, toastSelfTest, (r) => r);
 
 const bad = missing.length + unused.length + hardcoded.length + unlabelled.length + packLabels.length
-  + rawAttrs.length + duplicates.length;
+  + rawAttrs.length + duplicates.length + toasts.length + toastSelfTest.length;
 console.log(bad ? `\n${bad} problem(s).\n` : "");
 process.exit(bad ? 1 : 0);

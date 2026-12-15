@@ -155,6 +155,7 @@
   "devDependencies": {
     "@foundryvtt/foundryvtt-cli": "^3.0.4",
     "@typhonjs-fvtt/eslint-config-foundry.js": "^0.8.0",
+    "acorn": "^8.17.0",
     "eslint": "^8.25.0",
     "eslint-plugin-import": "^2.26.0",
     "js-yaml": "^5.2.1",
