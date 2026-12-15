@@ -58,8 +58,6 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
     place (review #37, `dev:party-sheet` leg 13).
   - a page turn core defers mid-render (`_deferred`) goes straight to core:
     the first pass already did the size bookkeeping (review #37, leg 9h).
-  - the old window classes (`cairn-party-sheet`, `cairn-warden-damage`) ride
-    the Dashboard so their CSS blocks still reach their pages.
 - The Damage page's tab is a red splat (`fa-burst` in `--ab-peril`, the sheets'
   Attack burst), and Roll damage's burst is red too (2026-11-21, user ask;
   replaced the skull). Gate `dev:warden-dashboard` leg 9c.

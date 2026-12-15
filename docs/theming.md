@@ -103,15 +103,17 @@ tags windows `theme-light` inside a dark `<body>` on purpose:
 value, its sheet passes flip `<body>`'s class by hand and re-tag only an AppV1 window to
 match, and it never sets a sheet theme or opens a pop-out.
 
-## The two exceptions to "no literal colours"
+## The exceptions to "no literal colours"
 
-Both are colours that carry **their own foreground and background**, and are therefore
-scheme-independent by construction:
+Each is a colour that carries **its own foreground and background**, and is therefore
+scheme-independent by construction ("Adding a colour", rule 1, below):
 
 - the status banners (`.status-dead`, `.status-critical`, …) — a fixed background with
   `#fff` text on it;
 - the black label bars (`--ab-bar` / `--ab-on-bar`) — the sheet's signature, and legible on
-  either scheme, so they are deliberately *not* flipped.
+  either scheme, so they are deliberately *not* flipped;
+- the portrait badges (`.portrait-roll`, `.portrait-pick`) — a black ground with white ink
+  and border, so the die and the pick button read on any portrait.
 
 ## Three Foundry facts that cost time, recorded so they don't again
 

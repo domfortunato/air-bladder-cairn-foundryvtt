@@ -1094,10 +1094,8 @@ class WardenDashboard extends foundry.applications.api.HandlebarsApplicationMixi
     // instead of clipping.
     //
     // `cairn-railed` hangs the page rail off the frame (tab-rail.js, the
-    // sheets' own). `cairn-party-sheet` and `cairn-warden-damage` are the
-    // classes the Party sheet's window and the damage dialog wore, kept so
-    // their stylesheet blocks reach the pages they became (2026-11-21).
-    classes: ["cairn", "sheet", "cairn-dashboard", "cairn-railed", "cairn-party-sheet", "cairn-warden-damage"],
+    // sheets' own).
+    classes: ["cairn", "sheet", "cairn-dashboard", "cairn-railed"],
     window: {
       title: "CAIRN.Dashboard.Title",
       icon: "fas fa-clipboard-list",

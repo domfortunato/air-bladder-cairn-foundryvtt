@@ -160,6 +160,12 @@
        their light values, like the rest of this block. */
     --ab-muted-chat: #4a4335;
     --ab-hairline-chat: rgba(0, 0, 0, 0.15);
+
+    /* The item-offer card's state line (waiting, accepted, declined...), at
+       the value it has always shipped with, which is a slightly different ink
+       from --ab-muted-chat. Chat-only, so PINNED like the rest of this block:
+       no dark value below, because the tile is parchment in both schemes. */
+    --ab-offer-state-chat: rgba(0, 0, 0, 0.6);
 }
 
 /* Dark scheme.
@@ -399,11 +405,17 @@
 }
 .item-sheet-section-name .item-broken input { margin: 0; }
 
+/* The tabs take the LAST row of whatever row set the item type declares (the
+   base set's seventh, object's sixth, plain-item's eighth...), so a type that
+   grows a counter row takes its tabs down with it and no type pins them.
+   Negative lines count from the end of the EXPLICIT grid: the implicit rows
+   the portrait's span adds under a short set (background, spellbook) don't
+   move them. */
 .item-sheet-section-tabs {
     grid-column-start: 1;
     grid-column-end: 4;
-    grid-row-start: 7;
-    grid-row-end: 7;
+    grid-row-start: -2;
+    grid-row-end: -1;
 
     display: grid;
     grid-template-rows: 36px 1fr;
@@ -506,11 +518,9 @@
 
 /* Barebones "Failed career:" line. Sits in the same row-3 slot the 2e background
    description occupies -- the two never coexist -- so it renders directly under
-   the Background line. All three header lines (Background / Failed Career /
-   Failed Career Item) render at ONE size, 17px, matching .background-name:
-   the earlier 15px/13px "quieting" was overruled 2026-08-08 by the user with
-   all three on screen -- they read as one block, so they size as one. The
-   greyed labels keep the label/value distinction. */
+   the Background line. Its labels and names share the Background line's rules
+   (.background-label and .background-name, under Header polish), and the
+   ruling that sizes the three lines as one block sits with them. */
 .failed-career-block {
     grid-column: 1 / 3;
     grid-row: 3;
@@ -527,46 +537,6 @@
     align-items: baseline;
     gap: 6px;
     min-width: 0;
-}
-
-.failed-career-label {
-    flex: 0 0 auto;
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif;
-    font-size: 17px;
-    font-variant: small-caps;
-    color: var(--ab-muted);
-}
-
-.failed-career-name {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif;
-    font-size: 17px;
-    font-variant: small-caps;
-}
-
-/* Keepsake-item line: same size as the lines above it, per the one-size ruling
-   in the block comment at the top of this section. */
-.failed-career-item-label {
-    flex: 0 0 auto;
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif;
-    font-size: 17px;
-    font-variant: small-caps;
-    color: var(--ab-muted);
-}
-
-.failed-career-item-name {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif;
-    font-size: 17px;
-    font-variant: small-caps;
 }
 
 /* Frame buttons hidden in place. A frame is built once and its buttons can't
@@ -1098,20 +1068,21 @@
     width: 60%;
 }
 
-/* The weapon sheet uses the BASE row set (six rows, tabs at seven). It used to
-   declare one row fewer, with the tabs at six, which was right for its eight
-   counters — until the Relic checkbox made nine. The ninth auto-placed into an
-   implicit row below the tabs, putting **Cost** at y=1059 of a 1000px viewport:
-   present in the DOM, off the bottom of the window, and impossible to set. Found
-   2026-07-29 by the counter-visibility check in dev:sheet-layout. Do not
-   re-introduce a shorter override without counting the counters. */
+/* The weapon sheet uses the BASE row set (six rows, the tabs in the seventh
+   and last). It used to declare one row fewer, with the tabs at six, which was
+   right for its eight counters — until the Relic checkbox made nine. The ninth
+   auto-placed into an implicit row below the tabs, putting **Cost** at y=1059
+   of a 1000px viewport: present in the DOM, off the bottom of the window, and
+   impossible to set. Found 2026-07-29 by the counter-visibility check in
+   dev:sheet-layout. Do not re-introduce a shorter override without counting
+   the counters. */
 
 
-/* Armor left this shared override on 2026-08-30, when Damage and Blast made
-   its counters ten: ten need the BASE five-row set (tabs at seven), which is
-   exactly the weapon's shape, so armor now simply inherits the base grid.
-   Object stays at eight counters / four rows. Count the counters before
-   moving a type between blocks — the failure mode is documented below. */
+/* Object: seven counters, four counter rows (one cell spare). Armor shared
+   this override until 2026-08-30, when Damage and Blast made its counters ten
+   and it took the base set; since 2026-11-20 it is in the plain-item grid
+   below. Count the counters before moving a type between blocks — the failure
+   mode is documented below. */
 .object.item-sheet-grid {
     grid-template-rows: 46px 36px 36px 36px 36px 1fr;
 }
@@ -1120,34 +1091,19 @@
     grid-template-rows: 46px 36px 46px 1fr;
 }
 
-.object.item-sheet-grid .item-sheet-section-tabs {
-    grid-row-start: 6;
-    grid-row-end: 6;
-}
-
-.background.item-sheet-grid .item-sheet-section-tabs {
-    grid-row-start: 4;
-    grid-row-end: 4;
-}
-
 /* The spellbook split off .background when the GLOG checkbox became its fifth
    counter (a scroll's Uses makes six). Counters auto-place two per row, so five
    and six both need THREE counter rows — one template covers book and scroll
    alike, which is also why the old `.has-scroll-uses` variant (a conditional
    class the template computed) is gone: there is nothing left to vary.
-   Row counts in this file are hand-declared per item type and the tabs section
-   is pinned to a numbered row, so a new counter needs both a new row and the
-   tabs moved down. Without that the extra counter auto-places into an IMPLICIT
-   row beneath the tabs: measured 2026-07-29 with Quantity at y=676 of a 720px
-   grid, off the bottom of the window and hit-tested to the canvas. It was in
-   the DOM, so the region count still looked right. */
+   Row counts in this file are hand-declared per item type, so a new counter
+   needs a new row; the tabs follow on their own, since they take the last row
+   (.item-sheet-section-tabs). Without the row the extra counter auto-places
+   into an IMPLICIT row beneath the tabs: measured 2026-07-29 with Quantity at
+   y=676 of a 720px grid, off the bottom of the window and hit-tested to the
+   canvas. It was in the DOM, so the region count still looked right. */
 .spellbook.item-sheet-grid {
     grid-template-rows: 46px 36px 46px 36px 1fr;
-}
-
-.spellbook.item-sheet-grid .item-sheet-section-tabs {
-    grid-row-start: 5;
-    grid-row-end: 5;
 }
 
 /* "Nothing left to vary" stopped being true the day the GLOG counter went
@@ -1163,27 +1119,16 @@
     grid-template-rows: 46px 36px 36px 1fr;
 }
 
-.spellbook.compact.item-sheet-grid .item-sheet-section-tabs {
-    grid-row-start: 4;
-    grid-row-end: 4;
-}
-
 /* The plain-item sheet grew its own variant when the Grimoire checkbox became
    its 11th counter (page capacity makes 12): rows 2-6 hold ten counters beside
    the portrait, so the sixth counter row here is what keeps numbers 11 and 12
    out of an implicit row under the tabs — the same measured failure the
-   spellbook block above records. */
-/* Armor joined it on 2026-11-20, when the Shield box made its counters
-   eleven: the same six counter rows, the tabs at eight. */
+   spellbook block above records. Armor joined it on 2026-11-20, when the
+   Shield box made its counters eleven: the same six counter rows, the tabs in
+   the eighth and last. */
 .plain-item.item-sheet-grid,
 .armor.item-sheet-grid {
     grid-template-rows: 46px 36px 36px 36px 36px 36px 36px 1fr;
-}
-
-.plain-item.item-sheet-grid .item-sheet-section-tabs,
-.armor.item-sheet-grid .item-sheet-section-tabs {
-    grid-row-start: 8;
-    grid-row-end: 8;
 }
 
 /* A bound page's row sits indented under its Grimoire — the grouping is done in
@@ -1205,15 +1150,6 @@
     padding-right: 0.5rem;
 }
 
-.container.item-sheet-grid {
-    grid-template-rows: 46px 36px 46px 1fr;
-}
-
-.container.item-sheet-grid .item-sheet-section-tabs {
-    grid-row-start: 4;
-    grid-row-end: 4;
-}
-
 /* Transport item sheet: five fields (Type / Slots / Bulky / Slow / Cost) were
    crammed into tight 36px rows beside the portrait. Give them taller rows and a
    roomier gap so the form breathes; the portrait spans the field rows and the
@@ -1225,11 +1161,6 @@
 
 .transport.item-sheet-grid .item-sheet-section-portrait {
     grid-row: 1 / 5;
-}
-
-.transport.item-sheet-grid .item-sheet-section-tabs {
-    grid-row-start: 5;
-    grid-row-end: 5;
 }
 
 .weapon-desc-divider {
@@ -1325,9 +1256,10 @@
    It reads in the FAILURE colour (user ask, 2026-08-07) so the three
    consequential-damage surfaces in the log agree: the word "Fail" on a save
    card, this control, and the Mark Critical Damage button below all use the same
-   token. --color-level-error is Foundry's own and is constant across light and
-   dark, so it reads on either theme -- do NOT "simplify" it to #ce0707, which
-   would only be right for whichever theme it was checked against. */
+   token. --color-level-error is Foundry's own, declared once on body and not
+   flipped by either scheme, so it reads on either theme. Keep the var() rather
+   than writing #ce0707 in: the fallback is core's value today, and the var()
+   keeps the colour following core's if core ever changes it. */
 .chat-message .apply-dmg {
     display: inline-flex;
     align-items: center;
@@ -1501,8 +1433,9 @@
 }
 
 /* The item-offer card (module/item-offer.js). Layout only -- the tile is
-   core's parchment in both client themes, so the one colour here is pinned
-   dark like every other chat-only rule (the whisper-token doctrine). */
+   core's parchment in both client themes, so the one colour here is a pinned
+   -chat token (the whisper-token doctrine: it follows the tile, not the
+   theme). */
 .chat-message .cairn-offer-card .cairn-offer-body {
     display: flex;
     align-items: center;
@@ -1516,7 +1449,7 @@
 }
 .chat-message .cairn-offer-card .cairn-offer-state {
     font-style: italic;
-    color: rgba(0, 0, 0, 0.6);
+    color: var(--ab-offer-state-chat);
     margin-top: 4px;
 }
 .chat-message .cairn-offer-card .cairn-offer-actions {
@@ -1734,8 +1667,11 @@
 
    The panic note sits under the Damage field it is about to override, quiet
    rather than alarming: the field is still editable and the value still matters
-   for the next attack, so this states a rule rather than reporting an error. */
-.cairn-improvised-panic {
+   for the next attack, so this states a rule rather than reporting an error.
+   The Attack window's own two notes, its panic note and "Hands full" (below),
+   wear the same face. */
+.cairn-improvised-panic,
+.cairn-attack-dialog :is(.cairn-attack-panic, .cairn-attack-hands) {
     margin: 4px 0 0;
     font-size: var(--font-size-12);
     color: var(--ab-muted);
@@ -1754,7 +1690,7 @@
 .cairn-attack-dialog .cairn-attack-weapon { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .cairn-attack-dialog .cairn-attack-weapon input { margin: 0; flex: 0 0 auto; }
 .cairn-attack-dialog .cairn-attack-weapon strong { flex: 1 1 auto; }
-.cairn-attack-dialog .cairn-attack-die { color: var(--ab-muted); font-family: var(--font-mono, monospace); }
+.cairn-attack-dialog .cairn-attack-die { color: var(--ab-muted); font-family: var(--font-monospace, monospace); }
 /* The improvised fields: one grid, the labels' column as wide as its longest
    label, so "What are you attacking with?" stays on one line and both inputs
    share a left edge (user ask 2026-11-20). The form-groups dissolve into it;
@@ -1767,7 +1703,6 @@
 .cairn-attack-dialog .cairn-attack-improvised > .form-group > label { white-space: nowrap; }
 .cairn-attack-dialog .cairn-attack-improvised > :not(.form-group) { grid-column: 1 / -1; }
 .cairn-attack-dialog .cairn-attack-quality { margin: 4px 0 0; }
-.cairn-attack-dialog .cairn-attack-panic { margin: 4px 0 0; font-size: var(--font-size-12); color: var(--ab-muted); }
 /* Which light to hold (askWhichLight, 2026-11-20): one row per light — the
    radio, the name, its radius — in the Attack window's weapon-row shape. */
 .cairn-hold-picker .cairn-light-prompt { margin: 0 0 6px; }
@@ -1775,9 +1710,9 @@
 .cairn-hold-picker .cairn-light-choice input { margin: 0; flex: 0 0 auto; }
 .cairn-hold-picker .cairn-light-choice strong { flex: 1 1 auto; }
 .cairn-hold-picker .cairn-light-radius { flex: 0 0 auto; font-size: var(--font-size-12); color: var(--ab-muted); white-space: nowrap; }
-/* The shield hacks (2026-11-20): "Hands full"'s note, as the panic note, and
-   "Add the shield (d4)" under the weapon list. */
-.cairn-attack-dialog .cairn-attack-hands { margin: 4px 0 0; font-size: var(--font-size-12); color: var(--ab-muted); }
+/* The shield hacks (2026-11-20): "Add the shield (d4)" under the weapon list.
+   Their "Hands full" note shares the panic notes' rule, under the improvised
+   dialog above. */
 .cairn-attack-dialog .cairn-attack-addshield { display: flex; align-items: center; gap: 8px; margin: 2px 0 0 24px; cursor: pointer; }
 .cairn-attack-dialog .cairn-attack-addshield[hidden] { display: none; }
 .cairn-attack-dialog .cairn-attack-addshield input { margin: 0; flex: 0 0 auto; }
@@ -2325,8 +2260,23 @@ textarea.omen-input {
 }
 
 /* The background name reads as a header, matching the size of the free-text
-   .background-input it replaces on a hand-made character. */
-.background-name {
+   .background-input it replaces on a hand-made character, and a "Background:"
+   label precedes it. Barebones' two failed-career lines under it (Failed
+   Career, Failed Career Item) wear the same two rules: the earlier 15px/13px
+   "quieting" of those lines was overruled 2026-08-08 by the user with all
+   three on screen -- they read as one block, so they size as one. The greyed
+   labels keep the label/value distinction.
+
+   17px is still live: .background-label is also the label on the npc sheet's
+   head lines (Role, Career, Background, Kind, Faction, Day rate), and nothing
+   resizes it there. On the character sheet all three lines are 15px: the
+   Background line went to the identity labels' size in round 4 and the
+   failed-career lines followed it (the `.cairn-character-sheet
+   .background-line` and `.failed-career-block` rules near the end of this
+   file). */
+.background-name,
+.failed-career-name,
+.failed-career-item-name {
     flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
@@ -2337,8 +2287,9 @@ textarea.omen-input {
     font-variant: small-caps;
 }
 
-/* Barebones: a "Background:" label precedes the (pickable) background name. */
-.background-label {
+.background-label,
+.failed-career-label,
+.failed-career-item-label {
     flex: 0 0 auto;
     font-family: "Alegreya", Times, "Times New Roman", Georgia, serif;
     font-size: 17px;
@@ -2663,11 +2614,6 @@ textarea.omen-input {
     -moz-appearance: textfield;
     appearance: textfield;
 }
-.stat-input::-webkit-outer-spin-button,
-.stat-input::-webkit-inner-spin-button {
-    -webkit-appearance: none;
-    margin: 0;
-}
 
 /* Armor is editable (override). Numeric, no spinners; an active override shows
    amber, with a reset-to-auto icon beside it. */
@@ -2677,6 +2623,11 @@ textarea.omen-input {
     -moz-appearance: textfield;
     appearance: textfield;
 }
+
+/* No spinners on either of the two above in Chromium and WebKit, which draw
+   them as these pseudo-elements. */
+.stat-input::-webkit-outer-spin-button,
+.stat-input::-webkit-inner-spin-button,
 .armor-input::-webkit-outer-spin-button,
 .armor-input::-webkit-inner-spin-button {
     -webkit-appearance: none;
@@ -2718,21 +2669,23 @@ textarea.omen-input {
     font-weight: bold;
 }
 
-/* The Warden's Damage dialog: the dice builder under the Damage field. It
-   wears the core dialog skin; these rules are layout plus a disabled state,
-   no colours of their own (docs/theming.md — inherit, don't restate). */
-.cairn-warden-damage .wd-dice-builder {
+/* The Dashboard's Damage page: the dice builder under the Damage field
+   (buildDiceBuilder in utils.js; the page was the Warden's Damage dialog until
+   2026-11-21). Its buttons wear core's skin; these rules are layout plus a
+   disabled state, no colours of their own (docs/theming.md — inherit, don't
+   restate). */
+.cairn-dashboard .wd-dice-builder {
     display: flex;
     flex-direction: column;
     gap: 4px;
     margin: 2px 0 6px;
 }
-.cairn-warden-damage .wd-dice-row {
+.cairn-dashboard .wd-dice-row {
     display: flex;
     gap: 4px;
 }
-.cairn-warden-damage .wd-die,
-.cairn-warden-damage .wd-clear {
+.cairn-dashboard .wd-die,
+.cairn-dashboard .wd-clear {
     flex: 1;
     display: inline-flex;
     align-items: center;
@@ -2743,19 +2696,19 @@ textarea.omen-input {
     line-height: 1.6;
 }
 /* ✕ is an action on the field, not a die — it never stretches like one. */
-.cairn-warden-damage .wd-clear { flex: 0 0 2.2em; }
-.cairn-warden-damage .wd-die[disabled],
-.cairn-warden-damage .wd-mode-row input[disabled],
-.cairn-warden-damage .wd-mode-row input[disabled] + span {
+.cairn-dashboard .wd-clear { flex: 0 0 2.2em; }
+.cairn-dashboard .wd-die[disabled],
+.cairn-dashboard .wd-mode-row input[disabled],
+.cairn-dashboard .wd-mode-row input[disabled] + span {
     opacity: 0.4;
     cursor: default;
 }
-.cairn-warden-damage .wd-mode-row {
+.cairn-dashboard .wd-mode-row {
     display: flex;
     gap: 14px;
     align-items: center;
 }
-.cairn-warden-damage .wd-mode-row label {
+.cairn-dashboard .wd-mode-row label {
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -2888,8 +2841,13 @@ ol.combat-tracker li.combatant.cairn-drop-below {
     font-family: var(--font-body);
 }
 
-/* Footer hint, shown only when drag-to-reorder is enabled. */
-.cairn-reorder-hint {
+/* The two footer hints under an item list: drag-to-reorder, shown only when
+   reordering is enabled, and the one explaining the grant-source chips, shown
+   only when those tags are. One face for both. Each is padded to stand clear
+   of the item rows on its own; the grant hint tightens when it trails the
+   reorder hint, so the two footer lines group together. */
+.cairn-reorder-hint,
+.cairn-grant-hint {
     display: none;
     padding: 8px 4px 2px;
     font-size: 12px;
@@ -2899,27 +2857,13 @@ ol.combat-tracker li.combatant.cairn-drop-below {
 .cairn-reorder-enabled .cairn-reorder-hint {
     display: block;
 }
-.cairn-reorder-hint i {
-    opacity: 0.7;
-    margin-right: 3px;
-}
-
-/* Footer hint explaining the grant-source chips, shown only when those tags are
-   enabled. Padded to stand clear of the item rows on its own; tightened when it
-   trails the reorder hint so the two footer lines group together. */
-.cairn-grant-hint {
-    display: none;
-    padding: 8px 4px 2px;
-    font-size: 12px;
-    font-style: italic;
-    color: var(--ab-muted);
-}
 .cairn-grant-tags-enabled .cairn-grant-hint {
     display: block;
 }
 .cairn-reorder-enabled .cairn-grant-hint {
     padding-top: 2px;
 }
+.cairn-reorder-hint i,
 .cairn-grant-hint i {
     opacity: 0.7;
     margin-right: 3px;
@@ -2943,7 +2887,10 @@ ol.combat-tracker li.combatant.cairn-drop-below {
 
 /* Random-portrait die, overlaid bottom-right on the portrait. Gated by
    generationEnabled in the template, matching the background roller. The
-   pick-list twin (2026-09-03) shares the badge. */
+   pick-list twin (2026-09-03) shares the badge. Its colours are literal on
+   purpose: the badge carries its own ground (black) and ink and border
+   (white), so it reads on a portrait in either scheme, the self-contained
+   pair docs/theming.md allows ("Adding a colour", rule 1). */
 .portrait-roll,
 .portrait-pick {
     position: absolute;
@@ -4045,14 +3992,16 @@ ol.combat-tracker li.combatant.cairn-drop-below {
    what makes this window safe to resize where Mythic Bastionland's fixed
    twelve-column equivalent is not. Narrow it and the buttons re-column.
 
-   The window-content's one child is `.cairn-dashboard-inner`, because an
-   ApplicationV2 part must render exactly ONE root element — several and the
-   render throws and the window never opens. So the restored
-   `.cairn.sheet .window-content > * { flex: 1 }` lands on the wrapper, which
-   is what we want, and the wrapper is the flex column that lays out the four
-   bands. The BODY takes the slack and the scrolling; the tabs, the visibility
-   row keep their natural height, so they stay put while
-   the panel scrolls under them. */
+   Every page is a part, and an ApplicationV2 part must render exactly ONE
+   root element — several and the render throws and the window never opens.
+   The Tables page's root is `.cairn-dashboard-inner`. The restored
+   `.cairn.sheet .window-content > * { flex: 1 }` lands on every part's root,
+   this wrapper included, which is what we want here (the time band above it
+   is a part of its own and pins itself `flex: 0 0 auto`, see
+   `.cairn-dashboard-time`). The wrapper is the flex column that lays out the
+   three bands. The BODY takes the slack and the scrolling; the tabs and the
+   visibility row keep their natural height, so they stay put while the panel
+   scrolls under them. */
 .cairn-dashboard .cairn-dashboard-inner {
     display: flex;
     flex-direction: column;
@@ -4115,15 +4064,26 @@ ol.combat-tracker li.combatant.cairn-drop-below {
     line-height: 1.2;
 }
 
-.cairn-dashboard .cairn-dashboard-grid button > i {
+/* The glyph box, here and in the clock band (further down): its three quiet
+   lines (watch, season, today's weather) and its controls start their labels
+   at one x the same way. */
+.cairn-dashboard .cairn-dashboard-grid button > i,
+.cairn-dashboard .cairn-time-watch > i,
+.cairn-dashboard .cairn-time-season > i,
+.cairn-dashboard .cairn-time-today-weather > i,
+.cairn-dashboard .cairn-time-controls button > i,
+.cairn-dashboard .cairn-time-say-weather > i {
     flex: 0 0 1.1em;
     width: 1.1em;
     text-align: center;
 }
 
 /* Labels WRAP rather than truncate: a hidden half-label is worse than a taller
-   row, and the pair stretches so the two halves still read as one control. */
-.cairn-dashboard .cairn-dashboard-grid button > span {
+   row, and the pair stretches so the two halves still read as one control.
+   The clock band's controls wrap theirs the same way. */
+.cairn-dashboard .cairn-dashboard-grid button > span,
+.cairn-dashboard .cairn-time-controls button > span,
+.cairn-dashboard .cairn-time-say-weather > span {
     flex: 1 1 auto;
     min-width: 0;
     white-space: normal;
@@ -4299,27 +4259,29 @@ ol.combat-tracker li.combatant.cairn-drop-below {
 /* The footer that opened Warden's Damage and the Party sheet went with them
    onto the rail (2026-11-21). */
 
-/* ---- The Warden's Party sheet (2026-11-21) --------------------------------
-   One table, one row per PC, in marching order. The window-content's single
-   child is `.cairn-party-inner`; the SCROLL box inside it takes both
-   directions, so a narrowed window scrolls the table rather than wrapping
-   twenty-two columns into a ragged block, and the header row stays pinned
+/* ---- The Dashboard's Party page (2026-11-21) ------------------------------
+   One table, one row per member of the Party folder (a character, or an NPC
+   or hireling filed there), in marching order (the Party sheet's own window
+   until the Dashboard took it in, the same day). The page's root is
+   `.cairn-party-inner`; the SCROLL box inside it takes both directions, so a
+   narrowed window scrolls the table rather than wrapping twenty-two columns
+   into a ragged block, and the header row stays pinned
    while the rows scroll under it. The header sits on the black label bar the
    sheets use, which is opaque in both schemes — a sticky header over a
    translucent wash would show the rows through it. */
-.cairn-party-sheet .cairn-party-inner {
+.cairn-dashboard .cairn-party-inner {
     display: flex;
     flex-direction: column;
     min-height: 0;
 }
 
-.cairn-party-sheet .cairn-party-scroll {
+.cairn-dashboard .cairn-party-scroll {
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
 }
 
-.cairn-party-sheet .cairn-party-table {
+.cairn-dashboard .cairn-party-table {
     width: 100%;
     margin: 0;
     /* LOAD-BEARING. Core gives every <table> `overflow: hidden`, which makes
@@ -4332,7 +4294,7 @@ ol.combat-tracker li.combatant.cairn-drop-below {
     font-size: var(--font-size-13, 13px);
 }
 
-.cairn-party-sheet .cairn-party-table th {
+.cairn-dashboard .cairn-party-table th {
     position: sticky;
     top: 0;
     z-index: 1;
@@ -4345,35 +4307,35 @@ ol.combat-tracker li.combatant.cairn-drop-below {
     white-space: nowrap;
 }
 
-.cairn-party-sheet .cairn-party-table td {
+.cairn-dashboard .cairn-party-table td {
     padding: 3px 6px;
     border-bottom: 1px solid var(--ab-hairline);
     white-space: nowrap;
     vertical-align: middle;
 }
 
-.cairn-party-sheet .cairn-party-table tbody tr:nth-child(even) td {
+.cairn-dashboard .cairn-party-table tbody tr:nth-child(even) td {
     background: var(--ab-wash);
 }
 
-.cairn-party-sheet .cairn-party-table .cairn-party-num {
+.cairn-dashboard .cairn-party-table .cairn-party-num {
     text-align: center;
     font-variant-numeric: tabular-nums;
 }
 
-.cairn-party-sheet .cairn-party-order {
+.cairn-dashboard .cairn-party-order {
     cursor: grab;
     color: var(--ab-muted);
 }
 
-.cairn-party-sheet .cairn-party-name a {
+.cairn-dashboard .cairn-party-name a {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     font-weight: bold;
 }
 
-.cairn-party-sheet .cairn-party-name img {
+.cairn-dashboard .cairn-party-name img {
     width: 28px;
     height: 28px;
     object-fit: cover;
@@ -4382,24 +4344,24 @@ ol.combat-tracker li.combatant.cairn-drop-below {
 }
 
 /* A zero is a non-answer: muted, so the counts that matter stand out. */
-.cairn-party-sheet .cairn-party-none {
+.cairn-dashboard .cairn-party-none {
     color: var(--ab-faint);
 }
 
 /* COLOUR DOES THE WARNING (user rulings 2026-11-21); `rowFor` decides the
    tone, these only paint it. Listed AFTER `.cairn-party-none` so a tone wins
    over the muted zero where both apply. */
-.cairn-party-sheet .cairn-party-tone-alert {
+.cairn-dashboard .cairn-party-tone-alert {
     color: var(--ab-peril);
     font-weight: bold;
 }
 
-.cairn-party-sheet .cairn-party-tone-warn {
+.cairn-dashboard .cairn-party-tone-warn {
     color: var(--ab-amber);
     font-weight: bold;
 }
 
-.cairn-party-sheet .cairn-party-tone-accent {
+.cairn-dashboard .cairn-party-tone-accent {
     color: var(--ab-accent);
     font-weight: bold;
 }
@@ -4407,12 +4369,12 @@ ol.combat-tracker li.combatant.cairn-drop-below {
 /* The light cell's icon (2026-11-21): the light's own game-icon as a mask in
    the cell's colour (teal while lit, the cell's ink otherwise). Lit, it is a
    bare button the Warden clicks to put it out. */
-.cairn-party-sheet .cairn-party-light { display: inline-flex; vertical-align: middle; }
-.cairn-party-sheet button.cairn-party-light {
+.cairn-dashboard .cairn-party-light { display: inline-flex; vertical-align: middle; }
+.cairn-dashboard button.cairn-party-light {
     width: auto; height: auto; min-height: 0; padding: 0; margin: 0; line-height: 1;
     background: none; border: none; box-shadow: none; color: inherit; cursor: pointer;
 }
-.cairn-party-sheet .cairn-party-light-icon {
+.cairn-dashboard .cairn-party-light-icon {
     display: block; width: 18px; height: 18px; background-color: currentColor;
     -webkit-mask: var(--light-icon) center / contain no-repeat;
     mask: var(--light-icon) center / contain no-repeat;
@@ -4423,7 +4385,7 @@ ol.combat-tracker li.combatant.cairn-drop-below {
    number on alert (Fatigue, no rations; round 3). The outline is
    `currentColor`, so a box takes its cell's tone — teal Fatigue, red rations
    — and a condition takes the peril red it sets for itself. */
-.cairn-party-sheet :is(.cairn-party-condition, .cairn-party-box) {
+.cairn-dashboard :is(.cairn-party-condition, .cairn-party-box) {
     display: inline-block;
     min-width: 1.5em;
     padding: 0 2px;
@@ -4434,7 +4396,7 @@ ol.combat-tracker li.combatant.cairn-drop-below {
     text-align: center;
 }
 
-.cairn-party-sheet .cairn-party-condition {
+.cairn-dashboard .cairn-party-condition {
     margin-right: 3px;
     color: var(--ab-peril);
 }
@@ -4444,40 +4406,40 @@ ol.combat-tracker li.combatant.cairn-drop-below {
    every table fits on one line — measured: the probe's planted names made
    the table 1308px where CT 123's party made it 1235. Letting the words wrap
    brings the table's minimum down to its longest word per column. */
-.cairn-party-sheet .cairn-party-table td.cairn-party-wrap {
+.cairn-dashboard .cairn-party-table td.cairn-party-wrap {
     white-space: normal;
     min-width: 60px;
 }
 
-.cairn-party-sheet .cairn-party-notes {
+.cairn-dashboard .cairn-party-notes {
     min-width: 170px;
     width: 100%;
 }
 
-.cairn-party-sheet .cairn-party-notes input {
+.cairn-dashboard .cairn-party-notes input {
     width: 100%;
     min-width: 150px;
 }
 
-.cairn-party-sheet tr.cairn-dragging td {
+.cairn-dashboard tr.cairn-dragging td {
     opacity: 0.5;
 }
 
-.cairn-party-sheet tr.cairn-drop-target td {
+.cairn-dashboard tr.cairn-drop-target td {
     border-top: 2px solid var(--ab-accent);
 }
 
 /* The tick column and the bulk buttons over the table (2026-11-21). The row
    of buttons keeps its natural height above the scrolling table and wraps in
    a narrowed window; disabled until a row is ticked (core's disabled skin). */
-.cairn-party-sheet .cairn-party-pick {
+.cairn-dashboard .cairn-party-pick {
     width: 28px;
     text-align: center;
 }
-.cairn-party-sheet .cairn-party-pick input {
+.cairn-dashboard .cairn-party-pick input {
     margin: 0;
 }
-.cairn-party-sheet .cairn-party-bulk {
+.cairn-dashboard .cairn-party-bulk {
     flex: 0 0 auto;
     display: flex;
     flex-wrap: wrap;
@@ -4485,17 +4447,17 @@ ol.combat-tracker li.combatant.cairn-drop-below {
     gap: 6px;
     margin-bottom: 6px;
 }
-.cairn-party-sheet .cairn-party-bulk-label {
+.cairn-dashboard .cairn-party-bulk-label {
     font-weight: bold;
 }
-.cairn-party-sheet .cairn-party-bulk button {
+.cairn-dashboard .cairn-party-bulk button {
     flex: 0 0 auto;
     width: auto;
     margin: 0;
     padding: 0 8px;
     gap: 4px;
 }
-.cairn-party-sheet .cairn-party-drop-hint {
+.cairn-dashboard .cairn-party-drop-hint {
     margin-left: auto;
     color: var(--ab-muted);
     font-size: var(--font-size-13, 13px);
@@ -4528,52 +4490,52 @@ ol.combat-tracker li.combatant.cairn-drop-below {
 }
 
 /* The Damage page: the dialog's fields, then Roll at the foot. */
-.cairn-warden-damage .cairn-damage-page {
+.cairn-dashboard .cairn-damage-page {
     display: flex;
     flex-direction: column;
     gap: 6px;
     min-height: 0;
 }
-.cairn-warden-damage .cairn-damage-fields {
+.cairn-dashboard .cairn-damage-fields {
     display: flex;
     flex-direction: column;
     gap: 6px;
 }
-.cairn-warden-damage .cairn-damage-fields > p {
+.cairn-dashboard .cairn-damage-fields > p {
     margin: 0 0 4px;
 }
 /* "Who takes it" (2026-11-21): the rows are the picker's (above); the list
    takes the page's slack and scrolls on a crowded scene, so Roll stays put. */
-.cairn-warden-damage .cairn-damage-page > .cairn-damage-targets {
+.cairn-dashboard .cairn-damage-page > .cairn-damage-targets {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
     border-top: 1px solid var(--ab-line);
     padding-top: 4px;
 }
-.cairn-warden-damage .cairn-damage-targets > .cairn-damage-targets-head {
+.cairn-dashboard .cairn-damage-targets > .cairn-damage-targets-head {
     margin: 0;
     font-weight: 700;
 }
-.cairn-warden-damage .cairn-damage-targets > .cairn-damage-targets-none {
+.cairn-dashboard .cairn-damage-targets > .cairn-damage-targets-none {
     margin: 4px 0 0;
     color: var(--ab-muted);
     font-style: italic;
 }
-.cairn-warden-damage .cairn-damage-footer {
+.cairn-dashboard .cairn-damage-footer {
     display: flex;
     margin-top: auto;
     padding-top: 6px;
     border-top: 1px solid var(--ab-line);
 }
-.cairn-warden-damage .cairn-damage-footer button {
+.cairn-dashboard .cairn-damage-footer button {
     flex: 1 1 auto;
     margin: 0;
 }
 /* The red splat (2026-11-21, user ask): Roll damage's burst and the Damage
    page's tab on the Dashboard's rail, in the peril colour the sheets' Attack
    burst wears, so a splat means damage wherever it shows. */
-.cairn-warden-damage .cairn-damage-footer button[data-action="rollDamage"] > i,
+.cairn-dashboard .cairn-damage-footer button[data-action="rollDamage"] > i,
 .cairn.cairn-dashboard > .window-content > nav.cairn-tab-rail button[data-tab="damage"] i {
     color: var(--ab-peril);
 }
@@ -4630,8 +4592,8 @@ ol.combat-tracker li.combatant.cairn-drop-below {
 }
 
 /* The three quiet lines. The glyph sits in a fixed box so all three labels
-   start at the same x — the same trick the button grid uses, and what makes a
-   stack read as a stack rather than as three unrelated rows. */
+   start at the same x — the button grid's own rule, which names these too, and
+   what makes a stack read as a stack rather than as three unrelated rows. */
 .cairn-dashboard .cairn-time-watch,
 .cairn-dashboard .cairn-time-season,
 .cairn-dashboard .cairn-time-today-weather {
@@ -4643,16 +4605,9 @@ ol.combat-tracker li.combatant.cairn-drop-below {
     color: var(--ab-muted);
 }
 
-.cairn-dashboard .cairn-time-watch > i,
-.cairn-dashboard .cairn-time-season > i,
-.cairn-dashboard .cairn-time-today-weather > i {
-    flex: 0 0 1.1em;
-    width: 1.1em;
-    text-align: center;
-}
-
 /* The controls reflow the way the table grids do, so a narrowed window
-   re-columns them instead of scrolling sideways. */
+   re-columns them instead of scrolling sideways. Their glyphs and labels take
+   the button grid's rules. */
 .cairn-dashboard .cairn-time-controls {
     display: flex;
     flex-wrap: wrap;
@@ -4672,21 +4627,6 @@ ol.combat-tracker li.combatant.cairn-drop-below {
     padding: 4px 8px;
     text-align: left;
     line-height: 1.2;
-}
-
-.cairn-dashboard .cairn-time-controls button > i,
-.cairn-dashboard .cairn-time-say-weather > i {
-    flex: 0 0 1.1em;
-    width: 1.1em;
-    text-align: center;
-}
-
-.cairn-dashboard .cairn-time-controls button > span,
-.cairn-dashboard .cairn-time-say-weather > span {
-    flex: 1 1 auto;
-    min-width: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
 }
 
 .cairn-dashboard .cairn-time-weather {
@@ -5803,8 +5743,10 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
     display: flex; flex-direction: column; gap: 6px;
     font-family: "Alegreya", Times, "Times New Roman", Georgia, serif; font-size: 16px;
 }
-.cairn-character-sheet .cairn-band .band-row { display: flex; align-items: center; gap: 8px; }
-.cairn-character-sheet .cairn-band .band-label { flex: 0 0 84px; margin: 0; font-weight: bold; font-variant: small-caps; }
+/* A row and its label, shared with .cairn-states (Deprived and Panicked,
+   further down), whose two boxes line up on the one label width. */
+.cairn-character-sheet :is(.cairn-band, .cairn-states) .band-row { display: flex; align-items: center; gap: 8px; }
+.cairn-character-sheet :is(.cairn-band, .cairn-states) .band-label { flex: 0 0 84px; margin: 0; font-weight: bold; font-variant: small-caps; }
 .cairn-character-sheet .cairn-band .gold-input { width: 96px; text-align: right; font-size: 16px; }
 /* The trait sentence, first in the left column: under the full-width rule
    and above STR (round 4, user ask 2026-11-19; under Gold in round 3), in
@@ -5932,13 +5874,12 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
 .cairn-character-sheet .cairn-vital-buttons .cairn-attack-button i { color: var(--ab-peril); }
 
 /* Deprived over Panicked, in the vitals column between HP and Slots
-   (user ask 2026-11-19). One label width, so the two boxes line up. */
+   (user ask 2026-11-19). Its rows and labels share the band's rule (above):
+   one label width, so the two boxes line up. */
 .cairn-character-sheet .cairn-states {
     display: flex; flex-direction: column; gap: 4px;
     font-family: "Alegreya", Times, "Times New Roman", Georgia, serif; font-size: 16px;
 }
-.cairn-character-sheet .cairn-states .band-row { display: flex; align-items: center; gap: 8px; }
-.cairn-character-sheet .cairn-states .band-label { flex: 0 0 84px; margin: 0; font-weight: bold; font-variant: small-caps; }
 .cairn-character-sheet .cairn-states .deprived-check,
 .cairn-character-sheet .cairn-states .panicked-check { margin: 0; }
 
