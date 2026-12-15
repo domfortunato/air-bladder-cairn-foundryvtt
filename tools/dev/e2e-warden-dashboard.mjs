@@ -535,9 +535,11 @@ try {
   // The alias alone was never enough. `toMessage` merges `messageData` into
   // `ChatMessage.getSpeaker()` and `mergeObject` RECURSES, so overriding just
   // `alias` left `scene`, `token` and `actor` naming the token selected on the
-  // canvas. Two things read them: `localizeSpeakerName` resolves the token and
-  // rewrites the card header to ITS name (its token branch carries no
-  // name guard), and core enriches the description with
+  // canvas. Two things read them: the `renderChatMessageHTML` hook resolved
+  // the token and `localizeSpeakerName` rewrote the card header to ITS name
+  // (its token branch had no name guard then; since review #34 finding 242
+  // the token answers only while the alias is its own name), and core
+  // enriches the description with
   // `secrets: speakerActor?.isOwner`. So a Spanish client reading a Path
   // Difficulty card saw it headed "Goblin".
   //

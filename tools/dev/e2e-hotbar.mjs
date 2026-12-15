@@ -51,6 +51,13 @@
  * on a player character a Broken weapon is refused with "{name} is broken."
  * and a weapon Hands full blocks with the hack's own sentence; an intact one
  * with a hand free still rolls.
+ *
+ * Section 6 (refactor survey 2026-12-14, SHEETACT-4) reads what the damage card
+ * the button posts stores, which no leg read before (section 5 reads only its
+ * text and speaker): 6a its datums (the weapon's display
+ * name, data-panic, no data-unarmed, the quality kind, the maneuver datum, the
+ * Apply button's targets), and 6b that the sheet's own roller, given the same
+ * weapon and quality, stores the very same flavor and roll.
  */
 import { chromium } from "playwright";
 import { FOUNDRY_URL, VIEWPORT, dismissChrome, joinAs, joinAsGM, watchErrors, watchdog } from "./lib.mjs";
@@ -60,7 +67,7 @@ const ok = (l, d = "") => console.log(`  ok    ${l.padEnd(52)} ${d}`);
 const fail = (l, d = "") => { console.log(`  FAIL  ${l.padEnd(52)} ${d}`); failures++; };
 const check = (l, cond, d = "") => (cond ? ok(l, d) : fail(l, d));
 
-const dog = watchdog(240000, "hotbar");
+const dog = watchdog(300000, "hotbar");
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: VIEWPORT });
 const errors = watchErrors(page);
@@ -93,11 +100,15 @@ let fx = null;
 // finally by the ids planted here.
 let tokFx = null;
 try {
-  // A killed run's section-4c documents, found by their stamp: those are this
-  // probe's own, and nothing else in the world carries it.
+  // A killed run's stamped documents (section 4c's, and the actors and scenes
+  // of the later legs), and the cards those actors spoke, found by their
+  // stamp: those are this probe's own, and nothing else in the world carries it.
   await page.evaluate(async () => {
     const mine = (d) => d.getFlag("air-bladder", "probeFixture") === "e2e-hotbar";
-    for (const d of [...game.journal.filter(mine), ...game.items.filter(mine)]) await d.delete();
+    const speakers = new Set(game.actors.filter(mine).map((a) => a.id));
+    for (const m of game.messages.filter((x) => speakers.has(x.speaker?.actor))) await m.delete();
+    for (const d of [...game.journal.filter(mine), ...game.items.filter(mine), ...game.actors.filter(mine),
+      ...game.scenes.filter(mine)]) await d.delete();
   });
   fx = await page.evaluate(async () => {
     const ActorImpl = CONFIG.Actor.documentClass;
@@ -554,6 +565,296 @@ try {
   check("...and that its actor no longer exists once the token is",
     tokenGone.posted === 0 && (tokenGone.warns ?? []).includes(gone.wantActor), `${JSON.stringify(tokenGone)} want=${JSON.stringify(gone.wantActor)}`);
 
+  /* ---------- 6. the damage card the button posts (refactor survey) ---- */
+  // Refactor survey 2026-12-14, SHEETACT-4: the roll and the card are being
+  // folded into one poster that the sheet's rollers and this macro share, and
+  // no leg read what the macro's card stores. A weapon is rolled through
+  // rollItemMacro on a world character and on a world monster, four times:
+  //   A  the character, Enhanced, the maneuver option on, one foe targeted;
+  //   B  the character, Standard, the option off, nobody targeted;
+  //   C  the character panicked (never asked), two foes targeted;
+  //   D  the monster, Impaired, the option on, nobody targeted.
+  // 6a reads each card's stored flavor: data-weapon is the weapon's display
+  // name (a content overlay planted in page), data-panic 0 or 1 with the
+  // matching sentence, no data-unarmed (nor any other attribute on the label),
+  // the .dmg-quality kind, [data-maneuver] on a character's card while the
+  // option is on and never on a monster's, and .apply-dmg missing with nobody
+  // targeted (the null that draws no Apply, where "" would draw an empty one)
+  // or carrying the user's targets joined by ";". 6b rolls the same weapon at
+  // the same quality through the sheet's own roller (a character's row opens
+  // the Attack window, a monster's the quality dialog) and the two cards must
+  // store the same flavor, byte for byte, and the same roll. The settings are
+  // shadowed in page, never written; RNG is pinned for each roll alone; the
+  // overlay, the targets and the shadows are put back from the leg's finally,
+  // and the planted documents and their cards are removed from the probe's.
+  console.log("\nthe damage card the button posts, beside the sheet's");
+  const cardFx = await page.evaluate(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const stamp = { "air-bladder": { probeFixture: "e2e-hotbar" } };
+    const ActorImpl = getDocumentClass("Actor");
+    const pc = await ActorImpl.create({
+      name: "ZZ Hot Card PC", type: "character", flags: stamp,
+      items: [{ name: "ZZ Hot Card Blade", type: "weapon", system: { damageFormula: "1d6", equipped: true } }],
+    }, { abNoStatusCard: true });
+    const monster = await ActorImpl.create({
+      name: "ZZ Hot Card Monster", type: "npc", system: { role: "monster" }, flags: stamp,
+      items: [{ name: "ZZ Hot Card Claw", type: "weapon", system: { damageFormula: "1d6", equipped: true } }],
+    }, { abNoStatusCard: true });
+    const foe = await ActorImpl.create({ name: "ZZ Hot Card Foe", type: "npc", system: { role: "monster" }, flags: stamp },
+      { abNoStatusCard: true });
+    const scene = await Scene.create({ name: "ZZ Hotbar Card scene", width: 1000, height: 1000, flags: stamp });
+    await scene.view();
+    for (let i = 0; i < 100 && !(canvas.ready && canvas.scene?.id === scene.id); i++) await sleep(100);
+    // One create each: a batch comes back in completion order, not as sent.
+    const [a] = await scene.createEmbeddedDocuments("Token", [await foe.getTokenDocument({ x: 100, y: 100 })]);
+    const [b] = await scene.createEmbeddedDocuments("Token", [await foe.getTokenDocument({ x: 300, y: 100 })]);
+    // Target only a DRAWN token: core's TokenLayer#animateTargets draws arrows
+    // on every targeted token each frame, and one targeted before its _draw
+    // reached `targetArrows` throws at Token._drawTargetArrows (dev:attack's
+    // setup has the whole story).
+    const drawn = () => !!(canvas.tokens.get(a.id)?.targetArrows && canvas.tokens.get(b.id)?.targetArrows);
+    for (let i = 0; i < 100 && !drawn(); i++) await sleep(100);
+    await sleep(100);
+    return {
+      pcId: pc.id, bladeId: pc.items.find((i) => i.name === "ZZ Hot Card Blade")?.id ?? null,
+      monsterId: monster.id, clawId: monster.items.find((i) => i.name === "ZZ Hot Card Claw")?.id ?? null,
+      sceneId: scene.id, tokA: a.id, tokB: b.id,
+      ready: canvas.scene?.id === scene.id && drawn(),
+    };
+  });
+  check("precondition: a viewed scene with two drawn foe tokens, a character and a monster each holding a weapon",
+    cardFx.ready && !!cardFx.bladeId && !!cardFx.clawId, JSON.stringify(cardFx));
+
+  const cards = await page.evaluate(async (fx) => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    // What a weapon's hotbar macro runs: its command calls game.cairn.rollItemMacro.
+    const rollItemMacro = game.cairn.rollItemMacro;
+    const i18n = await import(`/systems/${game.system.id}/module/i18n-content.js`);
+    const pc = game.actors.get(fx.pcId);
+    const monster = game.actors.get(fx.monsterId);
+    const shown = { blade: "ZZ Hoja de Carta", claw: "ZZ Garra de Carta" };
+    // The settings these rolls read, shadowed in page (never written): panic
+    // on (it bites only while the character's box is ticked), exploding off so
+    // every roll is one die, the two shield hacks off. A DOCUMENT request is
+    // never shadowed (review #27).
+    const S = { "use-panic": true, "maneuver-on-max-damage": true, "exploding-damage-dice": false,
+      "hands-full": false, "shield-weapon": false };
+    const origGet = game.settings.get;
+    const origRU = CONFIG.Dice.randomUniform;
+    game.settings.get = function (scope, key, ...rest) {
+      if (rest[0]?.document) return foundry.helpers.ClientSettings.prototype.get.call(this, scope, key, ...rest);
+      if (scope === "air-bladder" && key in S) return S[key];
+      return origGet.call(this, scope, key, ...rest);
+    };
+    // What a card stores, read off its flavor: the label's attributes and
+    // sentence, the quality line, the maneuver datum, the Apply button, and
+    // the roll beside it.
+    const read = (m) => {
+      if (!m) return { posted: false };
+      const div = document.createElement("div");
+      div.innerHTML = m.flavor ?? "";
+      const label = div.querySelector(".dmg-label");
+      const quality = div.querySelector(".dmg-quality");
+      const apply = div.querySelector(".apply-dmg");
+      const roll = m.rolls?.[0];
+      return {
+        posted: true,
+        flavor: m.flavor ?? null,
+        labelAttrs: label ? label.getAttributeNames().sort() : null,
+        weapon: label?.getAttribute("data-weapon") ?? null,
+        panic: label?.getAttribute("data-panic") ?? null,
+        line: label?.textContent.trim() ?? null,
+        quality: quality ? quality.getAttribute("data-quality") : null,
+        maneuver: !!div.querySelector('[data-maneuver="1"]'),
+        apply: !!apply,
+        targets: apply ? apply.getAttribute("data-targets") : null,
+        formula: roll?.formula ?? null, total: roll?.total ?? null, faces: roll?.dice?.[0]?.faces ?? null,
+      };
+    };
+    // Press `action` in the first new DialogV2 that offers it, and say which
+    // window it was.
+    const press = async (stale, action) => {
+      for (let i = 0; i < 40; i++) {
+        const d = [...foundry.applications.instances.values()].find((x) => !stale.has(x)
+          && x instanceof foundry.applications.api.DialogV2
+          && x.element?.querySelector(`footer button[data-action="${action}"]`));
+        if (d) {
+          const classes = [...d.element.classList];
+          d.element.querySelector(`footer button[data-action="${action}"]`).click();
+          return classes;
+        }
+        await sleep(100);
+      }
+      return null;
+    };
+    // One roll: `start` sets it going, and the card is the new message spoken
+    // for the roller. RNG pinned for this roll alone, at each die's maximum.
+    const rolled = async (actorId, start) => {
+      const before = new Set(game.messages.map((m) => m.id));
+      CONFIG.Dice.randomUniform = () => 0.0001;
+      try {
+        const how = await start();
+        let m = null;
+        for (let i = 0; i < 50 && !(m = game.messages.contents.find((x) => !before.has(x.id) && x.speaker?.actor === actorId)); i++) {
+          await sleep(100);
+        }
+        await sleep(300);
+        const out = { ...how, ...read(m) };
+        if (m) await m.delete();
+        return out;
+      } finally {
+        CONFIG.Dice.randomUniform = origRU;
+      }
+    };
+    const viaMacro = (actor, itemId, action) => rolled(actor.id, async () => {
+      const stale = new Set(foundry.applications.instances.values());
+      const pending = rollItemMacro(actor.id, itemId);
+      let dialog = null;
+      if (action) dialog = await press(stale, action);
+      else {
+        // Not meant to ask: give a window a moment to open anyway, and if one
+        // does, note its classes and close it, so "asked nothing" can fail.
+        for (let i = 0; i < 10 && dialog === null; i++) {
+          await sleep(100);
+          const d = [...foundry.applications.instances.values()].find((x) => !stale.has(x)
+            && x instanceof foundry.applications.api.DialogV2);
+          if (d) { dialog = [...(d.element?.classList ?? [])]; await d.close(); }
+        }
+      }
+      await Promise.race([pending, sleep(3000)]);
+      return { dialog };
+    });
+    const viaSheet = (actor, itemId, action) => rolled(actor.id, async () => {
+      const selector = `.cairn-items-list-row[data-item-id="${itemId}"] [data-action="rollDamage"]`;
+      let ctl = null;
+      for (let i = 0; i < 40 && !(ctl = actor.sheet.element?.querySelector?.(selector)); i++) await sleep(100);
+      if (!ctl) return { dialog: null, error: "no row roller" };
+      const stale = new Set(foundry.applications.instances.values());
+      ctl.click();
+      return { dialog: await press(stale, action) };
+    });
+    // Aim at exactly `ids`, in that order, and report what the user targets.
+    const aim = async (ids) => {
+      for (const t of [...game.user.targets]) t.setTarget(false, { releaseOthers: false });
+      ids.forEach((id, i) => canvas.tokens.get(id)?.setTarget(true, { releaseOthers: i === 0 }));
+      for (let i = 0; i < 20 && game.user.targets.size !== ids.length; i++) await sleep(50);
+      await sleep(100);
+      return Array.from(game.user.targets).map((t) => t.id);
+    };
+    const out = { runs: {} };
+    try {
+      // The overlay FIRST, so the rows the sheets draw are named through it,
+      // as the macro names its weapon (`itemNamespaces`).
+      i18n._setOverlay({ "item.name": { "ZZ Hot Card Blade": shown.blade, "ZZ Hot Card Claw": shown.claw } });
+      await pc.sheet.render(true);
+      for (let i = 0; i < 40 && !pc.sheet.element?.querySelector?.('.tab[data-tab="items"]'); i++) await sleep(100);
+      await pc.sheet.changeTab("items", "primary");
+      await monster.sheet.render(true);
+      for (let i = 0; i < 40 && !monster.sheet.element?.querySelector?.(".cairn-items-list-row"); i++) await sleep(100);
+      await sleep(300);
+
+      const A = { aimed: await aim([fx.tokA]) };
+      A.macro = await viaMacro(pc, fx.bladeId, "enhanced");
+      A.sheet = await viaSheet(pc, fx.bladeId, "enhanced");
+      out.runs.A = A;
+
+      S["maneuver-on-max-damage"] = false;
+      const B = { aimed: await aim([]) };
+      B.macro = await viaMacro(pc, fx.bladeId, "standard");
+      B.sheet = await viaSheet(pc, fx.bladeId, "standard");
+      out.runs.B = B;
+      S["maneuver-on-max-damage"] = true;
+
+      // Targeted B then A, the reverse of scene order: the card keeps the
+      // user's own order.
+      const C = { aimed: await aim([fx.tokB, fx.tokA]) };
+      await pc.update({ "system.panicked": true }, { abNoStatusCard: true });
+      await sleep(400);
+      C.macro = await viaMacro(pc, fx.bladeId, null);
+      C.sheet = await viaSheet(pc, fx.bladeId, "impaired");
+      await pc.update({ "system.panicked": false }, { abNoStatusCard: true });
+      out.runs.C = C;
+
+      const D = { aimed: await aim([]) };
+      D.macro = await viaMacro(monster, fx.clawId, "impaired");
+      D.sheet = await viaSheet(monster, fx.clawId, "impaired");
+      out.runs.D = D;
+
+      out.want = {
+        blade: shown.blade, claw: shown.claw,
+        line: game.i18n.format("CAIRN.RollingDmgWithWeapon", { weapon: shown.blade }),
+        linePanic: game.i18n.format("CAIRN.RollingDmgWithWeaponPanic", { weapon: shown.blade }),
+        lineClaw: game.i18n.format("CAIRN.RollingDmgWithWeapon", { weapon: shown.claw }),
+      };
+    } catch (e) {
+      out.err = e.stack ?? e.message;
+    } finally {
+      game.settings.get = origGet;
+      CONFIG.Dice.randomUniform = origRU;
+      i18n._setOverlay(null);
+      for (const t of [...game.user.targets]) t.setTarget(false, { releaseOthers: false });
+      try { await pc?.sheet?.close(); } catch { /* gone */ }
+      try { await monster?.sheet?.close(); } catch { /* gone */ }
+    }
+    return out;
+  }, cardFx);
+
+  check("the card legs ran to the end", !cards.err, cards.err ?? "");
+  const R = cards.runs ?? {};
+  const W = cards.want ?? {};
+  const mA = R.A?.macro ?? {}, mB = R.B?.macro ?? {}, mC = R.C?.macro ?? {}, mD = R.D?.macro ?? {};
+  const brief = (c) => JSON.stringify({ ...c, flavor: undefined });
+
+  // 6a. the macro's card
+  check("precondition: one foe targeted, then none, then both (B before A), then none",
+    JSON.stringify(R.A?.aimed) === JSON.stringify([cardFx.tokA]) && R.B?.aimed?.length === 0
+    && JSON.stringify(R.C?.aimed) === JSON.stringify([cardFx.tokB, cardFx.tokA]) && R.D?.aimed?.length === 0
+    && !!W.line && !W.line.startsWith("CAIRN.") && !W.linePanic?.startsWith("CAIRN."),
+    JSON.stringify({ aimed: [R.A?.aimed, R.B?.aimed, R.C?.aimed, R.D?.aimed], want: W }));
+  check("every macro roll posted a card",
+    [mA, mB, mC, mD].every((m) => m.posted), JSON.stringify([mA, mB, mC, mD].map((m) => m.posted ?? false)));
+  check("the macro asks with the quality dialog, and doesn't ask a panicked character at all",
+    [mA, mB, mD].every((m) => m.dialog?.includes("cairn-damage-quality") && !m.dialog.includes("cairn-attack-dialog"))
+    && mC.dialog === null,
+    JSON.stringify([mA, mB, mC, mD].map((m) => m.dialog ?? null)));
+  check("a macro card's data-weapon is the weapon's display name, under the attack line's sentence",
+    mA.weapon === W.blade && mA.line === W.line && mB.weapon === W.blade && mB.line === W.line
+    && mD.weapon === W.claw && mD.line === W.lineClaw,
+    `${brief(mA)} ${brief(mD)} want ${JSON.stringify(W)}`);
+  check("...data-panic 0, and 1 with the panic sentence for a panicked character",
+    mA.panic === "0" && mB.panic === "0" && mD.panic === "0"
+    && mC.panic === "1" && mC.weapon === W.blade && mC.line === W.linePanic,
+    `${brief(mC)} want ${JSON.stringify(W.linePanic)}`);
+  check("...and nothing else on the label: no data-unarmed, no pool, no hazard",
+    [mA, mB, mC, mD].every((m) => JSON.stringify(m.labelAttrs) === JSON.stringify(["class", "data-panic", "data-weapon"])),
+    JSON.stringify([mA, mB, mC, mD].map((m) => m.labelAttrs ?? null)));
+  check("the quality line's kind: enhanced, none for Standard, panic, impaired — each on its own die",
+    mA.quality === "enhanced" && mB.quality === null && mC.quality === "panic" && mD.quality === "impaired"
+    && mA.faces === 12 && mB.faces === 6 && mC.faces === 4 && mD.faces === 4,
+    JSON.stringify([mA, mB, mC, mD].map((m) => ({ quality: m.quality, faces: m.faces }))));
+  check("[data-maneuver] on a character's card with the maneuver option on, never with it off or on a monster's",
+    mA.maneuver === true && mC.maneuver === true && mB.maneuver === false && mD.maneuver === false,
+    JSON.stringify([mA, mB, mC, mD].map((m) => m.maneuver ?? null)));
+  check("Apply carries the one target, then the user's two joined by \";\" in their order, and is missing with nobody targeted",
+    mA.apply && mA.targets === cardFx.tokA && mC.apply && mC.targets === (R.C?.aimed ?? []).join(";")
+    && mB.apply === false && mB.targets === null && mD.apply === false && mD.targets === null,
+    JSON.stringify({ A: mA.targets, B: [mB.apply, mB.targets], C: mC.targets, wantC: (R.C?.aimed ?? []).join(";"),
+      D: [mD.apply, mD.targets] }));
+
+  // 6b. ...and the sheet's card for the same roll
+  const sA = R.A?.sheet ?? {}, sB = R.B?.sheet ?? {}, sC = R.C?.sheet ?? {}, sD = R.D?.sheet ?? {};
+  check("the sheet's rollers ask with their own windows: the Attack window on a character, the quality dialog on a monster",
+    [sA, sB, sC].every((s) => s.dialog?.includes("cairn-attack-dialog"))
+    && !!sD.dialog?.includes("cairn-damage-quality") && !sD.dialog.includes("cairn-attack-dialog"),
+    JSON.stringify([sA, sB, sC, sD].map((s) => s.dialog ?? s.error ?? null)));
+  for (const [k, what] of [["A", "Enhanced, one target"], ["B", "Standard, maneuver off"], ["C", "panicked, two targets"],
+    ["D", "a monster, Impaired"]]) {
+    const m = R[k]?.macro ?? {}, s = R[k]?.sheet ?? {};
+    check(`${what}: the sheet's card stores the macro's flavor, byte for byte, and the same roll`,
+      m.posted && s.posted && !!m.flavor && m.flavor === s.flavor && m.formula === s.formula && m.total === s.total,
+      `macro=${JSON.stringify(m.flavor)} ${m.formula}=${m.total} sheet=${JSON.stringify(s.flavor)} ${s.formula}=${s.total}`);
+  }
+
 } catch (e) {
   check("the probe ran to the end", false, e.message);
 } finally {
@@ -564,6 +865,23 @@ try {
       try { await game.actors.get(baseId)?.delete(); } catch { /* gone */ }
     }, tokFx).catch(() => {});
   }
+  // Section 6's scene and actors, found by their stamp so a throw mid-setup
+  // leaves nothing either. The targets are released first (a scene deleted
+  // under a targeted token throws in core's arrow drawing; dev:attack's
+  // cleanup has the story), then the cards those actors spoke, then them.
+  await page.evaluate(async () => {
+    const mine = (d) => d.getFlag("air-bladder", "probeFixture") === "e2e-hotbar";
+    for (const t of [...game.user.targets]) t.setTarget(false, { releaseOthers: false });
+    await new Promise((r) => setTimeout(r, 200));
+    const actors = game.actors.filter(mine);
+    const speakers = new Set(actors.map((a) => a.id));
+    for (const m of game.messages.filter((x) => speakers.has(x.speaker?.actor))) { try { await m.delete(); } catch { /* gone */ } }
+    for (const a of actors) {
+      try { await a.sheet?.close(); } catch { /* closed */ }
+      try { await a.delete(); } catch { /* gone */ }
+    }
+    for (const s of game.scenes.filter(mine)) { try { await s.delete(); } catch { /* gone */ } }
+  }).catch(() => {});
   if (fx) {
     /* ----------------------------------------------------------- teardown ---- */
     // Restore the bar to its SNAPSHOT and delete only the id DIFFERENCE. Never "the

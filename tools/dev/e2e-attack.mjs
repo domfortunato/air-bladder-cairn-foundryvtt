@@ -58,13 +58,26 @@
  *  13. (review #35) with a content overlay planted in-page, the window lists
  *      a weapon by its display name and the damage card names it so, as the
  *      row's roller did through 0.1.26.
+ *  16. (refactor survey 2026-12-14, RULES-11) WHO, in groups: with a second
+ *      character standing ahead of two foes on the scene, the picker lists
+ *      "No one in particular", then Foes, then Party, each in scene order and
+ *      named for its token, with only the current target selected.
+ *  17. (same) two current targets (the ally and a foe, the foe targeted
+ *      first) make one "current targets" choice, first and selected, naming
+ *      them in scene order; the one target is put back after.
+ *  18. (same) the improvised fields are the same two labelled inputs, in the
+ *      same markup, in the Attack window and an npc's Improvised Attack
+ *      dialog, panicked or not, the formula starting at 1d4; the Warden's
+ *      Damage page (buildForm) builds its labelled fields in the same shape.
  *
  * Both hacks, and the two combat options, are shadowed IN-PAGE for legs 11-12
  * (never written).
  *
- * use-panic is shadowed IN-PAGE for leg 7 only (never written), and both it and
- * the panicked flag are put back in its finally. Red-first: before the window the burst
- * opens the Improvised Attack dialog, and every leg fails.
+ * use-panic is shadowed IN-PAGE for the legs that need panic (7, 12b, 15 and
+ * 18; never written), and both it and the panicked flag are put back after
+ * each.
+ * Red-first: before the window the burst opens the Improvised Attack dialog,
+ * and every leg fails.
  */
 import { chromium } from "playwright";
 import { VIEWPORT, dismissChrome, joinAsGM, watchErrors, watchdog } from "./lib.mjs";
@@ -128,6 +141,9 @@ try {
 
     const pc = await Actor.create({ name: "ZZ Attack PC", type: "character", flags }, { abNoStatusCard: true });
     const foe = await Actor.create({ name: "ZZ Attack Foe", type: "npc", system: { role: "monster" }, flags }, { abNoStatusCard: true });
+    // Legs 16-17: a second character and a second foe on the scene.
+    const ally = await Actor.create({ name: "ZZ Attack Ally", type: "character", flags }, { abNoStatusCard: true });
+    const foe2 = await Actor.create({ name: "ZZ Attack Foe Two", type: "npc", system: { role: "monster" }, flags }, { abNoStatusCard: true });
     await pc.createEmbeddedDocuments("Item", [
       { name: "ZZ Blade", type: "item", system: { equipped: true, damageFormula: "1d6" } },
       { name: "ZZ Club", type: "item", system: { equipped: false, damageFormula: "1d8" } },
@@ -138,8 +154,12 @@ try {
     await scene.view();
     await until(() => canvas.ready && canvas.scene?.id === scene.id);
     // One create each: a batch comes back in completion order, not as sent.
+    // Scene order is the attacker, the ally, then the two foes: a character
+    // ahead of both foes, so the window's groups have to move it (leg 16).
     const [pcTok] = await scene.createEmbeddedDocuments("Token", [await pc.getTokenDocument({ x: 100, y: 100 })]);
+    const [allyTok] = await scene.createEmbeddedDocuments("Token", [await ally.getTokenDocument({ x: 100, y: 300 })]);
     const [foeTok] = await scene.createEmbeddedDocuments("Token", [await foe.getTokenDocument({ x: 300, y: 100 })]);
+    const [foe2Tok] = await scene.createEmbeddedDocuments("Token", [await foe2.getTokenDocument({ x: 500, y: 100 })]);
     // Target only a DRAWN token. The placeable joins the layer before its async
     // _draw reaches `this.targetArrows ||= ...` (token.mjs), and core's
     // TokenLayer#animateTargets draws arrows on every game.user.targets token each
@@ -148,10 +168,60 @@ try {
     // 20261119T232257Z: every check green, the console error failing the run,
     // after the cleanup's release-first fix). PlaceableObject#drawn is private;
     // targetArrows is the first thing _draw sets that this needs.
-    await until(() => canvas.tokens.get(foeTok.id)?.targetArrows);
+    // The ally is targeted too, in leg 17.
+    await until(() => [allyTok, foeTok, foe2Tok].every((tk) => canvas.tokens.get(tk.id)?.targetArrows));
     await sleep(100);
     canvas.tokens.get(foeTok.id).setTarget(true, { releaseOthers: true });
-    out.ids = { pcTok: pcTok.id, foeTok: foeTok.id, blade: blade.id };
+    out.ids = { pcTok: pcTok.id, foeTok: foeTok.id, blade: blade.id, allyTok: allyTok.id, foe2Tok: foe2Tok.id };
+
+    // Legs 16-18: what the target picker and the labelled fields must show,
+    // built from the tokens' own names and the interface's own words, never
+    // from the code under test.
+    const loc = (k) => game.i18n.localize(k);
+    // The improvised attack's die starts at a d4 (Cairn's unarmed die), typed
+    // here, not imported from the code under test.
+    const IMPROVISED_FORMULA = "1d4";
+    const tokName = (tk) => scene.tokens.get(tk.id)?.name ?? null;
+    const tokOption = (tk, selected) => ({ value: tk.id, text: tokName(tk), selected });
+    const noOne = { value: "", text: loc("CAIRN.AttackDialog.NoTarget"), selected: false };
+    out.order = scene.tokens.contents.map((tk) => tk.id);
+    const labelled = (labelKey, controls) => ({ group: loc(labelKey), parts: ["label", "div.form-fields"], controls });
+    const improvisedWant = (panicked) => [
+      labelled("CAIRN.Improvised.With", [{ tag: "input", type: "text", name: "description", value: null, live: "",
+        placeholder: loc("CAIRN.Improvised.WithPlaceholder") }]),
+      labelled("CAIRN.Damage", [{ tag: "input", type: "text", name: "formula", value: IMPROVISED_FORMULA,
+        live: IMPROVISED_FORMULA, placeholder: null }]),
+      ...(panicked ? [{ tag: "p", cls: "cairn-improvised-panic",
+        text: game.i18n.format("CAIRN.Improvised.PanicNote", { formula: IMPROVISED_FORMULA }) }] : []),
+    ];
+    out.want = {
+      oneTarget: { value: foeTok.id, children: [
+        noOne,
+        { group: loc("CAIRN.DamageTargets.Foes"), options: [tokOption(foeTok, true), tokOption(foe2Tok, false)] },
+        { group: loc("CAIRN.DamageTargets.Party"), options: [tokOption(allyTok, false)] },
+      ] },
+      several: { value: "current", children: [
+        { value: "current", text: game.i18n.format("CAIRN.AttackDialog.Current",
+          { names: [tokName(allyTok), tokName(foeTok)].join(", ") }), selected: true },
+        noOne,
+        { group: loc("CAIRN.DamageTargets.Foes"), options: [tokOption(foeTok, false), tokOption(foe2Tok, false)] },
+        { group: loc("CAIRN.DamageTargets.Party"), options: [tokOption(allyTok, false)] },
+      ] },
+      improvised: improvisedWant(false),
+      improvisedPanicked: improvisedWant(true),
+      // The Warden's Damage page (warden-damage.js buildForm): the hint, Source,
+      // Damage, the dice builder, Applies to. Its formula starts at 1d6.
+      warden: [
+        { tag: "p", cls: "", text: loc("CAIRN.WardenDamage.Hint") },
+        labelled("CAIRN.WardenDamage.Source", [{ tag: "input", type: "text", name: "source", value: null, live: "",
+          placeholder: loc("CAIRN.WardenDamage.SourcePlaceholder") }]),
+        labelled("CAIRN.WardenDamage.Formula", [{ tag: "input", type: "text", name: "formula", value: "1d6", live: "1d6",
+          placeholder: null }]),
+        { tag: "div", cls: "wd-dice-builder", text: null },
+        labelled("CAIRN.WardenDamage.Pool", [{ tag: "select", type: null, name: "pool", value: null, live: "hp",
+          placeholder: null }]),
+      ],
+    };
 
     const sheet = pc.sheet;
     await sheet.render(true);
@@ -184,6 +254,29 @@ try {
         faces: m?.rolls?.[0]?.dice?.[0]?.faces ?? null,
       };
     };
+    // The target picker as drawn (legs 16-17): its value, then each child in
+    // order, a loose option or an optgroup with its label and options.
+    const picker = (dlg) => {
+      const sel = dlg?.querySelector('select[name="target"]');
+      if (!sel) return null;
+      const opt = (o) => ({ value: o.value, text: o.textContent, selected: o.hasAttribute("selected") });
+      return {
+        value: sel.value,
+        children: [...sel.children].map((n) => (n.tagName === "OPTGROUP"
+          ? { group: n.getAttribute("label"), options: [...n.children].map(opt) } : opt(n))),
+      };
+    };
+    // A box of labelled fields as drawn (leg 18): each child in order, a
+    // .form-group as its label, its own children and its controls' attributes
+    // and live value, anything else as its tag and class (and a note's text).
+    const drawnFields = (box) => (box ? [...box.children].map((n) => (n.classList.contains("form-group") ? {
+      group: n.querySelector(":scope > label")?.textContent ?? null,
+      parts: [...n.children].map((c) => `${c.tagName.toLowerCase()}${c.className ? `.${c.className}` : ""}`),
+      controls: [...n.querySelectorAll(":scope > .form-fields > *")].map((c) => ({
+        tag: c.tagName.toLowerCase(), type: c.getAttribute("type"), name: c.getAttribute("name"),
+        value: c.getAttribute("value"), live: c.value ?? null, placeholder: c.getAttribute("placeholder"),
+      })),
+    } : { tag: n.tagName.toLowerCase(), cls: n.className, text: n.tagName === "P" ? n.textContent : null })) : null);
 
     /* ---- 1-3. the window, for a weapon -------------------------------- */
     let dlg = await openWindow();
@@ -195,6 +288,9 @@ try {
       buttons: shown(dlg),
       standardLabel: dlg.querySelector('footer button[data-action="standard"]')?.textContent.trim() ?? null,
       improvisedHidden: dlg.querySelector(".cairn-attack-improvised")?.hidden ?? null,
+      // Legs 16 and 18.
+      picker: picker(dlg),
+      improvisedFields: drawnFields(dlg.querySelector(".cairn-attack-improvised")),
     } : null;
 
     /* ---- 4. Impaired on the weapon ------------------------------------ */
@@ -203,6 +299,28 @@ try {
       dlg.querySelector('footer button[data-action="impaired"]').click();
       out.weaponCard = card(await newMessage(before));
     }
+
+    /* ---- 17. several current targets, named in scene order ------------- */
+    // Refactor survey 2026-12-14, RULES-11: the window's Foes/Party split is
+    // being shared with the target picker's, and its "current targets" choice
+    // has to keep naming them in SCENE order: not the groups' order (foes
+    // first) and not the order they were targeted in. The ally stands ahead
+    // of the foe on the scene and is targeted after it. Cancelled (it posts
+    // nothing and leaves the remembered weapon alone), then the one target
+    // the legs below expect is put back.
+    canvas.tokens.get(allyTok.id)?.setTarget(true, { releaseOthers: false });
+    await sleep(150);
+    out.severalAimed = [...game.user.targets].map((tk) => tk.id);
+    dlg = await openWindow();
+    out.several = picker(dlg);
+    if (dlg) {
+      dlg.querySelector('footer button[data-action="cancel"]')?.click();
+      await until(() => !dlg.isConnected, 3000);
+      await sleep(200);
+    }
+    canvas.tokens.get(allyTok.id)?.setTarget(false, { releaseOthers: false });
+    await sleep(150);
+    out.severalRestored = [...game.user.targets].map((tk) => tk.id);
 
     /* ---- 5. the improvised attack, no target --------------------------- */
     dlg = await openWindow();
@@ -302,7 +420,9 @@ try {
         pick.dispatchEvent(new Event("change", { bubbles: true }));
         await sleep(150);
         out.panic = { buttons: shown(dlg), note: !!dlg.querySelector(".cairn-attack-panic:not([hidden])"),
-          checked: dlg.querySelector('input[name="weapon"]:checked')?.value ?? null };
+          checked: dlg.querySelector('input[name="weapon"]:checked')?.value ?? null,
+          // Leg 18: the improvised fields with the panic note beneath them.
+          improvisedFields: drawnFields(dlg.querySelector(".cairn-attack-improvised")) };
         const before = new Set(game.messages.map((m) => m.id));
         dlg.querySelector('footer button[data-action="impaired"]').click();
         out.panicCard = card(await newMessage(before));
@@ -378,7 +498,52 @@ try {
         await app?.close();
         await sleep(300);
       }
+
+      /* ---- 18 (part). the npc's Improvised Attack dialog's fields ------ */
+      // Refactor survey 2026-12-14, RULES-11: the improvised fields are being
+      // built by one helper for this dialog and the Attack window, and DialogV2
+      // keeps only what's in the markup, so a value set as a property would
+      // arrive empty. Read as drawn, calm and panicked (use-panic shadowed in
+      // page, never written; the npc's box put back in the finally), each
+      // dialog cancelled, so nothing is posted.
+      const improvisedDialog = async () => {
+        npc.sheet.element?.querySelector('[data-action="tab"][data-tab="items"]')?.click();
+        await sleep(250);
+        let ctl = null;
+        await until(() => (ctl = npc.sheet.element?.querySelector('.tab[data-tab="items"] [data-action="improvisedAttack"]')), 3000);
+        if (!ctl) return null;
+        const stale = new Set(document.querySelectorAll(".cairn-improvised-dialog"));
+        ctl.click();
+        let d = null;
+        await until(() => (d = [...document.querySelectorAll(".cairn-improvised-dialog")].find((x) => !stale.has(x))), 4000);
+        await sleep(200);
+        const drawn = drawnFields(d?.querySelector(".cairn-improvised"));
+        d?.querySelector('footer button[data-action="cancel"]')?.click();
+        await until(() => !d?.isConnected, 3000);
+        await sleep(200);
+        return drawn;
+      };
+      out.npcImprovised = { calm: await improvisedDialog() };
+      const origGet18 = game.settings.get;
+      game.settings.get = function (ns, key, ...rest) {
+        if (rest[0]?.document) return foundry.helpers.ClientSettings.prototype.get.call(this, ns, key, ...rest);
+        if (ns === "air-bladder" && key === "use-panic") return true;
+        return origGet18.call(this, ns, key, ...rest);
+      };
+      try {
+        await npc.update({ "system.panicked": true }, { abNoStatusCard: true });
+        await sleep(300);
+        out.npcImprovised.panicked = await improvisedDialog();
+      } finally {
+        game.settings.get = origGet18;
+        await npc.update({ "system.panicked": false }, { abNoStatusCard: true });
+      }
       await npc.sheet.close();
+
+      // ...and the Warden's Damage page's own labelled fields, built the same
+      // way (warden-damage.js buildForm): built and read, never shown.
+      const { buildForm } = await import(`/systems/${game.system.id}/module/warden-damage.js`);
+      out.wardenFields = drawnFields(buildForm());
     }
 
     /* ---- 11-12. the two shield hacks, settings shadowed in-page --------- */
@@ -852,6 +1017,32 @@ else {
   e.faces === 8 && e.weapon === "a stool"
     ? ok("a real Enter in the improvised description rolls the typed die (Roll Damage is the first submit on offer)")
     : fail(`Enter in the improvised field: ${JSON.stringify(e)}`);
+  // 16
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const want = r.want ?? {};
+  same(r.order, [r.ids.pcTok, r.ids.allyTok, r.ids.foeTok, r.ids.foe2Tok])
+    ? ok("precondition: scene order is the attacker, a second character, then two foes")
+    : fail(`scene order: ${JSON.stringify(r.order)} want ${JSON.stringify([r.ids.pcTok, r.ids.allyTok, r.ids.foeTok, r.ids.foe2Tok])}`);
+  same(w.picker, want.oneTarget)
+    ? ok("Who, in groups: \"no one\", then Foes, then Party, each in scene order, only the current target selected")
+    : fail(`target picker: ${JSON.stringify(w.picker)} want ${JSON.stringify(want.oneTarget)}`);
+  // 17
+  same(r.severalAimed, [r.ids.foeTok, r.ids.allyTok]) && same(r.severalRestored, [r.ids.foeTok])
+    ? ok("precondition: the foe then the ally targeted, and the one target put back after")
+    : fail(`targets: ${JSON.stringify({ aimed: r.severalAimed, restored: r.severalRestored })}`);
+  same(r.several, want.several)
+    ? ok("two current targets make one choice, first and selected, naming them in scene order")
+    : fail(`several targets: ${JSON.stringify(r.several)} want ${JSON.stringify(want.several)}`);
+  // 18
+  same(w.improvisedFields, want.improvised) && same(r.npcImprovised?.calm, want.improvised)
+    ? ok("the improvised fields: the same two labelled inputs in the Attack window and an npc's Improvised Attack dialog, the formula at 1d4")
+    : fail(`improvised fields: ${JSON.stringify({ window: w.improvisedFields, npc: r.npcImprovised?.calm })} want ${JSON.stringify(want.improvised)}`);
+  same(r.panic?.improvisedFields, want.improvisedPanicked) && same(r.npcImprovised?.panicked, want.improvisedPanicked)
+    ? ok("...and, panicked, the same note beneath them in both")
+    : fail(`panicked improvised fields: ${JSON.stringify({ window: r.panic?.improvisedFields, npc: r.npcImprovised?.panicked })} want ${JSON.stringify(want.improvisedPanicked)}`);
+  same(r.wardenFields, want.warden)
+    ? ok("the Warden's Damage page builds its labelled fields in the same shape, in its own order")
+    : fail(`Damage page fields: ${JSON.stringify(r.wardenFields)} want ${JSON.stringify(want.warden)}`);
 }
 if (errors.length) { failed = true; console.log("Console errors:\n" + errors.join("\n")); }
 console.log(failed ? "\nattack e2e FAILED" : "\nattack e2e passed");
