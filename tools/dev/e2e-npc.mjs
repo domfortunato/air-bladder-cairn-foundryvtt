@@ -235,6 +235,12 @@ try {
     };
 
     // 6. Name re-roll: name changes, statblock untouched.
+    //    Plant a name no row of the name table holds first. The generated name
+    //    came off the same flat d60 the re-roll uses, so "it changed" from a
+    //    generated name failed one run in 60 by chance (fleet 2026-12-15, npc on
+    //    greaves-130). From the planted name only a re-roll that wrote nothing
+    //    can leave it standing.
+    await actor.update({ name: "ZZ Probe Unrolled Name" });
     const nameBefore = actor.name;
     const profBefore = actor.system.profession;
     const hpBefore = actor.system.hp.max;
