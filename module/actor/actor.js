@@ -3,8 +3,8 @@ import { iconForItem, iconForTransport, containerClass, containerClassRole, cont
 import { THING_ROLES, PERSON_ROLES, NPC_ACTOR_TYPES, CONTAINER_LINE_ROLES, roleLabelKey } from "../data-models.js";
 import {
   atConnectionLimit, maxConnections, connectionsUiEnabled,
-  connectedOwnershipShape, brokenOwnershipShape, keepOthersOwners, ownersGivenBy, OWNERSHIP_SYNC_FLAG,
-  worldActorByUuid,
+  connectedOwnershipShape, brokenOwnershipShape, keepOthersOwners, ownersGivenBy,
+  ownershipFields, askWardenToSync, worldActorByUuid,
 } from "../connections.js";
 import { actorDisplayName, t, itemNamespaces } from "../i18n-content.js";
 import { concealmentWhisper, formatCount, itemSlotCost, confirmYesNo } from "../utils.js";
@@ -1225,24 +1225,17 @@ export class CairnActor extends Actor {
     });
     if (!proceed) return;
     // The BROKEN shape rides the same update as the break (GM-side), or the
-    // sync flag does (player-side) — mirror of connectActor's tail. Monsters
-    // are excluded from the automation everywhere; one can only be here via
-    // pre-automation data, and its ownership is not ours to touch.
+    // sync flag does (player-side) — mirror of connectActor's tail
+    // (`ownershipFields`, then `askWardenToSync` once the write has landed).
+    // Monsters are excluded from the automation everywhere; one can only be
+    // here via pre-automation data, and its ownership is not ours to touch.
     const changes = {
       "system.connectedTo": "",
       "system.formerlyBelongedTo": this.name,
     };
-    if (actor.npcRole !== "monster") {
-      if (game.user.isGM) {
-        changes.ownership = foundry.data.operators.ForcedReplacement.create(brokenOwnershipShape(actor));
-      } else {
-        changes[`flags.air-bladder.${OWNERSHIP_SYNC_FLAG}`] = true;
-      }
-    }
+    if (actor.npcRole !== "monster") Object.assign(changes, ownershipFields(() => brokenOwnershipShape(actor)));
     await actor.update(changes);
-    if (!game.user.isGM && actor.npcRole !== "monster") {
-      game.socket.emit(`system.${game.system.id}`, { action: "ownershipSync", childUuid: actor.uuid });
-    }
+    if (actor.npcRole !== "monster") askWardenToSync([actor]);
   }
 
   /**
@@ -1502,20 +1495,14 @@ export class CairnActor extends Actor {
     // client may write it (the server refuses ownership changes from anyone
     // below Assistant); a player — who passed the both-ends wall above — sets
     // the sync flag in the same write instead and asks the active GM's client
-    // to apply the shape, recomputed from document state (connections.js).
-    const changes = {
+    // to apply the shape, recomputed from document state (`ownershipFields`
+    // and `askWardenToSync`, connections.js).
+    await target.update({
       "system.connectedTo": this.uuid,
       "system.formerlyBelongedTo": "",
-    };
-    if (game.user.isGM) {
-      changes.ownership = foundry.data.operators.ForcedReplacement.create(connectedOwnershipShape(this));
-    } else {
-      changes[`flags.air-bladder.${OWNERSHIP_SYNC_FLAG}`] = true;
-    }
-    await target.update(changes);
-    if (!game.user.isGM) {
-      game.socket.emit(`system.${game.system.id}`, { action: "ownershipSync", childUuid: target.uuid });
-    }
+      ...ownershipFields(() => connectedOwnershipShape(this)),
+    });
+    askWardenToSync([target]);
     return true;
   }
 

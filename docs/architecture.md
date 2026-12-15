@@ -62,7 +62,7 @@ at least one token outside a comment, by a JavaScript tokenizer (acorn), so a
 `//` inside a string or a regex is not taken for a comment.
 
 **Do not size a job here with `wc -l`.** More than half of `module/` is prose.
-`connections.js` is 292 physical lines of which 77 are code; `compendium.js` is
+`connections.js` is 352 physical lines of which 86 are code; `compendium.js` is
 383 of which 96; `art-picker.js` is 617 of which 309. The ratio is not uniform,
 either, so scaling a page count by half is also wrong.
 
@@ -160,7 +160,7 @@ learning:
 | 8 | `glog.js` | the GLoG hack's two switches (`glogEnabled`, `grimoiresEnabled`) and its conversion |
 | 8 | `item/item.js` | the Item document class, and the Spellscroll option in core's Create Item dialog |
 | 7 | `config.js` | `CONFIG.Cairn`: the declared tables and dice tiers |
-| 6 | `connections.js` | the connection cap (`MAX_CONNECTIONS`), the ownership a connection grants and a break leaves, and the GM-side write a player's connect or break asks for (`syncPendingOwnership`) |
+| 6 | `connections.js` | the connection cap (`MAX_CONNECTIONS`), the ownership a connection grants and a break leaves, how a connect or break that a player's client might make writes that ownership (`ownershipFields`, then `askWardenToSync`), and the GM-side write a player's connect or break asks for (`syncPendingOwnership`) |
 | 6 | `game-time.js` | watches and the calendar |
 
 These are static imports, counted the same way as the tiers. Three rows also
@@ -208,7 +208,7 @@ Six things carry roughly half the logic, and nothing routes around them.
    have. The only other file that imports it is the boot file, for its chat
    hook.
 
-5. **`module/actor/actor-sheet.js` — the actor sheet.** 2,580 code lines,
+5. **`module/actor/actor-sheet.js` — the actor sheet.** 2,572 code lines,
    about 14% of all the logic in the system, in one class, and since
    2026-11-20 the one sheet every actor type and role opens in. It is the
    largest single thing to learn and the one most changes touch.

@@ -12,9 +12,15 @@
  * That rule itself is `CairnActor#canKeepConnected` (it needs the document class
  * to state it), but it is why the counting here is simple — a keeper's subtree
  * is exactly its direct children, so there is no walk to get wrong.
+ *
+ * The ownership an edge hands out and a break takes back lives here too. Where
+ * a player's client might be the one connecting or breaking, it goes through
+ * two helpers: `ownershipFields` puts the shape (on a Warden's client) or the
+ * sync flag (on a player's) into the caller's own write, and
+ * `askWardenToSync` sends a player's request on once that write has landed.
  */
 
-import { SETTINGS_NS } from "./settings.js";
+import { SETTINGS_NS, FLAG_SCOPE } from "./settings.js";
 import { NPC_ACTOR_TYPES } from "./data-models.js";
 
 /**
@@ -112,7 +118,9 @@ export const worldActorByUuid = (uuid) => {
  * ownershipSyncPending: true` into their own write and emits `ownershipSync`
  * on the system socket; the active GM's client recomputes the shape FROM
  * DOCUMENT STATE. The flag is the authorization — only the child's owners can
- * set it — so nothing in the message is trusted.
+ * set it — so nothing in the message is trusted. That fork, the shape or the
+ * flag and then the message, is spelled once, in `ownershipFields` and
+ * `askWardenToSync` below.
  */
 
 /** The flag a player's connect/break sets to request the GM-side ownership
@@ -189,9 +197,10 @@ export const ownersGivenBy = (keeper) =>
  * #12's raw-map walk missed those, F107) and is not in `gaveIt` keeps OWNER,
  * and a `default` already at OWNER stays.
  *
- * The three automatic rewrites go through here: a player-requested connect
- * and break (`syncPendingOwnership`), and the re-owning of whatever named a
- * deleted actor (`CairnActor._onDeleteOperation`). Each reads the
+ * Four automatic rewrites go through here: a player-requested connect and
+ * break (`syncPendingOwnership`), the re-owning of whatever named a deleted
+ * actor (`CairnActor._onDeleteOperation`), and a re-roll's orphans on a
+ * Warden's client (`orphanContainers` in character-generator.js). Each reads the
  * player-writable `connectedTo`, which is why none of them may strip a
  * bystander. A Warden's own deliberate connect or break writes its shape
  * directly and is not amended — that is the Warden deciding, not the
@@ -209,6 +218,57 @@ export const keepOthersOwners = (shape, child, gaveIt) => {
     if (child?.testUserPermission(user, "OWNER")) shape[user.id] = L.OWNER;
   }
   return shape;
+};
+
+/**
+ * The ownership fields a connect or break adds to its own write. On a GM
+ * client that's the shape itself, as a ForcedReplacement; on anyone else's
+ * it's the sync flag, which asks the active GM's client to work the shape out
+ * from the document instead (`syncPendingOwnership`). "GM" is `User#isGM`,
+ * Assistant and above (common/documents/user.mjs:124-125), the same test the
+ * server's `sanitizeDocumentOwnershipField` makes before it lets an ownership
+ * write through (dist/database/sanitization.mjs).
+ *
+ * The shape comes in as a function, called only on a GM client, and is
+ * written exactly as it comes back. Which shape it is stays the caller's
+ * decision: connected for a connect, broken whole for a Warden's own unlink or
+ * detach, broken with `keepOthersOwners` for a re-roll's orphans. So does
+ * whether a child takes part at all (three callers skip a monster before
+ * calling either helper) and which write the fields ride in.
+ *
+ * Six connects and breaks go through here, the ones a player's client can make
+ * too: `connectActor`, `unlinkOwnedContainer`, the sheet's dangling detach,
+ * `grantContainers`, `orphanContainers` and the till's `acquireTransport`.
+ * The ones only a GM's client ever runs (`handleGrantActors` in cairn.js,
+ * `CairnActor._onDeleteOperation`, the `flattenConnections` migration and
+ * `syncPendingOwnership` below) write `ownership` themselves.
+ * @param {() => Object<string, number>} shapeFn
+ * @returns {Object}  `{ownership}` on a GM client, `{"flags.air-bladder.ownershipSyncPending": true}` otherwise
+ */
+export const ownershipFields = (shapeFn) => (game.user.isGM
+  ? { ownership: foundry.data.operators.ForcedReplacement.create(shapeFn()) }
+  : { [`flags.${FLAG_SCOPE}.${OWNERSHIP_SYNC_FLAG}`]: true });
+
+/**
+ * The second half of `ownershipFields` on a player's client: tell the active
+ * GM's client which children just raised the flag, one `ownershipSync`
+ * message each. Call it once the write that raised the flag has landed. The
+ * GM's client reads the flag off the document, so a message that beats the
+ * write finds nothing to do, and the flag then waits for the next GM load's
+ * sweep. On a GM client it sends nothing, because the shape is already
+ * written. It reads the role again here, after the write, so a player
+ * promoted to Assistant while that write was in flight sends nothing either:
+ * their flag waits for the active GM's next load, and the promotion logs them
+ * out anyway (client/documents/user.mjs, `_onUpdate`). A GM demoted mid-write
+ * sends a message for a child with no flag, which `syncPendingOwnership`
+ * ignores.
+ * @param {Iterable<CairnActor>} children
+ */
+export const askWardenToSync = (children) => {
+  if (game.user.isGM) return;
+  for (const child of children) {
+    game.socket.emit(`system.${game.system.id}`, { action: "ownershipSync", childUuid: child.uuid });
+  }
 };
 
 /**

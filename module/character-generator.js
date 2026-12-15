@@ -9,7 +9,7 @@ import {
 } from "./gear.js";
 import { containerClass, containerClassRole, iconForTransport, KIND_OF_ROLE, ROLE_OF_KIND, kindFromName } from "./icons.js";
 import { connectionHeadroom, maxConnections, connectedOwnershipShape, brokenOwnershipShape, keepOthersOwners,
-  ownersGivenBy, OWNERSHIP_SYNC_FLAG } from "./connections.js";
+  ownersGivenBy, ownershipFields, askWardenToSync } from "./connections.js";
 import { SETTINGS_NS, FLAG_SCOPE } from "./settings.js";
 import { glogEnabled, grimoiresEnabled, GLOG_SPELL_PACKS } from "./glog.js";
 import { randomPortraitPair, customPoolFor } from "./portraits.js";
@@ -1135,22 +1135,14 @@ export const grantContainers = async (actor, specs) => {
   // created and linked, aborting the loop. A player with ACTOR_CREATE
   // already owns what they create; the sync flag asks the active GM's
   // client to fill in the OBSERVER default their client cannot write —
-  // same tail as the till's. (The common player path never gets here at
-  // all: it goes through the broker above, which writes the shape on the
-  // Warden's client.)
-  if (game.user.isGM) {
-    await CairnActor.updateDocuments(made.map((c) => ({
-      _id: c.id,
-      ownership: foundry.data.operators.ForcedReplacement.create(connectedOwnershipShape(actor)),
-    })));
-  } else {
-    await CairnActor.updateDocuments(made.map((c) => ({
-      _id: c.id, [`flags.air-bladder.${OWNERSHIP_SYNC_FLAG}`]: true,
-    })));
-    for (const c of made) {
-      game.socket.emit(`system.${game.system.id}`, { action: "ownershipSync", childUuid: c.uuid });
-    }
-  }
+  // same tail as the till's: `ownershipFields` in the batch, then
+  // `askWardenToSync` once the batch has landed. (The common player path
+  // never gets here at all: it goes through the broker above, which writes
+  // the shape on the Warden's client.)
+  await CairnActor.updateDocuments(made.map((c) => ({
+    _id: c.id, ...ownershipFields(() => connectedOwnershipShape(actor)),
+  })));
+  askWardenToSync(made);
   return made;
 };
 
@@ -1301,12 +1293,13 @@ export const requestPcGeneration = async () => {
  * recording where it stopped). On a Warden's client the ownership rides the
  * same write, taking Owner only from the character's own players
  * (`keepOthersOwners`, findings 107/121). A player cannot write ownership, so
- * theirs sets the sync flag and asks the active GM's client — the relay
- * connections.js already runs for a player's break — whose break branch takes
- * Owner from the requester alone: a co-owner of the character keeps the old
- * mule, which a Warden's own re-roll would have taken. The player's token
- * renames are waited on first (`CairnActor.tokenRenamesSettled`): once that
- * Owner is gone, a token write still on its way is refused.
+ * theirs sets the sync flag and asks the active GM's client (`ownershipFields`,
+ * `askWardenToSync`) — the relay connections.js already runs for a player's
+ * break — whose break branch takes Owner from the requester alone: a co-owner
+ * of the character keeps the old mule, which a Warden's own re-roll would have
+ * taken. The player's token renames are waited on first
+ * (`CairnActor.tokenRenamesSettled`): once that Owner is gone, a token write
+ * still on its way is refused.
  *
  * A player touches only what they may update. A re-roll deletes items BEFORE
  * it reaches the containers, so a write the server refuses would leave the
@@ -1334,21 +1327,15 @@ const orphanContainers = async (actor, targets) => {
     // Monsters excluded, as from every ownership write; a grant's role is
     // clamped to the container line, so this is belt and braces.
     if (c.npcRole !== "monster") {
-      if (game.user.isGM) {
-        changes.ownership = ops.ForcedReplacement.create(keepOthersOwners(brokenOwnershipShape(c), c, gave));
-      } else {
-        changes[`flags.${FLAG_SCOPE}.${OWNERSHIP_SYNC_FLAG}`] = true;
-      }
+      Object.assign(changes, ownershipFields(() => keepOthersOwners(brokenOwnershipShape(c), c, gave)));
     }
     return changes;
   }));
+  // A player's requests go only after their token renames have settled (see
+  // above), so the Warden's client takes Owner away once those writes are in.
   if (!game.user.isGM) {
     await CairnActor.tokenRenamesSettled(mine.map((c) => c.id));
-    for (const c of mine) {
-      if (c.npcRole !== "monster") {
-        game.socket.emit(`system.${game.system.id}`, { action: "ownershipSync", childUuid: c.uuid });
-      }
-    }
+    askWardenToSync(mine.filter((c) => c.npcRole !== "monster"));
   }
   return mine;
 };

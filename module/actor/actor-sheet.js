@@ -10,7 +10,7 @@ import { resultText, resultPlainText, compendiumInfoFromString } from "../compen
 import { SETTINGS_NS, omenVisible, traitsVisible } from "../settings.js";
 import { CONTAINER_ART_CHOICES, CONTAINER_CLASSES } from "../icons.js";
 import { NPC_ROLES, PERSON_ROLES, NPC_ACTOR_TYPES, CONTAINER_LINE_ROLES, ROLE_LABEL_KEYS, roleLabelKey } from "../data-models.js";
-import { atConnectionLimit, maxConnections, connectionsUiEnabled, brokenOwnershipShape, OWNERSHIP_SYNC_FLAG, worldActorByUuid } from "../connections.js";
+import { atConnectionLimit, maxConnections, connectionsUiEnabled, brokenOwnershipShape, ownershipFields, askWardenToSync, worldActorByUuid } from "../connections.js";
 import { findMatchingStack, capacityVerdict, landingNeed, isHoldableLight, isHeldLight, isHoldableBook, isHeldBook, isHeldShield, handsFull, handsBlock, lightingRefusal, castRefusal, isGrimoireBook } from "../gear.js";
 import {
   canOfferItem, promptOfferTarget, createItemOffer, offerFromDrop,
@@ -4896,19 +4896,12 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // No formerlyBelongedTo stamp — the keeper's name is exactly the fact the
     // dangling uuid already failed to preserve. The broken ownership shape
     // rides along exactly as in unlinkOwnedContainer: GM writes it, a player
-    // sets the sync flag and asks the active GM's client (monsters excluded).
+    // sets the sync flag and asks the active GM's client once the write has
+    // landed (`ownershipFields`, `askWardenToSync`; monsters excluded).
     const changes = { "system.connectedTo": "" };
-    if (child.npcRole !== "monster") {
-      if (game.user.isGM) {
-        changes.ownership = foundry.data.operators.ForcedReplacement.create(brokenOwnershipShape(child));
-      } else {
-        changes[`flags.air-bladder.${OWNERSHIP_SYNC_FLAG}`] = true;
-      }
-    }
+    if (child.npcRole !== "monster") Object.assign(changes, ownershipFields(() => brokenOwnershipShape(child)));
     await child.update(changes);
-    if (!game.user.isGM && child.npcRole !== "monster") {
-      game.socket.emit(`system.${game.system.id}`, { action: "ownershipSync", childUuid: child.uuid });
-    }
+    if (child.npcRole !== "monster") askWardenToSync([child]);
   }
 
   /* The "Actions — features" section lived here and is gone with the Features

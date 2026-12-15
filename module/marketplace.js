@@ -1,7 +1,7 @@
 import { findTableItems, warmResultDocuments, resultText, MARKETPLACE_PACK, compendiumInfoFromString } from "./compendium.js";
 import { Cairn } from "./config.js";
 import { iconForTransport, TRANSPORT_KINDS, ROLE_OF_KIND } from "./icons.js";
-import { atConnectionLimit, maxConnections, connectedOwnershipShape, OWNERSHIP_SYNC_FLAG } from "./connections.js";
+import { atConnectionLimit, maxConnections, connectedOwnershipShape, ownershipFields, askWardenToSync } from "./connections.js";
 import { actorDisplayName, localizeNameDesc, t } from "./i18n-content.js";
 import { formatCount, concealSecrets, isBulky } from "./utils.js";
 import { capacityVerdict, slotsNeeded } from "./gear.js";
@@ -586,15 +586,11 @@ export const acquireTransport = async (actor, doc, pay) => {
   // gold was deducted, so they got a free transport and an uncaught error. A
   // player buyer instead sets the sync flag and asks the active GM's client
   // to apply the shape (they already own what they create; the flag ride
-  // fills in the OBSERVER default their client cannot write).
-  if (game.user.isGM) {
-    await container.update({
-      ownership: foundry.data.operators.ForcedReplacement.create(connectedOwnershipShape(actor)),
-    });
-  } else {
-    await container.update({ [`flags.air-bladder.${OWNERSHIP_SYNC_FLAG}`]: true });
-    game.socket.emit(`system.${game.system.id}`, { action: "ownershipSync", childUuid: container.uuid });
-  }
+  // fills in the OBSERVER default their client cannot write). Both halves
+  // are connections.js's: `ownershipFields` picks the shape or the flag,
+  // `askWardenToSync` asks once the write has landed.
+  await container.update(ownershipFields(() => connectedOwnershipShape(actor)));
+  askWardenToSync([container]);
   if (pay) {
     // UNFLAGGED, unlike acquire()'s gold write, and the asymmetry is the point:
     // a transport is a connected ACTOR, so no item lands on the buyer and this
