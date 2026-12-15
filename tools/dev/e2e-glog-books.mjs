@@ -237,13 +237,23 @@ try {
         out.cancel = { dialog: !!dlg, resolved, newMessages: game.messages.size - before };
       }
       // A cast, through the row's control, two dice pinned to 4 (u=0.4 is face 4).
+      // The control is looked up again at the press: a re-render since castCtl
+      // was read (the equip write's own render landing late on a slow box)
+      // leaves castCtl detached, and a click on a detached node reaches no
+      // handler. That was this leg's intermittent red (kobold 2026-11-21,
+      // greaves-116 2026-12-15: no dialog, no card, the book untouched).
+      // Whether castCtl had gone stale is recorded, so the next red says.
+      let ctlStale = null;
+      let dialogSeen = false;
       {
         const before = new Set(game.messages.map((m) => m.id));
         const origRnd = CONFIG.Dice.randomUniform;
         CONFIG.Dice.randomUniform = () => 0.4;
         try {
-          castCtl?.click();
+          ctlStale = castCtl ? !castCtl.isConnected : null;
+          row(bookArrived.id)?.querySelector('[data-action="spellbookCast"]')?.click();
           const dlg = await findDialog();
+          dialogSeen = !!dlg;
           if (dlg) {
             dlg.element.querySelector('select[name="dice"]').value = "2";
             dlg.element.querySelector('[data-action="cast"]').click();
@@ -261,7 +271,7 @@ try {
           cast: card?.getFlag("air-bladder", "glogCast") ?? null,
           fatigueButton: !!whisper?.content?.includes('data-count="2"'),
           bookKept: !!after, scroll: !!after?.system.scroll, quantity: after?.system.quantity ?? null,
-          usesMax: after?.system.uses?.max ?? null,
+          usesMax: after?.system.uses?.max ?? null, dialog: dialogSeen, ctlStale,
         };
       }
       await sheet.close();
@@ -650,6 +660,9 @@ c0.dialog && c0.resolved === null && c0.newMessages === 0
   ? ok("Cancel closes the dice window, resolves null and posts nothing")
   : fail(`cancel: ${JSON.stringify(c0)}`);
 const c1 = r.cast ?? {};
+// Evidence for the race the press now steps around: a pass with the first
+// control read gone stale says the re-render really landed in between.
+if (c1.ctlStale) console.log("  note  the Cast control read before the Cancel leg had been re-rendered away by the press; the press used the live one");
 c1.cast?.dice === 2 && c1.cast?.sum === 8 && c1.fatigueButton
   ? ok("a cast with two 4s posts the card (2 dice, sum 8) and the whisper's 2-Fatigue button")
   : fail(`cast: ${JSON.stringify(c1)}`);
