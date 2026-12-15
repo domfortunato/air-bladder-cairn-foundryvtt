@@ -8,8 +8,8 @@ import { lightIcon, lightRadiusText, LIGHT_ICON_NEUTRAL, bookIcon, BOOK_ICON_NEU
 import { resultText, resultPlainText, compendiumInfoFromString } from "../compendium.js";
 import { SETTINGS_NS } from "../settings.js";
 import { CONTAINER_ART_CHOICES, CONTAINER_CLASSES } from "../icons.js";
-import { NPC_ROLES, PERSON_ROLES, CONTAINER_LINE_ROLES } from "../data-models.js";
-import { atConnectionLimit, maxConnections, connectionsUiEnabled, brokenOwnershipShape, OWNERSHIP_SYNC_FLAG } from "../connections.js";
+import { NPC_ROLES, PERSON_ROLES, CONTAINER_LINE_ROLES, ROLE_LABEL_KEYS, roleLabelKey } from "../data-models.js";
+import { atConnectionLimit, maxConnections, connectionsUiEnabled, brokenOwnershipShape, OWNERSHIP_SYNC_FLAG, worldActorByUuid } from "../connections.js";
 import { findMatchingStack, capacityVerdict, landingNeed, isHoldableLight, isHeldLight, isHoldableBook, isHeldBook, isHeldShield, handsFull, handsBlock, lightingRefusal, castRefusal } from "../gear.js";
 import {
   canOfferItem, promptOfferTarget, createItemOffer, offerFromDrop,
@@ -28,10 +28,10 @@ import { placeRail, placeRailSoon } from "./tab-rail.js";
  * The roles with something to randomize: the two people and the monster.
  * Companions, transports and containers have nothing to roll, so their sheets
  * carry neither the Roll button nor the Randomization toggle (ruled
- * 2026-08-02). One list because everywhere it's read must agree:
- * `_getFrameButtons` builds the buttons and `#syncGenerationButtons` hides
- * them per render (a frame renders once), and the npc context reads it for
- * showFaction, generationEnabled and maxLocked.
+ * 2026-08-02). One list because everywhere it's read must agree: `#generates`
+ * tests it for both `_getFrameButtons` and the per-render
+ * `#syncGenerationButtons` (a frame renders once), and the npc context reads
+ * it for showFaction, generationEnabled and maxLocked.
  */
 const GENERATING_ROLES = [...PERSON_ROLES, "monster"];
 
@@ -39,9 +39,9 @@ const GENERATING_ROLES = [...PERSON_ROLES, "monster"];
  * Labels for the four Warden's Guide NPC traits, keyed by the stored trait key.
  *
  * Static keys, not `CAIRN.Trait.${pascal(key)}` — the i18n source gate records a
- * template as a DYNAMIC PREFIX, which would make every `CAIRN.` key count as
- * used and blind the unused-key check (the same reason art-picker.js spells its
- * gallery label keys out).
+ * template as a DYNAMIC PREFIX, which would make every `CAIRN.Trait.` key count
+ * as used and blind the unused-key check to them (the same reason art-picker.js
+ * spells its gallery label keys out).
  *
  * Only consulted for a row whose table came from the NPC map: `virtue` and
  * `vice` exist in BOTH trait sets, and a character's must keep reading its
@@ -127,12 +127,12 @@ const NPC_RAIL = {
   notes: { label: "CAIRN.Notes", icon: "fa-solid fa-feather-pointed" },
 };
 const ROLE_PAGE = {
-  npc: { label: "CAIRN.RoleNpc", icon: "fa-solid fa-user" },
-  hireling: { label: "CAIRN.RoleHireling", icon: "fa-solid fa-handshake" },
-  monster: { label: "CAIRN.RoleMonster", icon: "fa-solid fa-dragon" },
-  companion: { label: "CAIRN.RoleCompanion", icon: "fa-solid fa-horse" },
-  container: { label: "CAIRN.RoleContainer", icon: "fa-solid fa-box-archive" },
-  transport: { label: "CAIRN.RoleTransport", icon: "fa-solid fa-cart-flatbed" },
+  npc: { label: ROLE_LABEL_KEYS.npc, icon: "fa-solid fa-user" },
+  hireling: { label: ROLE_LABEL_KEYS.hireling, icon: "fa-solid fa-handshake" },
+  monster: { label: ROLE_LABEL_KEYS.monster, icon: "fa-solid fa-dragon" },
+  companion: { label: ROLE_LABEL_KEYS.companion, icon: "fa-solid fa-horse" },
+  container: { label: ROLE_LABEL_KEYS.container, icon: "fa-solid fa-box-archive" },
+  transport: { label: ROLE_LABEL_KEYS.transport, icon: "fa-solid fa-cart-flatbed" },
 };
 
 /** Every actor sheet's size (2026-11-19 for the character, user: Base
@@ -185,11 +185,13 @@ const cachedPackDocuments = (packName) => {
 // unlocked the pack and added a Scar, an Omen or a trait watched the sheet's
 // pick-lists keep serving the cached table for the rest of the session. Editing
 // or deleting a row is the same story.
+// Only a pack document clears it (a row carries its table's pack): world
+// tables are read live by declaredTableCached and never cached.
 for (const hook of [
   "createRollTable", "updateRollTable", "deleteRollTable",
   "createTableResult", "updateTableResult", "deleteTableResult",
 ]) {
-  Hooks.on(hook, () => PACK_DOC_CACHE.clear());
+  Hooks.on(hook, (doc) => { if (doc.pack) PACK_DOC_CACHE.clear(); });
 }
 
 /**
@@ -416,8 +418,14 @@ const userTargetIds = () => {
 export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   /** @override */
   static DEFAULT_OPTIONS = {
-    classes: ["cairn", "sheet", "actor"],
-    position: { width: 600, height: 750 },
+    // Every actor sheet in the character sheet's format (2026-11-19 for the
+    // character, after Base Knavery's; every other sheet since 2026-11-20,
+    // user ask): narrow, its pages turned from a rail hung outside the frame.
+    // `cairn-railed` is what the stylesheet un-clips the frame by;
+    // `cairn-character-sheet` scopes the page-1 layout, which every sheet
+    // now shares.
+    classes: ["cairn", "sheet", "actor", "cairn-character-sheet", "cairn-railed"],
+    position: { width: CHARACTER_SHEET_WIDTH, height: CHARACTER_SHEET_HEIGHT },
     window: { resizable: true },
     form: { submitOnChange: true },
     actions: {
@@ -550,7 +558,8 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   /* -------------------------------------------- */
 
   /**
-   * The window's classes and size, from the document's type.
+   * The window's one per-type class. The classes and size every sheet shares
+   * are in DEFAULT_OPTIONS.
    *
    * Only prefixed classes are added. Adding every type mechanically would put
    * a bare `.container` / `.character` on the window, which is exactly the
@@ -559,14 +568,6 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    */
   _initializeApplicationOptions(options) {
     const applied = super._initializeApplicationOptions(options);
-    // Every actor sheet in the character sheet's format (2026-11-19 for the
-    // character, after Base Knavery's; every other sheet since 2026-11-20,
-    // user ask): narrow, its pages turned from a rail hung outside the frame.
-    // `cairn-railed` is what the stylesheet un-clips the frame by;
-    // `cairn-character-sheet` scopes the page-1 layout, which every sheet
-    // now shares.
-    applied.classes.push("cairn-character-sheet", "cairn-railed");
-    Object.assign(applied.position, { width: CHARACTER_SHEET_WIDTH, height: CHARACTER_SHEET_HEIGHT });
     // The npc sheet's own head lines (Role, Career, Faction, the connection
     // line, Day Rate) hang off this class. Both non-player types share one
     // sheet. PREFIXED deliberately: the old name was `hireling`, which stopped
@@ -813,7 +814,6 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // hiding it behind that setting would be arbitrary.
     const popOut = { action: "detach", icon: "fas fa-arrow-up-right-from-square", label: "CAIRN.PopOut" };
 
-    const isChar = this.actor.type === "character";
     // Print — EVERY sheet (2026-08-11, the third ruling in the chain:
     // characters only → people and monsters the same day → all, because the
     // user had forgotten Wardens print a container's cargo list too). A
@@ -831,18 +831,15 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // handler still repeats the test for the crafted-client case.
     const print = [{ action: "printSheet", icon: "fas fa-print", label: "CAIRN.Print" }];
 
-    // npc and hireling are one thing, so both get the NPC generation controls.
-    const isNpc = ["hireling", "npc"].includes(this.actor.type);
     // Thing roles — companion, transport, container — get NEITHER button (ruled
     // 2026-08-02): there is nothing to randomize about a cart, so a Roll
     // button and a Randomization readout are noise on its title bar. Only a
-    // PERSON (either role since the 2026-08-20 split) or a monster generates.
-    // The role can change under an open sheet and the frame builds once, so
-    // #syncGenerationButtons applies the same test per render to the buttons
-    // this frame did build.
-    const rollableRole = !isNpc || GENERATING_ROLES.includes(this.actor.npcRole);
+    // character, a PERSON (either role since the 2026-08-20 split) or a
+    // monster generates (#generates). The role can change under an open sheet
+    // and the frame builds once, so #syncGenerationButtons applies the same
+    // test per render to the buttons this frame did build.
     // Print sits to the RIGHT of Pop Out (user ruling 2026-08-08).
-    if (!(isChar || isNpc) || !rollableRole || !this.actor.isOwner) {
+    if (!this.#generates() || !this.actor.isOwner) {
       this.#genToggleBuilt = false;
       return [popOut, ...print, ...buttons];
     }
@@ -858,21 +855,47 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // rebuilding the frame — which first render is the only chance to do.
     const showRoll = game.settings.get(SETTINGS_NS, "show-generate-header");
     return [
-      // Character → "Roll Character"; NPC → "Roll NPC"; Monster → "Roll
-      // Monster" with the Generate Monster button's dragon. The face also
-      // follows role changes per render — #syncGenerationButtons.
-      ...(showRoll ? [{
-        action: "rollActor",
-        icon: this.actor.npcRole === "monster" ? "fas fa-dragon" : "fas fa-dice-d6",
-        label: this.actor.npcRole === "monster" ? "CAIRN.RollMonster"
-          : isNpc ? "CAIRN.RollNpc" : "CAIRN.RegenerateCharacter",
-      }] : []),
+      // The face by role (#rollFace). It also follows role changes per
+      // render — #syncGenerationButtons.
+      ...(showRoll ? [{ action: "rollActor", ...this.#rollFace() }] : []),
       { action: "toggleGeneration", icon: "fas fa-toggle-on", label: "CAIRN.RandomizationOn" },
       popOut,
       // To the RIGHT of Pop Out (user ruling 2026-08-08).
       ...print,
       ...buttons,
     ];
+  }
+
+  /**
+   * Does this actor have something to randomize, and so get the Roll button
+   * and the Randomization toggle? A character does; on the npc sheet a person
+   * (npc or hireling role) or a monster does, and a thing (companion,
+   * transport, container) doesn't. One test for both readers:
+   * _getFrameButtons, which builds the buttons once, and
+   * #syncGenerationButtons, which hides them per render when the role changes
+   * under an open sheet.
+   * @returns {boolean}
+   */
+  #generates() {
+    // npc and hireling are one thing, so both get the NPC generation controls.
+    return this.actor.type === "character"
+      || (["hireling", "npc"].includes(this.actor.type) && GENERATING_ROLES.includes(this.actor.npcRole));
+  }
+
+  /**
+   * The Roll button's face, by role: Character → "Roll Character"; NPC →
+   * "Roll NPC"; Monster → "Roll Monster" with the Generate Monster button's
+   * dragon, so the button says what the click does. `label` is the key:
+   * _getFrameButtons hands it to core's frame, #syncGenerationButtons
+   * localizes it itself.
+   * @returns {{icon: string, label: string}}
+   */
+  #rollFace() {
+    if (this.actor.npcRole === "monster") return { icon: "fas fa-dragon", label: "CAIRN.RollMonster" };
+    return {
+      icon: "fas fa-dice-d6",
+      label: ["hireling", "npc"].includes(this.actor.type) ? "CAIRN.RollNpc" : "CAIRN.RegenerateCharacter",
+    };
   }
 
   /* -------------------------------------------- */
@@ -1035,13 +1058,14 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     const roll = root?.querySelector('.window-header button[data-action="rollActor"]');
     const toggle = root?.querySelector('.window-header button[data-action="toggleGeneration"]');
     if (!roll && !toggle) return;
-    // A person re-typed into a mount under an open sheet must LOSE the
-    // buttons its frame already built — the frame renders once, so the
-    // per-render role test lives here, mirroring _getFrameButtons. (The other
-    // direction — a mount re-typed into a person — gets its buttons on the
-    // next sheet open; a frame cannot grow buttons it never built.)
-    const thing = ["hireling", "npc"].includes(this.actor.type)
-      && !GENERATING_ROLES.includes(this.actor.npcRole);
+    // A person re-roled into a thing (companion, transport, container) under
+    // an open sheet must LOSE the buttons its frame already built — the frame
+    // renders once, so the per-render role test lives here, the same
+    // #generates _getFrameButtons reads. (The other direction — a thing
+    // re-roled into a person — gets its
+    // buttons on the next sheet open; a frame cannot grow buttons it never
+    // built.)
+    const thing = !this.#generates();
     // The Warden's allow-player-randomization switch: a player loses BOTH
     // buttons while it is off (the setting's onChange re-renders open sheets,
     // which is what brings this sync back around live). Same per-render shape
@@ -1050,20 +1074,18 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     toggle?.classList.toggle("cairn-header-hidden", thing || denied);
     const on = this.actor.system.generationEnabled !== false;
     roll?.classList.toggle("cairn-header-hidden", !on || thing || denied);
-    // The Roll button's face follows the ROLE: a monster re-rolls through the
-    // tier picker and wears the Generate Monster button's dragon, so the
-    // button says what the click does. The role can change under an open
-    // sheet and the frame cannot rebuild, so the swap lives here with the
-    // rest of the per-render state.
+    // The Roll button's face follows the ROLE (#rollFace): a monster re-rolls
+    // through the tier picker and wears the Generate Monster button's dragon,
+    // so the button says what the click does. The role can change under an
+    // open sheet and the frame cannot rebuild, so the swap lives here with
+    // the rest of the per-render state.
     if (roll) {
-      const monster = this.actor.npcRole === "monster";
-      const rollLabel = game.i18n.localize(
-        monster ? "CAIRN.RollMonster"
-          : ["hireling", "npc"].includes(this.actor.type) ? "CAIRN.RollNpc" : "CAIRN.RegenerateCharacter");
+      const face = this.#rollFace();
+      const rollLabel = game.i18n.localize(face.label);
       roll.setAttribute("aria-label", rollLabel);
       roll.lastChild.textContent = rollLabel;
       const icon = roll.querySelector("i");
-      if (icon) icon.className = monster ? "fas fa-dragon" : "fas fa-dice-d6";
+      if (icon) icon.className = face.icon;
     }
     if (!toggle) return;
     const label = game.i18n.localize(on ? "CAIRN.RandomizationOn" : "CAIRN.RandomizationOff");
@@ -1204,7 +1226,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // own, so the child's owner suffices — that detach is the only recovery
     // the child has.
     const keeperLink = this.actor.system.connectedTo || "";
-    const keeperDoc = keeperLink ? game.actors.find((a) => a.uuid === keeperLink) : null;
+    const keeperDoc = worldActorByUuid(keeperLink);
     context.canDetach = game.user.isGM
       || (this.actor.isOwner && (keeperDoc ? keeperDoc.isOwner : true));
     // Role-driven pick-lists for the NPC sheet header. The Kind list is the
@@ -1214,7 +1236,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     if (["npc", "hireling"].includes(this.actor.type)) {
       const role = this.actor.npcRole;
       context.roleChoices = Object.fromEntries(NPC_ROLES.map((r) => [
-        r, game.i18n.localize(`CAIRN.Role${r.charAt(0).toUpperCase()}${r.slice(1)}`),
+        r, game.i18n.localize(roleLabelKey(r)),
       ]));
       // The job field is ONE row wearing two names (2026-08-20): a hireling has
       // a Career off the 2e careers catalogue, an NPC a Background off the
@@ -1536,7 +1558,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     if (["hireling", "npc"].includes(this.actor.type)) {
       // Same random-generation switch as a character: gates the per-field dice
       // (name, profession, portrait). Role-gated since 2026-08-02: a thing
-      // (mount, transport, container) has no generation surface at all, and
+      // (companion, transport, container) has no generation surface at all, and
       // with its frame buttons gone (_getFrameButtons) a stored `true` from
       // an earlier toggle would otherwise keep live dice with no way left to
       // turn them off. Render-only — the stored flag is untouched.
@@ -1719,10 +1741,8 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    * what the sheet body already says in the Role select. The name half keeps
    * the display-name translation (every actor doc's name is extracted under
    * monster.name; a CHARACTER is excluded outright — see the guard below, and
-   * the name input in _prepareContext that follows the same rule).
-   * es note: the CAIRN.Role* value keys are untranslated in es,
-   * so a Spanish title shows the English role word — consistent with its Role
-   * dropdown today; translator-handoff item.
+   * the name input in _prepareContext that follows the same rule). The role
+   * word is the Role select's own string (`roleLabelKey`).
    * @override
    */
   get title() {
@@ -1734,10 +1754,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     if (this.actor.type === "character") return super.title;
     const name = t("monster.name", this.actor.name);
     const role = this.actor.npcRole;
-    if (role) {
-      const key = `CAIRN.Role${role.charAt(0).toUpperCase()}${role.slice(1)}`;
-      return `${game.i18n.localize(key)}: ${name || this.actor.name}`;
-    }
+    if (role) return `${game.i18n.localize(roleLabelKey(role))}: ${name || this.actor.name}`;
     if (!name || name === this.actor.name) return super.title;
     const prefix = CONFIG.Actor.typeLabels[this.actor.type] ?? "";
     return `${game.i18n.localize(prefix)}: ${name}`;
@@ -1800,10 +1817,12 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
   /**
    * The trait pick-lists' rows: one per trait the actor's role maps, carrying
-   * its label, its die's glyph and tooltip, and its select's options. The
-   * Traits window (#onEditTraits) renders templates/parts/trait-grid.html from
-   * them; on the sheet, `context.traitRows` (_prepareBiographyContext) only
-   * gates the trait sentence and the Pronouns and Age line.
+   * its label, its die's glyph and tooltip, and its select's options. Only the
+   * Traits window (#onEditTraits) builds them, and renders
+   * templates/parts/trait-grid.html from them. The sheet never needed the
+   * rows, only whether there are any: `context.hasTraits`
+   * (_prepareBiographyContext) reads the mapping's size instead, which is the
+   * same answer, since this returns one row per mapped key.
    * @returns {Promise<object[]>}
    * @private
    */
@@ -1867,12 +1886,12 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   }
 
   /**
-   * A person's biography context: the trait rows (_buildTraitRows), the
-   * constructed sentence and its pen, the Age die's tooltip, and the Scars
-   * checklist. Extracted from _prepareCharacterContext when role-npc PEOPLE
-   * got the same block (2026-08-01). The character path calls it once its
-   * Creation Mode is known and keeps everything background-shaped for
-   * itself; the npc path calls it alone, gated on a person role
+   * A person's biography context: whether the role maps any traits
+   * (hasTraits), the constructed sentence and its pen, the Age die's tooltip,
+   * and the Scars checklist. Extracted from _prepareCharacterContext when
+   * role-npc PEOPLE got the same block (2026-08-01). The character path calls
+   * it once its Creation Mode is known and keeps everything background-shaped
+   * for itself; the npc path calls it alone, gated on a person role
    * (context.showBiography). Of what it builds, the Scars checklist is drawn
    * by templates/parts/scar-block.html (a character's Growth page; a person
    * npc's bio-block includes it) and the rest is page 1's. The Traits window
@@ -1890,11 +1909,14 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     context.rollAgeTitle = game.i18n.format("CAIRN.RollAgeTitle", {
       formula: effectiveAgeFormula(CONFIG.Cairn?.characterGenerator2e?.biography?.age).formula,
     });
-    // The trait rows (_buildTraitRows). On the sheet they only gate the
-    // trait sentence and the Pronouns and Age line; the Traits window
-    // (#onEditTraits) builds its own through the same call, a character's
-    // since round 4 and a person npc's since 2026-11-20.
-    context.traitRows = await this._buildTraitRows();
+    // Does the role map any traits? It gates the trait sentence and the
+    // Pronouns and Age line, nothing more. The rows themselves are the Traits
+    // window's (#onEditTraits builds them through _buildTraitRows, a
+    // character's since round 4 and a person npc's since 2026-11-20), and
+    // _buildTraitRows returns one row per key of this same mapping, so its
+    // size is the answer the built rows used to give, without the table
+    // reads on every render.
+    context.hasTraits = Object.keys(this._traitTableMapping()).length > 0;
 
     // The constructed trait sentence. The pick-lists are the Traits window's,
     // for a character since round 4 and a person npc since 2026-11-20 (the
@@ -1911,9 +1933,9 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     context.showTraitSentence = true;
     context.canEditTraits = !!context.generationEnabled && this.isEditable;
 
-    // Scars pick-list from the same tables-2e pack. Neither Omen nor Scar is
-    // generated: a player ticks the field's checkbox to enable it, then rolls
-    // (Omen) or checks scars. Both are descriptive only.
+    // Scars pick-list from tables-2e, the trait tables' pack. Neither Omen nor
+    // Scar is generated: a player ticks the field's checkbox to enable it,
+    // then rolls (Omen) or checks scars. Both are descriptive only.
     const tables2e = await cachedPackDocuments("air-bladder.tables-2e");
     const scarTable = tables2e.find((tbl) => tbl.name === "Scars");
     const selectedScars = this.actor.system.scars ?? [];
@@ -1929,7 +1951,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     const utils = await cachedPackDocuments("air-bladder.utils");
     const legacyScars = new Map(
       (utils.find((tbl) => tbl.name === "Scars")?.results ?? []).map((r) => [r.range?.[0], resultText(r)]));
-    // Same display/value split as the trait options above, and for the same reason:
+    // Same display/value split as _buildTraitRows' options, for the same reason:
     // `.scar-check` persists its `value` verbatim into system.scars, and `selected`
     // matches English↔English, so `name` must stay the English source. Only `display`
     // and `description` are localized. Both were plain English before — the scar
@@ -2763,7 +2785,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    */
   _buildRowDescription(row) {
     if (row.dataset.isContainer) {
-      const container = game.actors.find((a) => a.uuid === row.dataset.itemId);
+      const container = worldActorByUuid(row.dataset.itemId);
       if (!container) return null;
       // Built with textContent so a container's item names can't inject
       // HTML/script into the keeper's (or GM's) sheet when the row is expanded.
@@ -3358,7 +3380,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // and an NPC a blank `profession`, so a fallback chain would print the
     // wrong one the moment a Warden re-roled somebody.
     const role = actor.npcRole ?? "hireling";
-    const roleLabel = isChar ? "" : L(`CAIRN.Role${role.charAt(0).toUpperCase()}${role.slice(1)}`);
+    const roleLabel = isChar ? "" : L(roleLabelKey(role));
     const jobField = role === "hireling" ? sys.profession : role === "npc" ? sys.background : "";
     // The overlay NAMESPACE splits with the field: the sheet header shows a
     // hireling's Career through `npc.career` and an NPC's Background through
@@ -3625,6 +3647,60 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   }
 
   /* -------------------------------------------- */
+  /*  The re-roll guard                           */
+  /* -------------------------------------------- */
+
+  /**
+   * Run `fn` holding the sheet's one re-roll guard, `_rerolling`, or answer
+   * `busy` and do nothing when something already holds it. Every die, picker
+   * apply and bond add or remove that swaps generated grants takes it, since
+   * each reads the actor, awaits something, then writes from what it read,
+   * and two clicks in quick succession both got past the read. On the swap
+   * dice the second delete threw "Item ... does not exist!" or two loadouts
+   * were dealt (review #34 finding 58, the double-click delete/create race);
+   * on the bonds the second write overwrote the first. ONE flag for all of
+   * them because what they write overlaps — the keepsake die
+   * (#onRollFailedCareerItem), pressed during #onRollFailedCareer's name
+   * write, dealt the OLD career's keepsake (finding 237).
+   *
+   * The check and the set both run before the first await, so nothing slips
+   * in between them, and the finally always clears the flag. A `return`
+   * inside `fn` ends `fn` only.
+   *
+   * What stays at each call site, on purpose:
+   *  - A picker's UP-FRONT refusal, a plain `if (this._rerolling) return;`
+   *    before its list opens (review #21, finding 237): a list offered while
+   *    a re-roll runs is a choice that gets dropped in silence. The guarded
+   *    apply after the list checks again here, which is what serializes a
+   *    die that lands mid-pick.
+   *  - Which awaits sit inside the guard. A picker's list doesn't (it isn't
+   *    modal); the Roll Character dialogs do, which is why the checklist is
+   *    MODAL (review #21) — a still-clickable sheet would refuse every die.
+   *  - The cores documented "Callers hold _rerolling" (_applyBond,
+   *    _rerollQuestionByIndex, _applyQuestionOption) never take this: every
+   *    caller already holds the flag (the dice and pickers through this, and
+   *    for the question cores the checklist too, across its whole run), so a
+   *    core that took it would refuse every call it gets.
+   *
+   * The property keeps its name: probes read and set `_rerolling`.
+   * `_grantFailedCareerItem`'s own `_grantingFailedCareerItem` is a separate
+   * flag and doesn't go through here.
+   * @param {() => Promise<*>} fn
+   * @param {*} [busy]  what a refused call answers: nothing, except the
+   *   profession picker's serialize, whose callers expect the actor back
+   * @returns {Promise<*>}  what `fn` answered, or `busy`
+   */
+  async #exclusively(fn, busy) {
+    if (this._rerolling) return busy;
+    this._rerolling = true;
+    try {
+      return await fn();
+    } finally {
+      this._rerolling = false;
+    }
+  }
+
+  /* -------------------------------------------- */
   /*  Actions — header                            */
   /* -------------------------------------------- */
 
@@ -3656,15 +3732,14 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // the action map — one declaration for the whole surface, this handler
     // included, since review #13 found the guard lived here and in
     // #onToggleGeneration while ten hidden dice answered a call unguarded.
-    // The same guard the bond/trait re-roll handlers carry. Every branch below
-    // AWAITS a dialog and then wipes and rebuilds the actor, so two clicks in
-    // quick succession both get past the confirmation and both regenerate --
-    // the second one throwing away a character the first just made. Harmless to
-    // miss while generation was silent; with the chat card it also posts two
-    // sets of dice for one gesture, which is how it would be noticed.
-    if (this._rerolling) return;
-    this._rerolling = true;
-    try {
+    // The re-roll guard (#exclusively), the same one the bond, question,
+    // background and career dice take. Every branch below AWAITS a dialog and
+    // then wipes and rebuilds the actor, so two clicks in quick succession
+    // both get past the confirmation and both regenerate -- the second one
+    // throwing away a character the first just made. Harmless to miss while
+    // generation was silent; with the chat card it also posts two sets of
+    // dice for one gesture, which is how it would be noticed.
+    return this.#exclusively(async () => {
       // A monster-role npc re-rolls as a MONSTER. The tier picker IS the ask-first
       // dialog here: it is dismissible (null = cancel, touch nothing) and its
       // wording is monster-specific — so the Gorilla-into-Alchemist path above is
@@ -3727,9 +3802,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       // npcRole whatever it stores, so the alias is covered by the same test.
       if (metNpc) await regenerateNpc(this.actor);
       else await regenerateHireling(this.actor);
-    } finally {
-      this._rerolling = false;
-    }
+    });
   }
 
   /**
@@ -3954,9 +4027,10 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         sync();
       }).catch(() => finish(null));
       // The catch resolves the promise a failed render would otherwise leave
-      // pending forever (review #21): #onRollActor awaits this inside its
-      // _rerolling try/finally, and a pending await runs no finally — the flag
-      // would latch on the cached sheet instance until a browser reload.
+      // pending forever (review #21): #onRollActor awaits this inside the
+      // re-roll guard's try/finally (#exclusively), and a pending await runs
+      // no finally — the flag would latch on the cached sheet instance until a
+      // browser reload.
     });
   }
 
@@ -4288,14 +4362,10 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    */
   static async #onRollProfession(event) {
     event.preventDefault();
-    if (this._rerolling) return;   // guard the double-click delete/create race (review #34 finding 58)
-    this._rerolling = true;
-    try {
+    return this.#exclusively(async () => {   // the double-click race (review #34 finding 58)
       if (this.actor.npcRole === "npc") await rerollNpcBackground(this.actor);
       else await rerollHirelingCareer(this.actor);
-    } finally {
-      this._rerolling = false;
-    }
+    });
   }
 
   /**
@@ -4320,17 +4390,12 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     event.preventDefault();
     // The die's guard, in #onPickBond's shape (review #34 finding 237): refuse
     // up front, and hold the flag around the apply only — the list itself is
-    // not modal. The apply is the die's own delete-then-create swap.
+    // not modal. The apply is the die's own delete-then-create swap. Refused,
+    // serialize answers the actor: promptNpcBackground and
+    // promptHirelingCareer return whatever it answers, and both are
+    // documented to return the actor.
     if (this._rerolling) return;
-    const serialize = async (apply) => {
-      if (this._rerolling) return this.actor;
-      this._rerolling = true;
-      try {
-        return await apply();
-      } finally {
-        this._rerolling = false;
-      }
-    };
+    const serialize = (apply) => this.#exclusively(apply, this.actor);
     const options = { windowId: this.window?.windowId, serialize };
     if (this.actor.npcRole === "npc") await promptNpcBackground(this.actor, options);
     else await promptHirelingCareer(this.actor, options);
@@ -4601,7 +4666,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     if (!row?.dataset.isContainer) return;
     // Both ends, per row — unlinkOwnedContainer re-checks; this just refuses
     // politely if a hidden control got reached anyway.
-    const child = game.actors.find((a) => a.uuid === row.dataset.itemId);
+    const child = worldActorByUuid(row.dataset.itemId);
     if (!game.user.isGM && !(this.actor.isOwner && child?.isOwner)) {
       ui.notifications.warn(game.i18n.localize("CAIRN.Notify.ConnectionOwnBothEnds"));
       return;
@@ -5207,7 +5272,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         label: game.i18n.localize("CAIRN.Connect"),
         callback: async (dialogEvent, button) => {
           const uuid = button.form.connectionTarget?.value;
-          const target = game.actors.find((a) => a.uuid === uuid);
+          const target = worldActorByUuid(uuid);
           if (target) await this.actor.connectActor(target);
         },
       },
@@ -5282,7 +5347,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         label: game.i18n.localize("CAIRN.Connect"),
         callback: async (dialogEvent, button) => {
           const uuid = button.form.keeperTarget?.value;
-          const keeper = game.actors.find((k) => k.uuid === uuid);
+          const keeper = worldActorByUuid(uuid);
           if (keeper) await keeper.connectActor(child);
         },
       },
@@ -5306,7 +5371,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     const child = this.actor;
     const link = child.system.connectedTo || "";
     if (!link) return;
-    const keeper = game.actors.find((a) => a.uuid === link);
+    const keeper = worldActorByUuid(link);
     if (keeper) {
       // The both-ends wall lives in unlinkOwnedContainer; this pre-check just
       // says no before the confirm rather than after it.
@@ -5976,13 +6041,9 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    */
   static async #onRollBackground(event) {
     event.preventDefault();
-    if (this._rerolling) return;   // guard the double-click delete/create race (review #34 finding 58)
-    this._rerolling = true;
-    try {
+    return this.#exclusively(async () => {   // the double-click race (review #34 finding 58)
       await changeBackground(this.actor, null);
-    } finally {
-      this._rerolling = false;
-    }
+    });
   }
 
   /**
@@ -6007,13 +6068,9 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // re-minted. The die's own contract is a DIFFERENT background ("never the
     // current"); the picker's is now the same.
     if (result.bg && result.bg.uuid === this.actor.system.backgroundUuid) return;
-    if (this._rerolling) return;   // guard the double-click delete/create race (review #34 finding 58)
-    this._rerolling = true;
-    try {
+    return this.#exclusively(async () => {   // the double-click race (review #34 finding 58)
       await changeBackground(this.actor, result.bg);
-    } finally {
-      this._rerolling = false;
-    }
+    });
   }
 
   /** Dice on the "Failed career" line: roll a random one, avoiding the
@@ -6023,16 +6080,12 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     event.preventDefault();
     // The NAME write sits outside `_grantFailedCareerItem`'s own guard, so a
     // second click stored career B with career A's keepsake still in flight.
-    if (this._rerolling) return;   // guard the double-click delete/create race (review #34 finding 58)
-    this._rerolling = true;
-    try {
+    return this.#exclusively(async () => {   // the double-click race (review #34 finding 58)
       const name = await rollFailedCareerName(this.actor.system.background);
       if (!name) return;
       await this.actor.update({ "system.failedCareer": name });
       await this._grantFailedCareerItem(name);
-    } finally {
-      this._rerolling = false;
-    }
+    });
   }
 
   /** Magnifier on the Barebones "Failed career" line: choose a different one.
@@ -6049,14 +6102,10 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // Confirming the failed career already held re-drew its keepsake (review
     // #34 finding 227) — see #onPickBackground.
     if (result.name === this.actor.system.failedCareer) return;
-    if (this._rerolling) return;   // guard the double-click delete/create race (review #34 finding 58)
-    this._rerolling = true;
-    try {
+    return this.#exclusively(async () => {   // the double-click race (review #34 finding 58)
       await this.actor.update({ "system.failedCareer": result.name });
       await this._grantFailedCareerItem(result.name);
-    } finally {
-      this._rerolling = false;
-    }
+    });
   }
 
   /** Dice on the "Failed career item" line: re-roll WHICH of the current failed
@@ -6068,13 +6117,9 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // 237): pressed during #onRollFailedCareer's name write, this die dealt
     // the OLD career's keepsake, and the swap's grant then returned early on
     // that same flag — career B kept career A's keepsake.
-    if (this._rerolling) return;
-    this._rerolling = true;
-    try {
+    return this.#exclusively(async () => {
       await this._grantFailedCareerItem(this.actor.system.failedCareer);
-    } finally {
-      this._rerolling = false;
-    }
+    });
   }
 
   /* -------------------------------------------- */
@@ -6088,9 +6133,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    */
   static async #onRerollBond(event, target) {
     event.preventDefault();
-    if (this._rerolling) return;   // guard the double-click delete/create race
-    this._rerolling = true;
-    try {
+    return this.#exclusively(async () => {   // the double-click race
       const id = target.dataset.bondId;
       const bonds = this._effectiveBonds();
       if (!bonds.some((b) => b.id === id)) return;
@@ -6103,9 +6146,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       });
       if (!drawn) return;
       await this._applyBond(id, drawn);
-    } finally {
-      this._rerolling = false;
-    }
+    });
   }
 
   /**
@@ -6119,22 +6160,19 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   static async #onPickBond(event, target) {
     event.preventDefault();
     // Refuse UP FRONT while a re-roll is in flight (review #21): the apply
-    // below checks the flag again AFTER the dialog, so a list offered during
-    // an operation is a choice that gets dropped in silence. The second check
-    // stays — it is what serializes the writes when a die lands mid-pick.
+    // below checks the flag again AFTER the dialog (#exclusively), so a list
+    // offered during an operation is a choice that gets dropped in silence.
+    // The second check stays — it is what serializes the writes when a die
+    // lands mid-pick.
     if (this._rerolling) return;
     const id = target.dataset.bondId;
     const current = this._effectiveBonds().find((b) => b.id === id)?.description ?? "";
     const picked = await promptPickBond(await this._bondsTableName(), current, { windowId: this.window?.windowId });
     if (!picked) return;                     // cancelled, or no Bonds table anywhere (the die is silent too)
     if (picked.random) return CairnActorSheet.#onRerollBond.call(this, event, target);
-    if (this._rerolling) return;
-    this._rerolling = true;
-    try {
+    return this.#exclusively(async () => {
       await this._applyBond(id, picked);
-    } finally {
-      this._rerolling = false;
-    }
+    });
   }
 
   /**
@@ -6183,9 +6221,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // is lost from `system.bonds` while BOTH sets of granted items were
     // created — and the survivors carry `bond:<id>` for an id no longer in the
     // array, so `#onRemoveBond` can never reach them and no code ever will.
-    if (this._rerolling) return;
-    this._rerolling = true;
-    try {
+    return this.#exclusively(async () => {
       const bonds = this._effectiveBonds();
       if (bonds.length >= (await this._bondEntitlement())) return;
       const rec = bondRecordFrom(await drawBond(await this._bondsTableName(), {
@@ -6205,9 +6241,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       }
       const gold = (this.actor.system.gold ?? 0) + (handBuilt ? 0 : rec.bond.gold);
       await this.actor.update({ "system.bonds": bonds, "system.gold": gold }, { abNoStatusCard: true });
-    } finally {
-      this._rerolling = false;
-    }
+    });
   }
 
   /**
@@ -6222,9 +6256,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // first removed — with its granted items already deleted and its gold
     // already refunded. Same flag, because these four handlers are all
     // read-modify-write over `system.bonds` and only one may be in flight.
-    if (this._rerolling) return;
-    this._rerolling = true;
-    try {
+    return this.#exclusively(async () => {
       const id = target.dataset.bondId;
       const bonds = this._effectiveBonds();
       const idx = bonds.findIndex((b) => b.id === id);
@@ -6234,9 +6266,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       bonds.splice(idx, 1);
       // abNoStatusCard: the refund is grant machinery, like the grant was.
       await this.actor.update({ "system.bonds": bonds, "system.gold": gold }, { abNoStatusCard: true });
-    } finally {
-      this._rerolling = false;
-    }
+    });
   }
 
   /**
@@ -6248,13 +6278,9 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    */
   static async #onRerollQuestion(event, target) {
     event.preventDefault();
-    if (this._rerolling) return;   // guard the double-click delete/create race
-    this._rerolling = true;
-    try {
+    return this.#exclusively(async () => {   // the double-click race
       await this._rerollQuestionByIndex(Number(target.dataset.index));
-    } finally {
-      this._rerolling = false;
-    }
+    });
   }
 
   /**
@@ -6313,13 +6339,9 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // Confirming the answer already held re-minted its items and an Outrider's
     // horse (review #34 finding 227) — see #onPickBackground.
     if ((picked.option?.description ?? "") === (this.actor.system.questions?.[idx]?.answer ?? "")) return;
-    if (this._rerolling) return;
-    this._rerolling = true;
-    try {
+    return this.#exclusively(async () => {
       await this._applyQuestionOption(idx, picked.question, picked.option);
-    } finally {
-      this._rerolling = false;
-    }
+    });
   }
 
   /**
@@ -6419,7 +6441,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    * both. Nothing else is withheld anywhere, and the URL row and Browse
    * escape are on every sheet. Tlomdev's tokens are drawn for creatures AND
    * people (its "human npcs" and Kettlewright folders are faces), so it
-   * appears everywhere. Thing roles (mount, transport, container) never
+   * appears everywhere. Thing roles (companion, transport, container) never
    * reach here — _onEditPortrait routes them to the container gallery, which
    * is offered neither Lydia set: a mount wants a horse glyph, and her
    * monsters are monsters rather than livestock.

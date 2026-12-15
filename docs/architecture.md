@@ -62,7 +62,7 @@ at least one token outside a comment, by a JavaScript tokenizer (acorn), so a
 `//` inside a string or a regex is not taken for a comment.
 
 **Do not size a job here with `wc -l`.** More than half of `module/` is prose.
-`connections.js` is 278 physical lines of which 74 are code; `compendium.js` is
+`connections.js` is 291 physical lines of which 76 are code; `compendium.js` is
 338 of which 88; `art-picker.js` is 611 of which 309. The ratio is not uniform,
 either, so scaling a page count by half is also wrong.
 
@@ -157,7 +157,7 @@ learning:
 | 8 | `icons.js` | the class-art table |
 | 8 | `item/item.js` | the Item document class |
 | 7 | `config.js` | `CONFIG.Cairn`: the declared tables and dice tiers |
-| 7 | `data-models.js` | the schemas, and the named role lists (`NPC_ROLES` and its three subsets) |
+| 7 | `data-models.js` | the schemas, the named role lists (`NPC_ROLES` and its three subsets) and each role's label key (`ROLE_LABEL_KEYS`) |
 | 7 | `glog.js` | the GLoG hack's two switches (`glogEnabled`, `grimoiresEnabled`) and its conversion |
 | 6 | `game-time.js` | watches and the calendar |
 

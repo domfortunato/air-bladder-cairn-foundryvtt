@@ -297,7 +297,10 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   Pronouns and Age "placed exactly the same as a PC"). npc and hireling only
   (`showBiography`); monsters, companions and things unchanged. Pronouns and
   Age are ONE partial, `parts/identity-bio-line.html`, both sheets render under
-  the name. `_prepareBiographyContext` sets `showTraitSentence` and
+  the name. `_prepareBiographyContext` sets `hasTraits` (does the role map any
+  traits? the gate on that partial and on the sentence; it reads
+  `_traitTableMapping`'s size and builds no rows, which are the Traits
+  window's), `showTraitSentence` and
   `canEditTraits` for both callers (the character's call moved after its
   `generationEnabled`, which the pen reads), so a person gets the stat
   block's "Traits" sentence and, in CharGen, the pen and the Traits window (ten

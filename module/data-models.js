@@ -72,6 +72,37 @@ const fields = foundry.data.fields;
  */
 export const NPC_ROLES = ["npc", "hireling", "monster", "companion", "transport", "container"];
 
+/**
+ * Each role's label key, one per NPC_ROLES entry. The rail's page-1 tab
+ * (`ROLE_PAGE`) reads it directly; the Role select's options, the window
+ * title, the printed role line and a new thing's default name go through
+ * `roleLabelKey`.
+ *
+ * Spelled out, not built as `CAIRN.Role${pascal(role)}`: the i18n source gate
+ * records an interpolated key's static part as a dynamic prefix and counts
+ * every key under it as used, so it couldn't tell if one of these went unused.
+ */
+export const ROLE_LABEL_KEYS = {
+  npc: "CAIRN.RoleNpc",
+  hireling: "CAIRN.RoleHireling",
+  monster: "CAIRN.RoleMonster",
+  companion: "CAIRN.RoleCompanion",
+  transport: "CAIRN.RoleTransport",
+  container: "CAIRN.RoleContainer",
+};
+
+/**
+ * A role's label key. A stored role is always in the map (the role field's
+ * choices are NPC_ROLES), and every `CairnActor.createThing` caller passes a
+ * thing role, so the fallback only covers a miss that can't happen. It
+ * answers Hireling, the same as `ROLE_PAGE` does on the rail.
+ * @param {string} role
+ * @returns {string}
+ */
+export const roleLabelKey = (role) => (Object.hasOwn(ROLE_LABEL_KEYS, role)
+  ? ROLE_LABEL_KEYS[role]
+  : ROLE_LABEL_KEYS.hireling);
+
 /** Roles that hide the stat block — what `inanimate` used to mean. */
 export const THING_ROLES = ["transport", "container"];
 

@@ -24,7 +24,7 @@ import { renderWatchClock, refreshWatchClock, pullCalendarBar } from "./watch-cl
 import { refreshValdCalendar } from "./vald-calendar.js";
 import { registerSettings, SETTINGS_NS, SETTING_GROUPS, migrateSettingsNamespace } from "./settings.js";
 import { ACTOR_DATA_MODELS, ITEM_DATA_MODELS, deriveNpcRole, CONTAINER_LINE_ROLES } from "./data-models.js";
-import { connectionHeadroom, connectedOwnershipShape, syncPendingOwnership, OWNERSHIP_SYNC_FLAG } from "./connections.js";
+import { connectionHeadroom, connectedOwnershipShape, syncPendingOwnership, OWNERSHIP_SYNC_FLAG, worldActorByUuid } from "./connections.js";
 import { loadContentOverlay, t, translationOf, contentLocalized, tokenDisplayName, actorDisplayName, speakerDisplayName, LOCALIZED_DIRECTORIES, localizeJournalBlocks } from "./i18n-content.js";
 import { injectEncounterButton, localizeEncounterQty, resolveTable } from "./encounters.js";
 import { bindGrimoireFatigueButton, localizeGlogCastCard } from "./grimoire.js";
@@ -3031,7 +3031,7 @@ const flattenConnections = async () => {
     let keeper = null;
     const link = a.system.connectedTo || "";
     if (link) {
-      const immediate = game.actors.find((x) => x.uuid === link);
+      const immediate = worldActorByUuid(link);
       // Walk up until a character, a chain end, or a repeat. The seen-set is
       // what keeps a pre-existing A→B→A corruption from hanging the phase.
       let cur = immediate;
@@ -3040,7 +3040,7 @@ const flattenConnections = async () => {
         if (seen.has(cur.uuid)) { cur = null; break; }   // cycle → treat as rootless
         seen.add(cur.uuid);
         const up = cur.system?.connectedTo || "";
-        cur = up ? game.actors.find((x) => x.uuid === up) : null;
+        cur = worldActorByUuid(up);
       }
       if (immediate?.type === "character") {
         keeper = immediate;

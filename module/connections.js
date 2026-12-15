@@ -71,6 +71,21 @@ export const connectionHeadroom = (keeper) => Math.max(0, maxConnections() - con
  */
 export const atConnectionLimit = (keeper) => connectionHeadroom(keeper) <= 0;
 
+/**
+ * A WORLD actor by its uuid, or null. World-only on purpose: the graph lives
+ * between world actors (`CairnActor#canBeConnected`), so a compendium or token
+ * uuid answers null, and this mustn't become fromUuidSync. Same answer as
+ * `game.actors.find((a) => a.uuid === uuid) ?? null` (a world actor's uuid is
+ * `Actor.<id>`, and game.actors is keyed by id), without the walk. Every
+ * lookup of that shape in module/ goes through here.
+ * @param {string} uuid
+ * @returns {CairnActor|null}
+ */
+export const worldActorByUuid = (uuid) => {
+  const id = typeof uuid === "string" ? /^Actor\.([^.]+)$/.exec(uuid)?.[1] : undefined;
+  return id ? (game.actors.get(id) ?? null) : null;
+};
+
 /* -------------------------------------------------------------------------- */
 /*  Ownership follows connection (2026-08-01)                                  */
 /* -------------------------------------------------------------------------- */
@@ -236,8 +251,7 @@ export const syncPendingOwnership = async (child, { requester = null } = {}) => 
   const ops = foundry.data.operators;
   if (requester) {
     const owns = (doc) => !!doc?.testUserPermission(requester, "OWNER");
-    const link = child.system?.connectedTo || "";
-    const other = link ? game.actors.find((a) => a.uuid === link) : null;
+    const other = worldActorByUuid(child.system?.connectedTo);
     if (!owns(child) || (other && !owns(other))) {
       console.warn(`Air Bladder | refusing an ownership sync for ${child.name}: `
         + `${requester.name} does not own both ends`);
@@ -249,8 +263,7 @@ export const syncPendingOwnership = async (child, { requester = null } = {}) => 
     [`flags.air-bladder.${OWNERSHIP_SYNC_FLAG}`]: new ops.ForcedDeletion(),
   };
   if (["npc", "hireling"].includes(child.type) && child.npcRole !== "monster") {
-    const link = child.system?.connectedTo || "";
-    const keeper = link ? game.actors.find((a) => a.uuid === link) : null;
+    const keeper = worldActorByUuid(child.system?.connectedTo);
     // Both branches take Owner only from those the edge gave it to
     // (`keepOthersOwners`, review #34 findings 107 and 121). A CONNECT used to
     // replace every other owner, so `myPc.connectActor(partyHireling)` left the

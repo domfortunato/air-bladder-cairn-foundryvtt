@@ -1,9 +1,10 @@
 import { SETTINGS_NS } from "../settings.js";
 import { iconForItem, iconForTransport, containerClass, containerClassRole, containerClassSlots, CONTAINER_CLASSES, ICON_DIR } from "../icons.js";
-import { THING_ROLES, PERSON_ROLES, CONTAINER_LINE_ROLES } from "../data-models.js";
+import { THING_ROLES, PERSON_ROLES, CONTAINER_LINE_ROLES, roleLabelKey } from "../data-models.js";
 import {
   atConnectionLimit, maxConnections, connectionsUiEnabled,
   connectedOwnershipShape, brokenOwnershipShape, keepOthersOwners, ownersGivenBy, OWNERSHIP_SYNC_FLAG,
+  worldActorByUuid,
 } from "../connections.js";
 import { actorDisplayName, t, itemNamespaces, MONSTER_ITEM_NAMESPACES, ITEM_NAMESPACES } from "../i18n-content.js";
 import { concealmentWhisper, formatCount, itemSlotCost } from "../utils.js";
@@ -606,7 +607,7 @@ export class CairnActor extends Actor {
    * @returns {Promise<CairnActor|null>}
    */
   static async createThing(role, { folder = null } = {}) {
-    const roleKey = `CAIRN.Role${role.charAt(0).toUpperCase()}${role.slice(1)}`;
+    const roleKey = roleLabelKey(role);
     const content = document.createElement("div");
     const nameInput = document.createElement("input");
     nameInput.type = "text";
@@ -1290,7 +1291,7 @@ export class CairnActor extends Actor {
   }
 
   getOwnedContainer(itemId) {
-    return game.actors.find((a) => a.uuid == itemId);
+    return worldActorByUuid(itemId);
   }
 
   /* `getOwnedFeature`, `createOwnedFeature` and `deleteOwnedFeature` lived here
@@ -1420,8 +1421,10 @@ export class CairnActor extends Actor {
     if (!container) return;
     const proceed = await confirmDelete(actorDisplayName(container), { windowId, type: "Actor" });
     if (!proceed) return;
-    const actor = game.actors.find((a) => a.uuid == itemId);
-    await actor?.delete();
+    // Look it up again rather than reuse `container`: the dialog waits on a
+    // person, and if someone else deleted the actor meanwhile this is a quiet
+    // no-op instead of a second delete of something already gone.
+    await worldActorByUuid(itemId)?.delete();
   }
 
   /**
@@ -1438,9 +1441,7 @@ export class CairnActor extends Actor {
    * @param {String} itemId uuid of the connected actor
    */
   async unlinkOwnedContainer(itemId, { windowId } = {}) {
-    const container = this.getOwnedContainer(itemId);
-    if (!container) return;
-    const actor = game.actors.find((a) => a.uuid == itemId);
+    const actor = this.getOwnedContainer(itemId);
     if (!actor) return;
     // The SAME wall as connectActor, breaking instead of making: the Warden
     // always may, a player may when they own both ends. Round 2's Warden-only
@@ -1458,7 +1459,7 @@ export class CairnActor extends Actor {
       renderOptions: { window: { windowId } },   // see confirmDelete
       content: `<div class="cairn-confirm"><p class="cairn-confirm-q">${
         game.i18n.format("CAIRN.UnlinkContainerQ", {
-          name: foundry.utils.escapeHTML(actorDisplayName(container)),
+          name: foundry.utils.escapeHTML(actorDisplayName(actor)),
         })}</p></div>`,
       rejectClose: false,
       modal: true,
@@ -1653,7 +1654,7 @@ export class CairnActor extends Actor {
       if (seen.has(cur.uuid)) return false;
       seen.add(cur.uuid);
       const up = cur.system?.connectedTo || "";
-      cur = up ? game.actors.find((a) => a.uuid === up) : null;
+      cur = worldActorByUuid(up);
     }
     return false;
   }
@@ -1872,7 +1873,7 @@ export class CairnActor extends Actor {
    */
   _synchronizeOwnerSheets(also = []) {
     const refs = new Set([this.system.connectedTo, ...also].filter(Boolean));
-    for (const uuid of refs) game.actors.find((a) => a.uuid === uuid)?.render(false);
+    for (const uuid of refs) worldActorByUuid(uuid)?.render(false);
   }
 
   /**
@@ -2607,7 +2608,7 @@ export class CairnActor extends Actor {
     // with no owner update to trigger a render. (The WRITES below stay
     // acting-client-only.)
     const ownerRefs = new Set(documents.map((d) => d.system?.connectedTo).filter(Boolean));
-    for (const uuid of ownerRefs) game.actors.find((a) => a.uuid === uuid)?.render(false);
+    for (const uuid of ownerRefs) worldActorByUuid(uuid)?.render(false);
 
     // Post-operation events fire on EVERY connected client — that is what the
     // `user` argument is for. Without this guard one container delete fired the

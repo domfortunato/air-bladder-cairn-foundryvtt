@@ -13,7 +13,8 @@
                         {{!-- The trait sentence, FIRST in the left column: under the
                               full-width rule and above STR (round 4, user ask 2026-11-19;
                               it stood under Gold in round 3), under its old gates:
-                              traitRows, then showTraits. In Creation Mode, on a sheet the
+                              whether the role maps any traits (hasTraits), then
+                              showTraits. In Creation Mode, on a sheet the
                               viewer may edit, it ends in the pen that opens the Traits
                               window (#onEditTraits); with no traits and no age the pen
                               stands alone, so a blank sheet still has a way in. Outside
@@ -23,7 +24,7 @@
                               line of its own pushed the footer out of the 480 x 700
                               window), and a thin rule (Background & Notes') under it,
                               before the Current / Max / Saves header. --}}
-                        {{#if showTraitSentence}}{{#if traitRows}}{{#if showTraits}}
+                        {{#if showTraitSentence}}{{#if hasTraits}}{{#if showTraits}}
                         {{#if traitSentence}}
                         <p class="trait-sentence"><span class="traits-label">{{ localize 'CAIRN.Traits' }}</span> {{traitSentence}}{{#if canEditTraits}} <a class="trait-edit" data-action="editTraits" data-tooltip="CAIRN.EditTraits" aria-label="{{ localize 'CAIRN.EditTraits' }}"><i class="fa-solid fa-pen" inert></i></a>{{/if}}</p>
                         {{else if canEditTraits}}

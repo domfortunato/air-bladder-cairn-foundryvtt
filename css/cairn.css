@@ -5434,7 +5434,7 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
  * The character sheet, after Base Knavery's (2026-11-19, user ask): five      *
  * pages turned from a thumb-tab rail, page 1 a head over abilities + band |   *
  * vitals. Everything here is scoped under .cairn-character-sheet, the frame  *
- * class _initializeApplicationOptions gives EVERY actor sheet since           *
+ * class CairnActorSheet.DEFAULT_OPTIONS gives EVERY actor sheet since         *
  * 2026-11-20 (the all-sheets plan): a rule here moves the npc, hireling,      *
  * monster, companion and thing sheets too. Check them all, in both schemes.  *
  ******************************************************************************/
