@@ -320,10 +320,12 @@ Hooks.once("init", () => {
 
   // The system's ONE socket listener, and what it promises is narrow on
   // purpose. It routes on `msg?.action` and nothing else: the routing trusts
-  // nothing in `msg`, gates nothing, and hands every route `senderId` exactly
-  // as the server stamped it, the one fact about a message a client cannot
-  // forge.
-  // Every check a message meets sits in the branch or handler it guards: the
+  // nothing in `msg`, doesn't turn a message away for who sent it or what it
+  // says, and hands every route `senderId` exactly as the server stamped it,
+  // the one fact about a message a client can't forge. (The `game.ready`
+  // check at the top is about this client, not the message: see "Registered
+  // at init" below.)
+  // Every check on a message sits in the branch or handler it guards: the
   // player relays' in player-relay.js, the offers' in item-offer.js, and the
   // showTable and ownershipSync branches' right here. What it does promise is
   // that a throw out of a route's work gets a name: that work runs inside a
@@ -337,13 +339,30 @@ Hooks.once("init", () => {
   // doing nothing (review #5, critical).
   //
   // Registered at init, not ready: the client buffers inbound socket events from
-  // connect and REPLAYS them one line before the ready hook fires, so a listener
+  // connect and REPLAYS them just before the ready hook fires, so a listener
   // registered on ready misses anything a player sent while the GM's world was
   // still loading. `game.socket` exists from Game.connect, well before init ends.
+  //
+  // The buffer only records, though. socket.io hands every live event to its
+  // catch-all listeners (the buffer is one) and then to ordinary ones like
+  // this, so without the `game.ready` check at the top, anything arriving
+  // between init and the replay would reach this listener twice: live,
+  // sometimes before the world's documents even exist, and again on the
+  // replay. On the active GM's client that can mean a second PC or a second
+  // grant. A shown table only comes up again (`openShownTable` reuses its one
+  // window), or reopens if the player had closed it. The check skips the live
+  // copy, and core sets `game.ready` on the line before it replays, so the
+  // replayed copy is the one handled and anything later arrives once, live.
+  // The /stream view never sets `ready`, so the listener doesn't handle
+  // anything there. That page only shows the chat log anyway.
   // (client/game.mjs: `Game.connect` starts the buffer with
-  // `socket.prependAny`, and `setupGame` calls `activateSocketListeners`,
-  // which replays it, on the line before `Hooks.callAll("ready")`.)
+  // `socket.prependAny`; `setupGame` sets `this.ready = true` and then calls
+  // `activateSocketListeners`, which stops the buffer with `offAny` and ends
+  // with `#applyBufferedSocketEvents` replaying each event through
+  // `socket.emitEvent`, all before `Hooks.callAll("ready")`. socket.io-client's
+  // `emitEvent` calls the any-listeners first, then the ordinary ones.)
   game.socket.on(`system.${game.system.id}`, async (msg, senderId) => {
+    if (!game.ready) return;
     // The item-offer protocol (item-offer.js): peer-to-peer, answered by the
     // offer message's AUTHOR (the giver's client) or a pending acceptor —
     // never by the GM broker below, which is why it dispatches before the

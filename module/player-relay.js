@@ -21,7 +21,8 @@
  * they were: every guard, coercion, catch, toast and emit in its order, and
  * every emit addressed as it was. cairn.js keeps the system's one listener,
  * registered at init, and hands this file each action in RELAY_ACTIONS
- * inside a catch. It checks nothing else on the way, so every check a
+ * inside a catch, once `game.ready` is set (the listener's comment says
+ * why). Nothing about the request is checked on the way, so every check a
  * player's request meets is in this file, in the branch it guards.
  *
  * The GM-side broker for the Actors a PLAYER's character generation grants

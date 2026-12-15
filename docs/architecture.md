@@ -337,7 +337,7 @@ the hardest things here.
    `_itemNamespaces`, `_buildTraitSentence`).
 
 3. **The socket listener in `cairn.js`, the player relays in
-   `player-relay.js`, and the migrations in `migrations.js`** — one 95-line
+   `player-relay.js`, and the migrations in `migrations.js`** — one 96-line
    listener that dispatches every message on the system's socket channel and
    answers only two of them in place (showTable and ownershipSync); the two
    request-and-reply brokers, `handlePileQuery` and `handleChoiceQuery`, ride
