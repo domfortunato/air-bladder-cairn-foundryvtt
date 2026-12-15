@@ -235,7 +235,7 @@ try {
     const sheet = actor.sheet;
     await sheet.render(true);
     await wait(800);
-    const root = sheet.element instanceof HTMLElement ? sheet.element : sheet.element?.[0];
+    const root = sheet.element;
     const warns = [];
     const origWarn = ui.notifications.warn.bind(ui.notifications);
     ui.notifications.warn = (m, ...r) => { warns.push(r[0]?.format ? game.i18n.format(String(m), r[0].format) : String(m)); return origWarn(m, ...r); };

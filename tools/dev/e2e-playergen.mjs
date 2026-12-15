@@ -35,18 +35,18 @@
  * real toggles order-sensitive besides. The shadow is exact — only the three
  * content-source keys are intercepted, everything else passes through.
  *
- * Cleanup is snapshot-diff: every Actor and ChatMessage that exists after a
- * leg but not before it is deleted by id from the GM client, and named in the
- * output — a Yes-leg character arrives with whatever its background granted
- * (a horse, a donkey), so deleting "the character" alone would orphan the
- * grant.
+ * Cleanup is snapshot-diff (lib.mjs `snapshotIds` and `sweepSince`): every
+ * Actor and ChatMessage that exists after a leg but not before it is deleted
+ * by id from the GM client, and named in the output — a Yes-leg character
+ * arrives with whatever its background granted (a horse, a donkey), so
+ * deleting "the character" alone would orphan the grant.
  *
  * Exits non-zero on any failed assertion or console error.
  */
 import { chromium } from "playwright";
-import { VIEWPORT, joinAsGM, joinAs, watchErrors, watchdog } from "./lib.mjs";
+import { VIEWPORT, joinAsGM, joinAs, watchErrors, watchdog, snapshotIds, sweepSince } from "./lib.mjs";
 
-const dog = watchdog(240000, "player-generate");
+const dog = watchdog(240000, "playergen");
 const browser = await chromium.launch();
 const gmCtx = await browser.newContext({ viewport: VIEWPORT });
 const alCtx = await browser.newContext({ viewport: VIEWPORT });
@@ -87,22 +87,6 @@ const unshadowSources = (page) => page.evaluate(() => {
     delete game.settings._probeOrigGet;
   }
 });
-
-/** The ids of every Actor and ChatMessage currently in the world (GM view). */
-const snapshot = () => gm.evaluate(() => ({
-  actors: game.actors.map((a) => a.id),
-  messages: game.messages.map((m) => m.id),
-}));
-
-/** Delete (GM-side) everything that appeared since `before`; return names. */
-const sweep = async (before) => gm.evaluate(async (before) => {
-  const newActors = game.actors.filter((a) => !before.actors.includes(a.id));
-  const named = newActors.map((a) => `${a.name} (${a.id})`);
-  for (const a of newActors) await a.delete();
-  const newMsgs = game.messages.filter((m) => !before.messages.includes(m.id));
-  for (const m of newMsgs) await m.delete();
-  return { named, messages: newMsgs.length };
-}, before);
 
 /** Poll the GM page until a NEW character (vs `before`) exists, or timeout. */
 const gmPollNewCharacter = async (before, ms = 45000) => {
@@ -148,7 +132,7 @@ let runStart = null;
 try {
   await joinAsGM(gm);
   await joinAs(alice, "Alice");
-  runStart = await snapshot();
+  runStart = await snapshotIds(gm);
 
   // ---- Leg 0: the Warden's client pre-warms the generation packs ----------
   // The FIRST generation of a session paid ~5s of compendium loading on the
@@ -274,7 +258,7 @@ try {
   // empty-sheet checkbox: the question stopped being "are you sure" and became
   // "what shall I make". The interrupt this leg was written for is unchanged —
   // an accidental click still cannot mint a character.
-  let before = await snapshot();
+  let before = await snapshotIds(gm);
   await clickGenerate();
   (await awaitDialog(alice, t.confirm))
     ? ok("the creation prompt appears before anything rolls")
@@ -289,7 +273,7 @@ try {
       .find((b) => b.dataset.action === "cancel")?.click();
   });
   await new Promise((r) => setTimeout(r, 3000));
-  const afterNo = await snapshot();
+  const afterNo = await snapshotIds(gm);
   const emitsAfterNo = await emitsOf("generatePC");
   afterNo.actors.length === before.actors.length && emitsAfterNo === 0
     ? ok("Cancel: nothing created, nothing emitted")
@@ -303,14 +287,14 @@ try {
       ?.querySelector('[data-action="close"]')?.click();
   });
   await new Promise((r) => setTimeout(r, 3000));
-  const afterX = await snapshot();
+  const afterX = await snapshotIds(gm);
   const emitsAfterX = await emitsOf("generatePC");
   afterX.actors.length === before.actors.length && emitsAfterX === 0
     ? ok("✕: nothing created, nothing emitted")
     : fail(`✕ leaked: ${afterX.actors.length - before.actors.length} new actor(s), ${emitsAfterX} emit(s)`);
 
   // -- Create proceeds all the way to a character ---------------------------
-  before = await snapshot();
+  before = await snapshotIds(gm);
   await clickGenerate();
   await awaitDialog(alice, t.confirm);
   await alice.evaluate(() => {
@@ -359,7 +343,7 @@ try {
       ? ok("   …and the Warden's client has answered it")
       : fail("no pcGenerated answer came back within 60s");
   }
-  before = await snapshot();
+  before = await snapshotIds(gm);
   // Capture the dialog ids FIRST and answer only a dialog that was not there
   // before. A closing DialogV2 lingers in the DOM and the previous leg's
   // dialog carries the SAME title, so both `awaitDialog` and `.at(-1)` can hand
@@ -710,7 +694,7 @@ try {
     // request. The ruling: make nothing, and tell her so she can choose again.
     // The raw emit is the stale dialog's exact wire.
     {
-      const rawBefore = await snapshot();
+      const rawBefore = await snapshotIds(gm);
       const answersBefore = await alice.evaluate(() => game._probeAnswers.length);
       await alice.evaluate(() => {
         game.socket.emit(`system.${game.system.id}`, { action: "generatePC", source: "2e", blank: true });
@@ -746,7 +730,7 @@ try {
     // in page and one-shot — no document is written — and both screens must
     // name a failure: hers PcGenFailed, the Warden's PcGenFailedFor.
     {
-      const emptyBefore = await snapshot();
+      const emptyBefore = await snapshotIds(gm);
       const answersBefore = await alice.evaluate(() => game._probeAnswers.length);
       await gm.evaluate(() => {
         const C = CONFIG.Actor.documentClass;
@@ -784,7 +768,7 @@ try {
       for (let i = gmErrors.length - 1; i >= 0; i--) {
         if (gmErrors[i].includes(wardenTold.want)) gmErrors.splice(i, 1);
       }
-      const leftover = await sweep(emptyBefore);
+      const leftover = await sweepSince(gm, emptyBefore);
       answer?.failed === true && !answer?.uuid
         ? ok("an empty create is answered as a FAILURE (failed: true), not a cancel")
         : fail(`the empty create's answer: ${JSON.stringify(answer)} (swept ${JSON.stringify(leftover)})`);
@@ -803,7 +787,7 @@ try {
       await gm.evaluate(() => game.settings.set("air-bladder", "show-generation-rolls", false));
       await new Promise((r) => setTimeout(r, 600));
       try {
-        const quietBefore = await snapshot();
+        const quietBefore = await snapshotIds(gm);
         const answersBefore = await alice.evaluate(() => game._probeAnswers.length);
         await alice.evaluate(() => {
           const t = window.__noCardTiming = { answered: null, rendered: null, uuid: null };
@@ -910,7 +894,7 @@ try {
     await alice.evaluate((id) => game.actors.get(id)?.sheet?.close(), pcId);
   }
 
-  const swept = await sweep(runStart);
+  const swept = await sweepSince(gm, runStart);
   console.log(`  (cleaned up: ${swept.named.join(", ") || "nothing"}; ${swept.messages} chat message(s))`);
 
   // -- The Warden IS asked, since 2026-09-11 ---------------------------------
@@ -970,7 +954,7 @@ try {
   // greys out.
   console.log("\ntwo sources, a player");
   await shadowSources(alice, "two");
-  before = await snapshot();
+  before = await snapshotIds(gm);
   await clickGenerate();
   const sawPicker = await awaitDialog(alice, t.picker);
   const titlesNow = await dialogTitles(alice);
@@ -995,7 +979,7 @@ try {
       ?.querySelector('[data-action="close"]')?.click();
   });
   await new Promise((r) => setTimeout(r, 2000));
-  const afterPickerX = await snapshot();
+  const afterPickerX = await snapshotIds(gm);
   afterPickerX.actors.length === before.actors.length
     ? ok("picker ✕ still creates nothing (issue #6 behaviour intact)")
     : fail("picker ✕ created something");
@@ -1042,10 +1026,10 @@ try {
   // The broker is the enforcement: a crafted client emitting past the hidden
   // button must be refused on the answering GM client, with the addressed
   // refusal notify landing back on the requester.
-  before = await snapshot();
+  before = await snapshotIds(gm);
   await alice.evaluate(() => game.socket.emit(`system.${game.system.id}`, { action: "generatePC", source: "2e" }));
   await new Promise((r) => setTimeout(r, 4000));
-  const afterRaw = await snapshot();
+  const afterRaw = await snapshotIds(gm);
   afterRaw.actors.length === before.actors.length
     ? ok("raw emit while off: the broker minted nothing")
     : fail(`raw emit while off minted ${afterRaw.actors.length - before.actors.length} actor(s)`);
@@ -1117,7 +1101,7 @@ try {
   clearTimeout(dog);
   if (runStart) {
     try {
-      const left = await sweep(runStart);
+      const left = await sweepSince(gm, runStart);
       if (left.named.length || left.messages) {
         console.log(`  (final sweep: ${left.named.join(", ") || "no actors"}; ${left.messages} chat message(s))`);
       }
@@ -1138,5 +1122,5 @@ try {
   await browser.close();
 }
 
-if (failed) { console.error("\nPLAYER-GENERATE PROBE FAILED"); process.exit(1); }
-console.log("\nplayer-generate probe passed");
+if (failed) { console.error("\nPLAYERGEN PROBE FAILED"); process.exit(1); }
+console.log("\nplayergen probe passed");

@@ -142,7 +142,7 @@ try {
       if (!actor) return out;
       await actor.update({ "system.generationEnabled": true });
       const sheet = actor.sheet;
-      const rootOf = () => (sheet.element instanceof HTMLElement ? sheet.element : sheet.element?.[0]);
+      const rootOf = () => sheet.element;
       const rerender = async () => { await sheet.render(true); await wait(500); };
 
       // ---- 3. the sheet -------------------------------------------------

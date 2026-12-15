@@ -63,7 +63,7 @@ try {
     for (const a of game.actors.filter((a) => a.name?.startsWith("ZZ Rest "))) await a.delete();
 
     // No ledger litter in the dev world's chat: the ledger has its own gate
-    // (dev:change-log), which asserts the one-card shape of a Rest.
+    // (dev:changelog), which asserts the one-card shape of a Rest.
     await game.settings.set(NS, "change-log", false);
 
     const Cls = getDocumentClass("Actor");

@@ -50,7 +50,7 @@
  * Usage: npm run dev:directory-buttons
  */
 import { chromium } from "playwright";
-import { VIEWPORT, joinAsGM, joinAs, watchErrors, dismissChrome, watchdog, writeInPage } from "./lib.mjs";
+import { VIEWPORT, joinAsGM, joinAs, watchErrors, dismissChrome, watchdog, writeInPage, withSettings } from "./lib.mjs";
 
 const browser = await chromium.launch();
 const page = await browser.newContext({ viewport: VIEWPORT }).then((c) => c.newPage());
@@ -113,7 +113,7 @@ try {
 
     const pop = await ui.actors.renderPopout();
     await new Promise((res) => setTimeout(res, 800));
-    const popEl = pop?.element instanceof HTMLElement ? pop.element : pop?.element?.[0];
+    const popEl = pop?.element;
     out.popped = read(popEl);
     // Guard against a false pass: if the popout resolved to the docked element,
     // the assertion below would be testing the same DOM twice.
@@ -400,7 +400,9 @@ try {
   // gap) and wrong for a ✕ (an instruction). It left a stray actor behind every
   // time. Reported as issue #6.
   console.log("\ndismissing the content-source picker");
-  const cancel = await page.evaluate(async () => {
+  // Inside `withSettings`: the in-page restore at the end of this evaluate is
+  // skipped by a throw before it, and both switches are the Warden's.
+  const cancel = await withSettings(page, () => page.evaluate(async () => {
     const NS = "air-bladder";
     const prior = {
       twoE: game.settings.get(NS, "content-source-2e"),
@@ -454,7 +456,7 @@ try {
     await game.settings.set(NS, "content-source-2e", prior.twoE);
     await game.settings.set(NS, "content-source-barebones", prior.bare);
     return { shown, before, after, resolvedNull: resolved === null, resolved: resolved === null ? null : typeof resolved };
-  });
+  }));
 
   cancel.shown
     ? ok("the content-source picker opens with a dismiss control")

@@ -77,7 +77,7 @@ const browser = await chromium.launch();
 // buffered stdout, so a timed-out run prints NOTHING and cannot be located from
 // its log; time the run instead. Raise this with the probe rather than trimming
 // coverage to fit it.
-watchdog(420000, "encumbered-damage probe");
+watchdog(420000, "enc-damage probe");
 const page = await browser.newPage({ viewport: VIEWPORT });
 const errors = watchErrors(page);
 await joinAsGM(page);
@@ -138,7 +138,7 @@ const out = await page.evaluate(async () => {
   // from AppV1's `_getSubmitData(updateData)` to ApplicationV2's
   // `_processFormData(event, form, formData)`, which receives the extracted form
   // data rather than reading the DOM itself.
-  const form = sheet.element instanceof HTMLElement ? sheet.element : sheet.element[0];
+  const form = sheet.element;
   const formData = new foundry.applications.ux.FormDataExtended(form);
   const submitted = sheet._processFormData(null, form, formData);
   results.submitKeepsHp =
@@ -186,7 +186,7 @@ const out = await page.evaluate(async () => {
   const mSheet = mule.sheet;
   await mSheet.render(true);
   await new Promise((r) => setTimeout(r, 900));
-  const mForm = mSheet.element instanceof HTMLElement ? mSheet.element : mSheet.element[0];
+  const mForm = mSheet.element;
   const mFD = new foundry.applications.ux.FormDataExtended(mForm);
   const mSubmitted = mSheet._processFormData(null, mForm, mFD);
   results.npcSubmitKeepsHp =
@@ -229,7 +229,7 @@ const out = await page.evaluate(async () => {
   const pSheet = person.sheet;
   await pSheet.render(true);
   await new Promise((r) => setTimeout(r, 900));
-  let pForm = pSheet.element instanceof HTMLElement ? pSheet.element : pSheet.element[0];
+  let pForm = pSheet.element;
   const pSubmitted = pSheet._processFormData(null, pForm, new foundry.applications.ux.FormDataExtended(pForm));
   results.personSubmitStripsHp = pSubmitted?.system?.hp?.value === undefined
     && !("system.hp.value" in pSubmitted);
@@ -249,7 +249,7 @@ const out = await page.evaluate(async () => {
   person.reset();
   person.prepareData();
   results.personControlKeptHp = person.system.hp.value === 4;
-  pForm = pSheet.element instanceof HTMLElement ? pSheet.element : pSheet.element[0];
+  pForm = pSheet.element;
   const pSubmitted2 = pSheet._processFormData(null, pForm, new foundry.applications.ux.FormDataExtended(pForm));
   results.personControlSubmitKeepsHp = pSubmitted2?.system?.hp?.value !== undefined;
   delete person.livesByPlayerRules;
@@ -277,7 +277,7 @@ const out = await page.evaluate(async () => {
   const cSheet = crate.sheet;
   await cSheet.render(true);
   await new Promise((r) => setTimeout(r, 900));
-  const cForm = cSheet.element instanceof HTMLElement ? cSheet.element : cSheet.element[0];
+  const cForm = cSheet.element;
   results.crateNoHpInput = !cForm.querySelector('input[name="system.hp.value"]');
   const cSubmitted = cSheet._processFormData(null, cForm, { object: { "system.hp.value": 5 } });
   results.crateSubmitKeepsHp = cSubmitted?.system?.hp?.value === 5;
@@ -532,7 +532,7 @@ const out = await page.evaluate(async () => {
   const fSheet = fat.sheet;
   await fSheet.render(true);
   await new Promise((r) => setTimeout(r, 900));
-  const fForm = () => (fSheet.element instanceof HTMLElement ? fSheet.element : fSheet.element[0]);
+  const fForm = () => fSheet.element;
   const addBtn = () => fForm().querySelector('[data-action="addFatigue"]');
   results.fatButtonPresent = !!addBtn();
 
@@ -3223,5 +3223,5 @@ check("control: ...and on the loaded character once the load is gone",
   `shown ${hudHp.unloadedShown}, stored -> ${hudHp.unloadedStored} after "-1" — the 6 came back, and the box is live again`);
 
 if (errors.length) { bad++; console.log("Console errors:\n" + errors.join("\n")); }
-console.log(bad === 0 ? "\nencumbered-damage e2e passed" : `\nencumbered-damage e2e FAILED — ${bad}`);
+console.log(bad === 0 ? "\nenc-damage e2e passed" : `\nenc-damage e2e FAILED — ${bad}`);
 process.exit(bad === 0 ? 0 : 1);

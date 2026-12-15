@@ -41,7 +41,7 @@ const browser = await chromium.launch();
 // The fleet's hang guard (review #34 finding 25): without it a hang runs to
 // the runner's 65-minute cap, skips every restore, and the box is never
 // marked suspect. A bound on a hang, not a timing claim.
-watchdog(600000, "kettlewright-traits probe", () => browser.close());
+watchdog(600000, "kw-traits probe", () => browser.close());
 const page = await browser.newPage({ viewport: VIEWPORT });
 const errors = watchErrors(page);
 await joinAsGM(page);
@@ -64,7 +64,7 @@ try {
   await stampNewActors(page, "kw-traits");
   await trackCreatedActors(page);
   const beforeIds = await page.evaluate(() => game.actors.map((a) => a.id));
-  await page.evaluate(() => ui.sidebar.changeTab?.("actors", "primary") ?? ui.sidebar.activateTab?.("actors"));
+  await page.evaluate(() => ui.sidebar.changeTab("actors", "primary"));
   await page.waitForTimeout(600);
 
   page.on("filechooser", (fc) => fc.setFiles(fixture).catch(() => {}));

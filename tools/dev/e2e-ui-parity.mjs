@@ -17,10 +17,13 @@
  * in reading order beside them. The tab-strip legs read the rail's tooltips.
  *
  * Rolls a real character (the Gold counter only exists on a generated one) and
- * deletes it afterwards.
+ * a Barebones one. The legs run inside `withSettings`, and every actor the run
+ * creates, a background's granted containers included, is swept from the Node
+ * `finally` by `sweepCreatedActors`, so a leg that throws leaves neither a
+ * flipped setting nor a fixture behind (refactor survey 2026-12-14, PROBE-4).
  */
 import { chromium } from "playwright";
-import { VIEWPORT, joinAsGM, watchErrors, dismissChrome, watchdog } from "./lib.mjs";
+import { VIEWPORT, joinAsGM, watchErrors, dismissChrome, watchdog, withSettings, trackCreatedActors, sweepCreatedActors } from "./lib.mjs";
 
 const browser = await chromium.launch();
 // The fleet's hang guard (review #34): without it a hang runs to the runner's
@@ -32,9 +35,12 @@ let failed = false;
 const fail = (m) => { console.error(`  FAIL  ${m}`); failed = true; };
 const ok = (m) => console.log(`  ok    ${m}`);
 
-try {
-  await joinAsGM(page);
-
+/**
+ * The legs. Run inside `withSettings`, so the three settings the page flips
+ * (show-generate-header, content-source-barebones, barebones-failed-career)
+ * go back from Node even when a leg throws before its own in-page restore.
+ */
+async function legs() {
   // The Connections tab needs no setup any more: `show-containers-tab` is gone
   // and the tab is structural (everything but a Monster and an unlinked token's
   // actor shows it). This block used to set the setting and RELOAD, because it
@@ -784,9 +790,18 @@ try {
   await page.evaluate(async (ids) => {
     for (const id of ids) { try { await game.actors.get(id)?.delete(); } catch { /* gone */ } }
   }, r.made ?? []);
+}
+
+try {
+  await joinAsGM(page);
+  await trackCreatedActors(page);
+  await withSettings(page, legs);
 } catch (e) {
   fail(`${e.name}: ${e.message}`);
 } finally {
+  // Every actor this run created, generated children included (review #34
+  // findings 150, 256, 259) — whatever a leg threw.
+  await sweepCreatedActors(page);
   if (errors.length) { console.error("\nconsole errors:"); errors.slice(0, 10).forEach((e) => console.error("  " + e)); failed = true; }
   await browser.close();
 }

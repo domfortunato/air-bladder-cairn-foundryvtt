@@ -75,7 +75,7 @@ const LITTER = {
   tables: ["ZZ Bonds Three", "ZZ Bonds One"],
 };
 
-const dog = watchdog(180000, "bond-duplicates");
+const dog = watchdog(180000, "bond-dupes");
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: VIEWPORT });
 const errors = watchErrors(page);

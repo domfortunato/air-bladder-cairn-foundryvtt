@@ -576,7 +576,7 @@ try {
     const sheet = raceActor.sheet;
     await sheet.render(true);
     await wait(900);
-    const root3 = sheet.element instanceof HTMLElement ? sheet.element : sheet.element?.[0];
+    const root3 = sheet.element;
     // Through the sheet's own changeTab, not a click on the first
     // [data-tab="notes"]: on the character sheet that is the rail's button
     // only because the rail part renders first (2026-11-19).

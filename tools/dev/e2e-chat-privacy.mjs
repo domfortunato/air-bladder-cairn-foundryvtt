@@ -95,7 +95,7 @@ try {
     // 1. The initiative save of a HIDDEN combatant, through the real roll.
     //    DEX 20 passes every d20 save EXCEPT a natural 20, which always fails
     //    (review #34 finding 50). So the die is PINNED (u = 0.5, a natural 11),
-    //    as dev:combat-order does. "DEX 20 cannot fail" made the control red on
+    //    as dev:combat does. "DEX 20 cannot fail" made the control red on
     //    one roll in twenty (fleet 20261031T043716Z).
     const scene = await Scene.create({ name: `${MARK} Scene`, width: 1000, height: 1000, flags });
     await scene.view();

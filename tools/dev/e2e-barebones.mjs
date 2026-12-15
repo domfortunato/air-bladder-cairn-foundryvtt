@@ -338,11 +338,17 @@ try {
       while (!test() && Date.now() < deadline) await new Promise((res) => setTimeout(res, 150));
       return test();
     };
-    await game.settings.set("air-bladder", "barebones-failed-career", true);
-    const liveOn = await pollFor(() => !!sheet.element?.querySelector(".failed-career-block"));
-    await game.settings.set("air-bladder", "barebones-failed-career", false);
-    const liveOff = await pollFor(() => !sheet.element?.querySelector(".failed-career-block"));
-    await game.settings.set("air-bladder", "barebones-failed-career", fcWas);
+    // The Warden's value comes back from a finally: a throw between the flips
+    // would otherwise leave the world's failed-career switch where the leg put it.
+    let liveOn, liveOff;
+    try {
+      await game.settings.set("air-bladder", "barebones-failed-career", true);
+      liveOn = await pollFor(() => !!sheet.element?.querySelector(".failed-career-block"));
+      await game.settings.set("air-bladder", "barebones-failed-career", false);
+      liveOff = await pollFor(() => !sheet.element?.querySelector(".failed-career-block"));
+    } finally {
+      await game.settings.set("air-bladder", "barebones-failed-career", fcWas);
+    }
     await sheet.close();
     const liveFlip = { on: liveOn, off: liveOff };
 

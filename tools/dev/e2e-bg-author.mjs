@@ -115,9 +115,9 @@ try {
   stage("editor: authoring sheet renders and persists");
   const ed = await page.evaluate(async (SWORD) => {
     const out = {};
-    // AppV1's `element` is a jQuery object; ApplicationV2's is the HTMLElement.
-    // Works either way so this probe survives sheet-class churn.
-    const sheetRoot = (app) => (app.element instanceof HTMLElement ? app.element : app.element?.[0]);
+    // An ApplicationV2's `element` is its root HTMLElement (a <form> on a
+    // sheet), so it's read as it is: never index it, form[0] is its first input.
+    const sheetRoot = (app) => app.element;
     /**
      * What makes the hint read as CHROME rather than as the background's own
      * first sentence: it paints a surface, and content prose here never does.
@@ -287,7 +287,7 @@ try {
   // the evaluate's own finally.
   result.pencils = await page.evaluate(async () => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    const sheetRoot = (app) => (app.element instanceof HTMLElement ? app.element : app.element?.[0]);
+    const sheetRoot = (app) => app.element;
     const want = game.i18n.localize("CONTROLS.CommonEdit");
     const read = (root) => [...root.querySelectorAll("prose-mirror > button.toggle")]
       .map((b) => ({ aria: b.getAttribute("aria-label"), tip: b.dataset.tooltip ?? null }));
@@ -336,7 +336,7 @@ try {
   // background, swept in finally, so no later leg sees its rows.
   result.race = await page.evaluate(async () => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    const sheetRoot = (app) => (app.element instanceof HTMLElement ? app.element : app.element?.[0]);
+    const sheetRoot = (app) => app.element;
     const bg = await getDocumentClass("Item").create({
       name: "ZZ Probe Race Background", type: "background",
       system: { source: "2e", names: [], startingGear: [{ name: "" }], tables: [] },
@@ -366,7 +366,7 @@ try {
   // row 0 of three: one row goes, and it is row 0.
   result.removeTwice = await page.evaluate(async () => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    const sheetRoot = (app) => (app.element instanceof HTMLElement ? app.element : app.element?.[0]);
+    const sheetRoot = (app) => app.element;
     const bg = await getDocumentClass("Item").create({
       name: "ZZ Probe Remove Background", type: "background",
       system: { source: "2e", names: [], startingGear: [{ name: "ZZ A" }, { name: "ZZ B" }, { name: "ZZ C" }], tables: [] },
@@ -392,7 +392,7 @@ try {
   Object.assign(result, await page.evaluate(async ([bgId, SWORD]) => {
     const out = {};
     const bg = game.items.get(bgId);
-    const root = bg.sheet.element instanceof HTMLElement ? bg.sheet.element : bg.sheet.element?.[0];
+    const root = bg.sheet.element;
 
     // Generation must resolve the snapshot even though SWORD is in no pack. Starting
     // gear is folded into `items`, tagged grantSource "background"; the question's
@@ -420,7 +420,7 @@ try {
   Object.assign(result, await page.evaluate(async ([bgId, BOND_TEXT]) => {
     const out = {};
     const bg = game.items.get(bgId);
-    const root = bg.sheet.element instanceof HTMLElement ? bg.sheet.element : bg.sheet.element?.[0];
+    const root = bg.sheet.element;
 
     // A bonds table of the author's own: a plain world RollTable, named on the
     // background. One row, so the drawn text is knowable, and NO flags — which is the
@@ -549,7 +549,7 @@ try {
   // was refactored alongside the editor).
   stage("read-only view of a locked shipped background");
   result.readOnly = await page.evaluate(async () => {
-    const sheetRoot = (app) => (app.element instanceof HTMLElement ? app.element : app.element?.[0]);
+    const sheetRoot = (app) => app.element;
     /**
      * What makes the hint read as CHROME rather than as the background's own
      * first sentence: it paints a surface, and content prose here never does.
@@ -714,7 +714,7 @@ try {
 
   stage("the credit on a CHARACTER's sheet, not just the printed page");
   result.sheetCredit = await page.evaluate(async () => {
-    const sheetRoot = (app) => (app.element instanceof HTMLElement ? app.element : app.element?.[0]);
+    const sheetRoot = (app) => app.element;
     /**
      * What makes the hint read as CHROME rather than as the background's own
      * first sentence: it paints a surface, and content prose here never does.
@@ -782,8 +782,7 @@ try {
         "system.background": cleric.name });
       await actor.sheet.render(true);
       for (let i = 0; i < 30 && !actor.sheet.element; i++) await new Promise((r) => setTimeout(r, 100));
-      const root = () => (actor.sheet.element instanceof HTMLElement
-        ? actor.sheet.element : actor.sheet.element?.[0]);
+      const root = () => actor.sheet.element;
       out.beforeSwap = root()?.querySelector(".background-credit")?.textContent?.trim() ?? null;
 
       await actor.update({ "system.backgroundUuid": canon.uuid, "system.background": canon.name });

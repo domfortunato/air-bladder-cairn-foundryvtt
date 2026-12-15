@@ -46,7 +46,7 @@ const trackerHash = (html, pinned = CORE_TRACKER_SHA256) => {
   return { sha, matches: sha === pinned };
 };
 
-watchdog(420000, "combat-order");
+watchdog(420000, "combat");
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: VIEWPORT });
 const errors = watchErrors(page);
@@ -744,5 +744,5 @@ const errs = errors.filter((e) => !/ZZ /.test(e));
 check("zero console errors", errs.length === 0, errs.join(" | "));
 
 await browser.close();
-console.log(failures ? `\ncombat-order e2e FAILED — ${failures}` : "\ncombat-order e2e passed");
+console.log(failures ? `\ncombat e2e FAILED — ${failures}` : "\ncombat e2e passed");
 process.exit(failures ? 1 : 0);

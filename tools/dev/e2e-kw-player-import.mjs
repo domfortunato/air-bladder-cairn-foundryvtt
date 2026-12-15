@@ -37,8 +37,12 @@
  *      sanitizeKettlewrightExport refuses it, the refusal is ANSWERED, and
  *      nothing is minted.
  *
- * Cleanup is snapshot-diff from the GM client (the playergen pattern): every
- * Actor and ChatMessage that appeared during a leg is deleted by id and named.
+ * Cleanup is snapshot-diff from the GM client (lib.mjs `snapshotIds` and
+ * `sweepSince`, which dev:playergen uses too): every Actor and ChatMessage
+ * that appeared during a leg is deleted by id and named. Nothing else would
+ * notice a sweep that stopped deleting, so a control leg runs first: a
+ * planted actor and message survive a sweep from a snapshot taken after the
+ * plant, and are gone after one from that snapshot minus their ids.
  * The allow switch is restored in the Node-level finally. Bob is created if
  * the world lacks him (create-players' default pair) and stays — a test world
  * should always carry two players.
@@ -46,7 +50,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright";
-import { VIEWPORT, joinAsGM, joinAs, watchErrors, watchdog } from "./lib.mjs";
+import { VIEWPORT, joinAsGM, joinAs, watchErrors, watchdog, snapshotIds, sweepSince, deleteStampedActors } from "./lib.mjs";
 
 const dog = watchdog(240000, "kw-player-import");
 const browser = await chromium.launch();
@@ -77,18 +81,6 @@ const sampleJson = (patch = {}) => ({
 const tmp = path.join(process.env.TEMP || ".", "kw_player_e2e.json");
 fs.writeFileSync(tmp, JSON.stringify(sampleJson()));
 
-const snapshot = () => gm.evaluate(() => ({
-  actors: game.actors.map((a) => a.id),
-  messages: game.messages.map((m) => m.id),
-}));
-const sweep = async (before) => gm.evaluate(async (before) => {
-  const newActors = game.actors.filter((a) => !before.actors.includes(a.id));
-  const named = newActors.map((a) => `${a.name} (${a.id})`);
-  for (const a of newActors) await a.delete();
-  const newMsgs = game.messages.filter((m) => !before.messages.includes(m.id));
-  for (const m of newMsgs) await m.delete();
-  return { named, messages: newMsgs.length };
-}, before);
 const setSwitch = (v) => gm.evaluate((v) => game.settings.set("air-bladder", "allow-player-generate", v), v);
 const notifTexts = (page) => page.evaluate(() =>
   [...document.querySelectorAll("#notifications .notification")].map((n) => n.textContent.trim()));
@@ -106,6 +98,65 @@ const awaitNotif = async (page, re, ms = 15000) => {
 
 try {
   await joinAsGM(gm);
+
+  /* ---- control: the shared sweep takes what a leg minted (PROBE-10) ------ */
+  // sweepSince (lib.mjs) is these legs' cleanup and dev:playergen's, and no
+  // check below reads whether it deleted anything: a sweep broken into a no-op
+  // would pass both probes and leave the dev world full of generated
+  // characters. So it's checked here, against a plant: a sweep from a snapshot
+  // taken AFTER the plant must leave it (the check can read "still there"),
+  // and one from that snapshot minus the plant's two ids must take it. Both
+  // sweeps start from that one late snapshot, so anything another client
+  // posts meanwhile is at risk for one round trip only, not the whole leg.
+  // Both plants are stamped, and a killed run's are swept by the stamp first
+  // (never by name): its finally never ran, and a sweep from a fresh snapshot
+  // can't see them.
+  const STAMP = "kw-player-import";
+  const stale = (await deleteStampedActors(gm, [STAMP])) + await gm.evaluate(async (stamp) => {
+    const ids = game.messages.filter((m) => m.getFlag("air-bladder", "probeFixture") === stamp).map((m) => m.id);
+    if (ids.length) await ChatMessage.deleteDocuments(ids);
+    return ids.length;
+  }, STAMP);
+  if (stale) console.log(`  note  removed ${stale} sweep-control plant(s) a killed run left`);
+  let planted = null;
+  try {
+    // Each id is kept the moment it exists, so the finally deletes the actor
+    // even when the message's create throws.
+    planted = {};
+    planted.actor = await gm.evaluate(async (stamp) => (await Actor.create({
+      name: "ZZ Sweep Control", type: "npc", flags: { "air-bladder": { probeFixture: stamp } },
+    })).id, STAMP);
+    planted.message = await gm.evaluate(async (stamp) => (await ChatMessage.create({
+      content: "ZZ sweep control", whisper: [game.user.id], flags: { "air-bladder": { probeFixture: stamp } },
+    })).id, STAMP);
+    const present = () => gm.evaluate(({ actor, message }) =>
+      ({ actor: game.actors.has(actor), message: game.messages.has(message) }), planted);
+    const after = await snapshotIds(gm);
+    await sweepSince(gm, after);
+    const kept = await present();
+    const swept = await sweepSince(gm, {
+      actors: after.actors.filter((id) => id !== planted.actor),
+      messages: after.messages.filter((id) => id !== planted.message),
+    });
+    const left = await present();
+    kept.actor && kept.message
+      ? ok("control: a sweep from after the plant leaves the planted actor and message")
+      : fail(`control: a sweep from after the plant took ${JSON.stringify(kept)} — the check below proves nothing`);
+    !left.actor && !left.message && swept.named.includes(`ZZ Sweep Control (${planted.actor})`) && swept.messages >= 1
+      ? ok("control: sweepSince deletes a newly minted actor and message, and names the actor")
+      : fail(`control: sweepSince left ${JSON.stringify(left)} (returned ${JSON.stringify(swept)})`);
+    if (swept.named.length > 1 || swept.messages > 1) {
+      console.log(`  note  the control's sweep also took what another client made meanwhile: ${JSON.stringify(swept)}`);
+    }
+  } finally {
+    if (planted) {
+      await gm.evaluate(async ({ actor, message }) => {
+        await game.actors.get(actor)?.delete();
+        await game.messages.get(message)?.delete();
+      }, planted).catch((e) => console.error(`  note  could not delete the sweep control (the next run sweeps it by its stamp): ${e.message}`));
+    }
+  }
+
   // Bob must EXIST before his join — established, never assumed (and he
   // stays: create-players' default pair is the intended world state).
   const madeBob = await gm.evaluate(async () => {
@@ -142,7 +193,7 @@ try {
   /* ---- leg (a): the happy relay, through the real button ---------------- */
   await setSwitch(true);
   await alice.waitForTimeout(1200); // the setting's onChange re-renders directories live
-  const before = await snapshot();
+  const before = await snapshotIds(gm);
 
   const hasButton = await alice.evaluate(() =>
     !!document.querySelector("#cairn-character-gen-button .import-kettlewright-button"));
@@ -195,7 +246,7 @@ try {
       }
       sheetOpen ? ok("Alice's new sheet opened") : fail("the imported character's sheet did not open for Alice");
     }
-    const swept = await sweep(before);
+    const swept = await sweepSince(gm, before);
     if (swept.named.length) console.log(`  note  swept: ${swept.named.join(", ")} + ${swept.messages} message(s)`);
 
     /* ---- leg (d): the bystander saw nothing --------------------------- */
@@ -210,7 +261,7 @@ try {
   /* ---- leg (b): switch OFF — affordance gone AND the wall holds --------- */
   await setSwitch(false);
   await alice.waitForTimeout(1200);
-  const beforeB = await snapshot();
+  const beforeB = await snapshotIds(gm);
   const buttonGone = await alice.evaluate(() =>
     !document.querySelector("#cairn-character-gen-button .import-kettlewright-button"));
   buttonGone ? ok("switch off: the button leaves Alice's directory") : fail("switch off: the button is still on Alice's directory");
@@ -229,14 +280,14 @@ try {
   const wallHeld = await gm.evaluate((before) =>
     !game.actors.some((a) => !before.actors.includes(a.id)), beforeB);
   wallHeld ? ok("no actor was minted past the wall") : fail("a crafted emit minted an actor with the switch off");
-  await sweep(beforeB);
+  await sweepSince(gm, beforeB);
 
   /* ---- leg (c): an unmatched background imports anyway, as text --------- */
   // The gate RETIRED (2026-09-01, user ruling): the import always proceeds,
   // background kept as plain text with no question list, and the summary —
   // on ALICE's screen, the requester's — carries the kept-as-text warning.
   await setSwitch(true);
-  const beforeC = await snapshot();
+  const beforeC = await snapshotIds(gm);
   await alice.evaluate((json) => {
     game.socket.emit(`system.${game.system.id}`, { action: "importKW", json });
   }, sampleJson({ name: "ZZ KW BgText E2E", background: "ZZ No Such Background" }));
@@ -274,7 +325,7 @@ try {
       ? ok("the summary's kept-as-text warning renders on Alice's client, naming the background")
       : fail("no kept-as-text summary reached Alice for the text import");
   }
-  await sweep(beforeC);
+  await sweepSince(gm, beforeC);
 
   /* ---- leg (f): what lands in her character is in HER language --------- */
   // Review #34 finding 244. The relay runs `kettlewrightToActorData` on the
@@ -290,7 +341,7 @@ try {
     await setSwitch(true);
     await alice.waitForTimeout(1200);
     fs.writeFileSync(tmp, JSON.stringify(sampleJson({ name: "", traits: "ZZ unparseable trait words" })));
-    const beforeF = await snapshot();
+    const beforeF = await snapshotIds(gm);
     await alice.evaluate(() => {
       const real = game.i18n.localize.bind(game.i18n);
       const mine = { "CAIRN.KWImport.DefaultName": "ZZ-ALICE-NAME", "CAIRN.KWImport.TraitsLabel": "ZZ-ALICE-TRAITS" };
@@ -329,7 +380,7 @@ try {
         if (app.element?.querySelector?.(".kwi-summary") || app.document?.documentName === "Actor") await app.close().catch(() => {});
       }
     });
-    await sweep(beforeF);
+    await sweepSince(gm, beforeF);
   }
 
   /* ---- leg (e): a payload that is not a character is refused, answered -- */
@@ -337,7 +388,7 @@ try {
   // character; the broker's rebuild (sanitizeKettlewrightExport) refuses it
   // before a single pack read, the refusal is ANSWERED so Alice is not left
   // waiting, and the GM console carries the warn her toast points at.
-  const beforeE = await snapshot();
+  const beforeE = await snapshotIds(gm);
   await alice.evaluate((json) => {
     game.socket.emit(`system.${game.system.id}`, { action: "importKW", json });
   }, sampleJson({ name: "ZZ KW Flood E2E", items: Array.from({ length: 501 }, (_, i) => ({ name: `x${i}` })) }));
@@ -349,7 +400,7 @@ try {
   const nothingE = await gm.evaluate((before) =>
     !game.actors.some((a) => !before.actors.includes(a.id)), beforeE);
   nothingE ? ok("the implausible payload minted nothing") : fail("the implausible payload minted an actor");
-  await sweep(beforeE);
+  await sweepSince(gm, beforeE);
 
   /* ---- leg (d) coda: refusal answers are addressed too ------------------ */
   // Legs (b), (c) and (e) each drew an answer. Bob may have seen their

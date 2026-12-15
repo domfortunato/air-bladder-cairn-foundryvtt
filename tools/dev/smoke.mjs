@@ -61,19 +61,28 @@ try {
   if (empty.length) fail(`empty packs (did you run build:packs?): ${empty.map(p => p.name).join(", ")}`);
   else ok(`${shipped.length} system packs, ${total} documents${world.length ? ` (+${world.length} world pack(s), not asserted)` : ""}`);
 
-  // Render a character sheet: the AppV1 path, and where most breakage shows up.
+  // Render a character sheet: where most breakage shows up.
   const sheet = await page.evaluate(async () => {
     const out = {};
+    // The fixture is stamped, and found again only by its stamp and its id,
+    // never by name: a world's own "Smoke Probe" is never touched. A run that
+    // died before its finally left one behind, so the stamp sweeps that first.
+    const STAMP = "smoke";
+    let id = null;
     try {
-      let a = game.actors.getName("Smoke Probe");
-      if (!a) a = await Actor.create({ name: "Smoke Probe", type: "character" });
+      const stale = game.actors.filter(x => x.getFlag("air-bladder", "probeFixture") === STAMP).map(x => x.id);
+      if (stale.length) await Actor.deleteDocuments(stale);
+      const a = await Actor.create({
+        name: "Smoke Probe", type: "character", flags: { "air-bladder": { probeFixture: STAMP } },
+      });
+      id = a.id;
       a.sheet.render(true);
       await new Promise(r => setTimeout(r, 3000));
-      const el = a.sheet.element;
-      const node = el instanceof HTMLElement ? el : el?.[0];   // AppV1 returns jQuery
+      const node = a.sheet.element;
       out.sheetClass = a.sheet.constructor.name;
-      // Ask the sheet for its own element rather than matching a framework class:
-      // AppV1 windows are `.app.window-app`, ApplicationV2's are `.application`.
+      // Ask the sheet for its own element rather than matching a framework
+      // class: the class is the framework's to rename, and a stale selector
+      // matches nothing, or some other window.
       out.inDom = !!node?.isConnected;
       // A character's pages are turned from the thumb-tab RAIL since 2026-11-19
       // (parts/tab-rail.html): icon buttons with no text, each named by its
@@ -93,11 +102,23 @@ try {
           .filter(p => getComputedStyle(p).display !== "none").map(p => p.dataset.tab);
         out.turned.push({ id: b.dataset.tab, shown });
       }
-      await a.delete();
-    } catch (e) { out.error = `${e.name}: ${e.message}`; }
+    } catch (e) {
+      out.error = `${e.name}: ${e.message}`;
+    } finally {
+      // Its own try: a delete that throws is reported apart, and never
+      // replaces the render's error above.
+      try { if (id) await game.actors.get(id)?.delete(); }
+      catch (e) { out.cleanupError = `${e.name}: ${e.message}`; }
+    }
     return out;
   });
 
+  // A FAIL, not a note: deleting a character is part of what smoke proves. A
+  // throw in CairnActor._onDeleteOperation, which core awaits, rejects the
+  // delete without a console error, so only this sees it. (A throw in a
+  // deleteActor hook is caught and logged by core, and the console-error check
+  // below catches that.)
+  if (sheet.cleanupError) fail(`deleting the smoke fixture threw: ${sheet.cleanupError}`);
   if (sheet.error) fail(`sheet render threw: ${sheet.error}`);
   else if (!sheet.inDom) fail("sheet did not appear in the DOM");
   else {

@@ -7,7 +7,14 @@
  *   npm run dev:actors -- delete                DRY RUN: show what delete would remove
  *   npm run dev:actors -- delete --yes          actually delete every actor
  *   npm run dev:actors -- delete --type character --yes   delete only characters
- *   npm run dev:actors -- list --type container           list only containers
+ *   npm run dev:actors -- list --type npc                 list only npc-type actors
+ *
+ * `--type` matches the actor TYPE exactly: character, npc or hireling.
+ * Hireling is a legacy alias of npc, hidden from Create Actor, that an older
+ * world can still hold, so `--type npc` skips those and `--type hireling`
+ * lists them. Containers, companions and monsters aren't types: they're roles
+ * of the npc type (`system.role`), so `--type npc` lists them along with every
+ * other npc-type actor.
  *
  * Target a different instance with FOUNDRY_URL (defaults to localhost:30000):
  *   bash:        FOUNDRY_URL=http://localhost:30001 npm run dev:actors
@@ -45,14 +52,13 @@ try {
     world: game.world.id,
     actors: game.actors
       .filter((a) => !t || a.type === t)
-      .map((a) => ({ id: a.id, name: a.name, type: a.type, img: a.img })),
+      .map((a) => ({ id: a.id, name: a.name, type: a.type })),
   }), type);
 
   const filter = type ? ` (type=${type})` : "";
   console.log(`\n${FOUNDRY_URL} | system ${info.system} | world ${info.world} | ${info.actors.length} actor(s)${filter}\n`);
   for (const a of info.actors) {
-    const broken = /character_(portraits|tokens)\/.*\.png$/i.test(a.img ?? "") ? "  ⚠ broken .png portrait" : "";
-    console.log(`   ${String(a.type).padEnd(10)} ${a.name}${broken}`);
+    console.log(`   ${String(a.type).padEnd(10)} ${a.name}`);
   }
 
   if (mode === "delete") {

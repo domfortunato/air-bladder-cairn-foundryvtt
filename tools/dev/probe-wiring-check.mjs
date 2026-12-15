@@ -20,8 +20,9 @@
  * silently: it keeps passing in the imagination and stops testing anything. The
  * cost of writing one is wasted the moment it drops out of the release routine.
  *
- * It holds more than wiring now, each rule with its story below: the run list
- * and the fleet's own rule, three rules over the probes' text, the import
+ * It holds more than wiring now, each rule with its story below: the run list,
+ * the fleet's own rule, the file-name rule (a dev: probe runs
+ * e2e-<script name>.mjs), four rules over the probes' text, the import
  * check (every module export a probe reaches still exists, in
  * probe-imports.mjs, which reads module/ for those exports), and one rule
  * that holds module/'s own code: no stacked docblocks.
@@ -97,6 +98,18 @@ const offFleet = Object.entries(pkg.scripts ?? {})
   .filter((name) => !OFF_FLEET.has(name));
 const staleOffFleet = [...OFF_FLEET.keys()].filter((n) => !(n in (pkg.scripts ?? {})));
 
+// THE FILE IS NAMED AFTER THE SCRIPT. The fleet names a probe by its SCRIPT
+// (`--probes hazard`, results history, shots/<probe>/), so a file named
+// otherwise invites the wrong name: run 20261125T020521Z ran nothing, asked
+// for `warden-damage` when the script was `dev:hazard`. 3301fafc set the
+// convention for the files it renamed; refactor survey PROBE-8 renamed the
+// fifteen older ones. No exemptions.
+const misnamed = Object.entries(pkg.scripts ?? {})
+  .filter(([name]) => name.startsWith("dev:"))
+  .map(([name, cmd]) => [name, /tools[/\\]dev[/\\](e2e-[\w.-]+)\.mjs/.exec(cmd)?.[1]])
+  .filter(([name, stem]) => stem && stem !== `e2e-${name.slice(4)}`)
+  .map(([name, stem]) => `${name} runs ${stem}.mjs — rename it e2e-${name.slice(4)}.mjs`);
+
 const runList = fs.readFileSync(RUN_LIST, "utf8");
 const probeScripts = Object.entries(pkg.scripts ?? {})
   .filter(([, cmd]) => /tools[/\\]dev[/\\][\w.-]+\.mjs/.test(cmd))
@@ -135,6 +148,10 @@ staleRunExempt.length === 0
 offFleet.length === 0 && staleOffFleet.length === 0
   ? ok(`every dev: probe runs a tools/dev/e2e-*.mjs, so the fleet runs it (${OFF_FLEET.size} off-fleet, each stated)`)
   : fail(`${offFleet.length ? `dev: script(s) the fleet will never run — rename the file e2e-<name>.mjs or state the reason in OFF_FLEET:\n         ${offFleet.join("\n         ")}` : ""}${staleOffFleet.length ? `\n         stale OFF_FLEET entries: ${staleOffFleet.join(", ")}` : ""}`);
+
+misnamed.length === 0
+  ? ok("every dev: probe's file is e2e-<script name>.mjs, the name the fleet calls it by")
+  : fail(`probe file(s) not named after their script:\n         ${misnamed.join("\n         ")}`);
 
 // A `game.settings.get` SHADOW MUST FORWARD EVERY ARGUMENT AND PASS A DOCUMENT
 // REQUEST THROUGH. `ClientSettings#set` → `#setWorld` asks
@@ -216,6 +233,47 @@ for (const f of files) {
 batchDestructures.length === 0
   ? ok("no probe reads a batch create's documents by position")
   : fail(`${batchDestructures.length} batch create(s) destructured by position — the server returns them in completion order; supply _ids with keepId and read by id:\n         ${batchDestructures.join("\n         ")}`);
+
+// AN APPLICATIONV2 ROOT IS READ AS IT IS, AND THE SIDEBAR TURNS WITH changeTab.
+// Refactor survey PROBE-7 (2026-12-14) took two v13 idioms out of sixteen
+// probes; this keeps them out. An ApplicationV2's `element` is its root
+// HTMLElement, undefined before the first render and null once closed
+// (client applications/api/application.mjs, `get element`), never a jQuery
+// object, so indexing it reaches for nothing. On a sheet it's worse: the root
+// is a <form>, which is indexed by its own controls, so form[0] is its first
+// <input>, whose querySelector finds nothing, and every DOM assertion reads
+// false with no error (e2e-npc). And Sidebar#changeTab returns undefined, so
+// `changeTab?.(…) ?? activateTab?.(…)` ran the deprecated activateTab every
+// time too (client applications/sidebar/sidebar.mjs: since 13, until 15).
+// Code only, the way the two rules above read it: the notes that warn about
+// these quote them. Only `element` is matched: a bare `el?.[0]` is as likely
+// an array. Same rule as NOT_PROBES for the exemptions: short, each with its
+// reason, and one that no longer matches anything fails. An exemption names the
+// ONE idiom its reason covers, and only hits of that idiom keep it alive.
+const ROOT_IDIOM_EXEMPT = new Map([
+  ["e2e-theme.mjs", { idiom: "root", why: "its AppV1 simulation (element?.jquery, the appv1 flag, the dark-scheme fallback) is a separate, documented removal: docs/theming.md, How this is kept honest" }],
+]);
+const ROOT_IDIOMS = [
+  ["tab", /\bactivateTab\s*(?:\?\.)?\s*\(/, "activateTab — call changeTab(tab, group)"],
+  ["root", /element\s*(?:\?\.)?\s*\[\s*0\s*\]/, "an indexed ApplicationV2 root — read element as it is"],
+];
+const rootIdioms = [];
+const rootIdiomHits = new Map();
+for (const f of files) {
+  fs.readFileSync(path.join(dir, f), "utf8").split(/\r?\n/).forEach((line, i) => {
+    if (/^\s*\*/.test(line)) return;
+    const code = line.replace(/\/\/.*$/, "");
+    for (const [idiom, re, what] of ROOT_IDIOMS) {
+      if (!re.test(code)) continue;
+      if (ROOT_IDIOM_EXEMPT.get(f)?.idiom === idiom) rootIdiomHits.set(f, (rootIdiomHits.get(f) ?? 0) + 1);
+      else rootIdioms.push(`${f}:${i + 1} ${what}`);
+    }
+  });
+}
+const staleRootExempt = [...ROOT_IDIOM_EXEMPT.keys()].filter((f) => !rootIdiomHits.has(f));
+rootIdioms.length === 0 && staleRootExempt.length === 0
+  ? ok(`no tools/dev code calls activateTab or indexes an ApplicationV2 root (${ROOT_IDIOM_EXEMPT.size} file exempt, with its reason)`)
+  : fail(`${rootIdioms.length ? `${rootIdioms.length} v13 idiom(s) in tools/dev code — changeTab returns undefined, so a ?? fallback always runs too, and an AppV2 root is an HTMLElement, never jQuery (a <form>'s [0] is its first input):\n         ${rootIdioms.join("\n         ")}` : ""}${staleRootExempt.length ? `\n         stale ROOT_IDIOM_EXEMPT entries (missing, or nothing left to exempt): ${staleRootExempt.join(", ")}` : ""}`);
 
 // EVERY MODULE EXPORT A PROBE REACHES STILL EXISTS (CRIT-5). A probe takes
 // module code in the browser, through `await import("/systems/air-bladder/

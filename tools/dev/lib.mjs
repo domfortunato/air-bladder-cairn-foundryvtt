@@ -10,7 +10,9 @@ export const FOUNDRY_URL = process.env.FOUNDRY_URL ?? "http://localhost:30000";
 export const VIEWPORT = { width: 1600, height: 1000 };
 
 /**
- * Run `fn` and put every world setting back the way it was, even if `fn` throws.
+ * Run `fn` and put every air-bladder world setting back the way it was, even if
+ * `fn` throws. Core's settings (`core.permissions`, say) aren't snapshotted:
+ * restore those yourself.
  *
  *   await withSettings(page, async () => { ...probe body... });
  *
@@ -24,12 +26,21 @@ export const VIEWPORT = { width: 1600, height: 1000 };
  * The user hit it as a system bug hours later.
  *
  * An exception inside `page.evaluate` propagates into Node, so a Node-level
- * `finally` still runs when an in-page one would have been skipped. Anything a
- * probe changes about the world it shares with a human belongs in that finally.
+ * `finally` still runs when an in-page restore written after the throw never
+ * does. Anything a probe changes about the world it shares with a human
+ * belongs in that finally.
  *
  * Restores by diffing against the snapshot, so it touches only what actually
  * moved, and reports what it put back — a silent repair would hide a probe that
  * leaks on every run.
+ *
+ * `custom-portrait-list` is RESCANNED, never written back (refactor survey
+ * 2026-12-14). It's a cache of the portrait folder, and the system writes it
+ * by itself: the login scan is a phase of the ready hook, which core doesn't
+ * wait for, so a snapshot taken just after `joinAsGM` can hold the list from
+ * before that scan, and writing it back would put an old list over a fresh
+ * one. The rescan runs after every other key is back, so it reads the restored
+ * folder; if that folder can't be read, the snapshot is written back after all.
  */
 export async function withSettings(page, fn) {
   const NS = "air-bladder";
@@ -48,18 +59,40 @@ export async function withSettings(page, fn) {
     try {
       const restored = await page.evaluate(async ({ ns, snapshot }) => {
         const changed = [];
+        let rescan = false;
         for (const [key, was] of Object.entries(snapshot)) {
           let now;
           try { now = game.settings.get(ns, key); } catch { continue; }
           if (JSON.stringify(now) === JSON.stringify(was)) continue;
+          if (key === "custom-portrait-list") { rescan = true; continue; }
           await game.settings.set(ns, key, was);
           changed.push(`${key}: ${JSON.stringify(now)} -> ${JSON.stringify(was)}`);
         }
-        return changed;
+        // When the folder can't be read, refreshCustomPortraits returns the old
+        // cache (with only a console warning, which the probes never collect),
+        // and a caller can't tell that from a fresh scan. So an unreadable
+        // folder gets the snapshot back instead, and says so among the leaks.
+        let rescanned = null;
+        if (rescan) {
+          const gen = game.cairn.characterGenerator;
+          const dir = gen.customPortraitFolder();
+          const readable = !dir || await foundry.applications.apps.FilePicker.implementation
+            .browse("data", dir).then(() => true, () => false);
+          if (readable) rescanned = (await gen.refreshCustomPortraits()).length;
+          else {
+            const was = snapshot["custom-portrait-list"];
+            await game.settings.set(ns, "custom-portrait-list", was);
+            changed.push(`custom-portrait-list: folder "${dir}" unreadable, so the snapshot went back (${was.length} entries)`);
+          }
+        }
+        return { changed, rescanned };
       }, { ns: NS, snapshot });
-      if (restored.length) {
-        console.log(`  note  restored ${restored.length} leaked setting(s):`);
-        for (const c of restored) console.log(`          ${c}`);
+      if (restored.changed.length) {
+        console.log(`  note  restored ${restored.changed.length} leaked setting(s):`);
+        for (const c of restored.changed) console.log(`          ${c}`);
+      }
+      if (restored.rescanned !== null) {
+        console.log(`  note  custom-portrait-list moved, so it was rescanned (${restored.rescanned} images), not written back`);
       }
     } catch (e) {
       // Never let cleanup mask the real failure.
@@ -83,12 +116,29 @@ export async function dismissChrome(page) {
   // The welcome window: 800px wide in the middle of the screen. Asked of the
   // system, not guessed: only a login it is due on waits for it (it renders a
   // moment after `ready`), and closing it leaves the world setting alone.
+  //
+  // THE WAIT IS ONCE PER DOCUMENT (refactor survey 2026-12-14, PROBE-2). Most
+  // GM probes call this again after joinAsGM already has, and once the window
+  // was closed every later call waited the full 8 s for one that never came
+  // back: about 9 minutes of a serial suite. So a real close sets
+  // `__abWelcomeClosed` on the page, and a later call only closes a window that
+  // happens to be open, without waiting. The flag is set only after a REAL
+  // close, so a first wait that timed out on a slow render leaves the next call
+  // waiting; and it dies with the document, so the call after a reload, when
+  // the window opens by itself again, still waits.
   await page.evaluate(async () => {
     try {
       if (!globalThis.game?.cairn?.welcomeDue?.()) return;
       const get = () => foundry.applications.instances.get("air-bladder-welcome");
+      if (window.__abWelcomeClosed) {
+        await get()?.close({ animate: false });
+        return;
+      }
       for (let i = 0; i < 80 && !get(); i++) await new Promise((r) => setTimeout(r, 100));
-      await get()?.close({ animate: false });
+      const app = get();
+      if (!app) return;
+      await app.close({ animate: false });
+      window.__abWelcomeClosed = true;
     } catch { /* the setup page has no game */ }
   }).catch(() => {});
 
@@ -289,31 +339,6 @@ export async function writeInPage(page, fn, arg, { timeout = 15000, label = "a w
 }
 
 /**
- * Set the world's OWN RollTables of these names aside, in-page, for the rest of
- * the page's life — so a probe that plants a table of a declared name gets the
- * one it planted.
- *
- * Every world-first resolver takes the FIRST world table of the name
- * (`game.tables.find` in compendium.js `findTableByName`/`findDeclaredTable`
- * and actor-sheet.js), so a Warden's copy made by a take-over door — "Bonds",
- * "Omens", "Spells — Canon (1d100)" in the dev world since 2026-10-04 — beats
- * anything a probe creates after it. Three probes went red on exactly that on
- * the fleet (2026-10-22): `dev:bond-dupes` refused, `dev:spell-pool` resolved
- * the Warden's copy, `dev:reroll-dialog` rolled the real Omens over a planted
- * empty one. A dev world a Warden actually uses holds such copies, so the
- * probe must not need them gone.
- *
- * NOTHING IS WRITTEN. The Warden's tables are neither renamed nor deleted — a
- * rename restored in a `finally` is still a write that a killed run strands.
- * `find` is shadowed on the collection INSTANCE to skip the held ids, which a
- * closed page discards, and the system's own code runs unchanged. Held by ID,
- * fixed at the call: a table the probe plants afterwards is visible as usual.
- *
- * @param {import("playwright").Page} page
- * @param {string[]} names
- * @returns {Promise<{id: string, name: string}[]>} what was set aside, for a note
- */
-/**
  * Record every Actor THIS page's user creates from here on, so a probe can
  * sweep what it made from its Node `finally` — whatever a leg threw.
  *
@@ -368,6 +393,44 @@ export async function sweepCreatedActors(page) {
   } catch {
     return 0;
   }
+}
+
+/**
+ * The ids of every Actor and ChatMessage in the world as `page` sees them: the
+ * "before" of a snapshot-diff cleanup. Take it from a GM page, which sees
+ * every document. Lifted word for word from dev:kw-player-import and
+ * dev:playergen, which carried identical copies (refactor survey 2026-12-14,
+ * PROBE-10).
+ * @param {import("playwright").Page} page
+ * @returns {Promise<{actors: string[], messages: string[]}>}
+ */
+export async function snapshotIds(page) {
+  return page.evaluate(() => ({
+    actors: game.actors.map((a) => a.id),
+    messages: game.messages.map((m) => m.id),
+  }));
+}
+
+/**
+ * Delete, from `page`, every Actor and then every ChatMessage that isn't in
+ * `before` (a `snapshotIds` result), one at a time, by id. A diff and not a
+ * stamp, so it takes whatever a leg minted, a generated character's
+ * background grants (a horse, a donkey) and the chat cards included. Unlike
+ * `sweepCreatedActors` it throws when a delete does, as the probes' copies did.
+ * @param {import("playwright").Page} page
+ * @param {{actors: string[], messages: string[]}} before
+ * @returns {Promise<{named: string[], messages: number}>}  "name (id)" of each
+ *   actor deleted, and how many messages were
+ */
+export async function sweepSince(page, before) {
+  return page.evaluate(async (before) => {
+    const newActors = game.actors.filter((a) => !before.actors.includes(a.id));
+    const named = newActors.map((a) => `${a.name} (${a.id})`);
+    for (const a of newActors) await a.delete();
+    const newMsgs = game.messages.filter((m) => !before.messages.includes(m.id));
+    for (const m of newMsgs) await m.delete();
+    return { named, messages: newMsgs.length };
+  }, before);
 }
 
 /**
@@ -490,6 +553,35 @@ export async function hideTablesInPage(page, heldIds) {
   }, heldIds);
 }
 
+/**
+ * Set the world's OWN RollTables of these names aside, in-page, for the rest of
+ * the page's life — so a probe that plants a table of a declared name gets the
+ * one it planted.
+ *
+ * Every world-first resolver takes the FIRST world table of the name
+ * (`game.tables.find` in compendium.js `findTableByName`/`findDeclaredTable`
+ * and actor-sheet.js), so a Warden's copy made by a take-over door — "Bonds",
+ * "Omens", "Spells — Canon (1d100)" in the dev world since 2026-10-04 — beats
+ * anything a probe creates after it. Three probes went red on exactly that on
+ * the fleet (2026-10-22): `dev:bond-dupes` refused, `dev:spell-pool` resolved
+ * the Warden's copy, `dev:reroll-dialog` rolled the real Omens over a planted
+ * empty one. A dev world a Warden actually uses holds such copies, so the
+ * probe must not need them gone.
+ *
+ * NOTHING IS WRITTEN. The Warden's tables are neither renamed nor deleted — a
+ * rename restored in a `finally` is still a write that a killed run strands.
+ * `find` is shadowed on the collection INSTANCE to skip the held ids, which a
+ * closed page discards, and the system's own code runs unchanged. Held by ID,
+ * fixed at the call: a table the probe plants afterwards is visible as usual.
+ *
+ * It shadows `find` ONLY: `filter` and iteration still see the held tables.
+ * `hideTablesInPage` above is the wider one, and the shop needs it, because
+ * marketplace.js walks `game.tables` rather than finding in it.
+ *
+ * @param {import("playwright").Page} page
+ * @param {string[]} names
+ * @returns {Promise<{id: string, name: string}[]>} what was set aside, for a note
+ */
 export async function holdAsideWorldTables(page, names) {
   return page.evaluate((names) => {
     const held = game.tables.filter((t) => names.includes(t.name));
@@ -580,7 +672,7 @@ export function watchErrors(page) {
  * caller, so every probe joined on top of a parked Warden without a word. Now
  * a busy user (a disabled option, or `active` on the page's own user list) is
  * waited for, reloading the join page, because a re-join right after closing
- * the first session (`dev:connections`, `dev:encumbered-damage`) can beat the
+ * the first session (`dev:connections`, `dev:enc-damage`) can beat the
  * server's release; and if it is still busy after BUSY_WAIT_MS the join
  * THROWS, naming the user. Only a caller that opens a second session on
  * purpose (`dev:combat-options`' second Warden) passes `secondSession: true`,

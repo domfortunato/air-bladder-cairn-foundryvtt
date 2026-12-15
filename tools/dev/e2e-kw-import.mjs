@@ -3,6 +3,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { VIEWPORT, joinAsGM, watchErrors, watchdog } from "./lib.mjs";
 
+// One line per condition in the fleet's shape, and the exit code from the
+// count (refactor survey 2026-12-14, PROBE-5). The verdict used to be one
+// conjunction, with a bare "FAIL:" line for some of its terms and none for
+// five, so the fleet read every red as a crash with no checks.
+let failures = 0;
+const ok = (m) => console.log(`  ok    ${m}`);
+const fail = (m) => { console.log(`  FAIL  ${m}`); failures++; };
+const check = (cond, okMsg, failMsg) => (cond ? ok(okMsg) : fail(failMsg));
+
 // Self-contained sample KW export written to a temp file for the file chooser.
 const tmp = path.join(process.env.TEMP || ".", "kw_sample_e2e.json");
 fs.writeFileSync(tmp, JSON.stringify({
@@ -27,13 +36,13 @@ const browser = await chromium.launch();
 // The fleet's hang guard (review #34 finding 25): without it a hang runs to
 // the runner's 65-minute cap, skips every restore, and the box is never
 // marked suspect. A bound on a hang, not a timing claim.
-watchdog(600000, "kettlewright-import probe", () => browser.close());
+watchdog(600000, "kw-import probe", () => browser.close());
 const page = await browser.newPage({ viewport: VIEWPORT });
 const errors = watchErrors(page);
 await joinAsGM(page);
 
 // Open the Actors sidebar tab so renderActorDirectory fires + the button injects.
-await page.evaluate(() => ui.sidebar.changeTab?.("actors", "primary") ?? ui.sidebar.activateTab?.("actors"));
+await page.evaluate(() => ui.sidebar.changeTab("actors", "primary"));
 await page.waitForTimeout(600);
 const hasButton = await page.evaluate(() => !!document.querySelector(".import-kettlewright-button"));
 
@@ -176,18 +185,36 @@ const portraitReported = mapping.placeholder.portrait === null
   && mapping.unknown.portrait?.reason === "unknown" && mapping.unknown.portrait?.dropped === "portrait999.webp"
   && mapping.customNoExt.portrait?.reason === "url" && !mapping.customNoExt.img?.startsWith("https://");
 const badUrlSurvives = badUrlCreate.created && badUrlCreate.gone && !badUrlCreate.error;
-const ok = hasButton && optionsDialogFound && out.freshCount === 1 && out.actorCreated && out.itemCount === 3 && out.bgUuidSet && out.armor === 1
-  && JSON.stringify(out.scars) === JSON.stringify(["Nicked", "Burned"]) && out.summaryShown
-  && stockMapped && fallbacksKept && portraitReported && badUrlSurvives && out.inParty && errors.length === 0;
-if (!hasButton) console.log("FAIL: import button not injected");
-if (!optionsDialogFound) console.log("FAIL: no [data-action=import] options dialog appeared");
-if (out.freshCount !== 1) console.log(`FAIL: expected ONE new "Yorsa E2E" from this run, found ${out.freshCount}`);
-if (!out.summaryShown) console.log("FAIL: the import summary (.kwi-summary) never rendered");
-if (!out.inParty) console.log("FAIL: the imported character landed outside the Party folder (review #34 finding 174)");
-if (!stockMapped) console.log(`FAIL: stock portrait17.webp not mapped to the shipped tlomdev copy (img=${out.img}, token=${out.token})`);
-if (!fallbacksKept) console.log("FAIL: placeholder/unknown/custom portrait fallbacks changed behaviour");
-if (!portraitReported) console.log("FAIL: discarded portrait references are not reported (or a kept one is)");
-if (!badUrlSurvives) console.log(`FAIL: an extension-less custom URL still breaks the import (created=${badUrlCreate.created}, error=${badUrlCreate.error})`);
-if (errors.length) console.log("Console errors:\n" + errors.join("\n"));
-console.log(ok ? "e2e passed" : "e2e FAILED");
-process.exit(ok ? 0 : 1);
+
+check(hasButton, "the import button is injected on the Actors directory",
+  "import button not injected");
+check(optionsDialogFound, "the options dialog opens with its Import button",
+  "no [data-action=import] options dialog appeared");
+check(out.freshCount === 1, `exactly one new "Yorsa E2E" from this run`,
+  `expected ONE new "Yorsa E2E" from this run, found ${out.freshCount}`);
+check(out.actorCreated, "the imported character is there to read",
+  "no imported character to read (actorCreated=false)");
+check(out.itemCount === 3, "the imported character carries 3 items",
+  `expected 3 items on the imported character, found ${out.itemCount}`);
+check(out.bgUuidSet, "the background matched: system.backgroundUuid is set",
+  "system.backgroundUuid is empty: the Kettlewright background did not match");
+check(out.armor === 1, "the armor override reads 1",
+  `expected an armor override of 1, got ${JSON.stringify(out.armor)}`);
+check(JSON.stringify(out.scars) === JSON.stringify(["Nicked", "Burned"]), `the scars read ${JSON.stringify(out.scars)}`,
+  `expected scars ["Nicked","Burned"], got ${JSON.stringify(out.scars)}`);
+check(out.summaryShown, "the import summary (.kwi-summary) renders",
+  "the import summary (.kwi-summary) never rendered");
+check(stockMapped, "stock portrait17.webp maps to the shipped tlomdev copy on portrait and token",
+  `stock portrait17.webp not mapped to the shipped tlomdev copy (img=${out.img}, token=${out.token})`);
+check(fallbacksKept, "the placeholder and an unknown number keep the random fallback, and a custom URL is kept verbatim",
+  "placeholder/unknown/custom portrait fallbacks changed behaviour");
+check(portraitReported, "discarded portrait references are reported, and kept ones aren't",
+  "discarded portrait references are not reported (or a kept one is)");
+check(badUrlSurvives, "an extension-less custom URL doesn't break the create",
+  `an extension-less custom URL still breaks the import (created=${badUrlCreate.created}, error=${badUrlCreate.error})`);
+check(out.inParty, "the imported character is filed in the Party folder",
+  "the imported character landed outside the Party folder (review #34 finding 174)");
+check(errors.length === 0, "zero console errors", `console errors: ${errors.length}`);
+for (const e of errors) console.log(`          ${e}`);
+console.log(failures ? "e2e FAILED" : "e2e passed");
+process.exit(failures ? 1 : 0);

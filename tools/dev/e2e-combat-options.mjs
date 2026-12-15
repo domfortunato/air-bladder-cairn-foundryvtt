@@ -2455,7 +2455,9 @@ try {
   // refuses their create) has never executed. It is also the authorization
   // boundary: without the ownership test on the GM side, any client could emit
   // another player's actor uuid and strip their sheet an item at a time.
-  {
+  // Inside `withSettings`: the legs below set fatigue-for-critical-damage for
+  // Alice's cards, and nothing put the Warden's value back.
+  await withSettings(page, async () => {
     const seed = await page.evaluate(async () => {
       const Cls = getDocumentClass("Actor");
       const alice = game.users.find((u) => u.name === "Alice");
@@ -3256,7 +3258,7 @@ try {
         if (stray.length) await pile.deleteEmbeddedDocuments("Item", stray.map((i) => i.id));
       }, seed);
     }
-  }
+  });
   await cleanup();
 } catch (e) {
   fail(`${e.name}: ${e.message}`);

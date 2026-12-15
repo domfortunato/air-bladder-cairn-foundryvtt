@@ -97,7 +97,7 @@ try {
       const sheet = actor.sheet;
       await sheet.render(true);
       await wait(800);
-      const rootOf = () => (sheet.element instanceof HTMLElement ? sheet.element : sheet.element?.[0]);
+      const rootOf = () => sheet.element;
       // The character's pages are turned from the thumb-tab RAIL since
       // 2026-11-19 (nav.cairn-tab-rail, its own render part, outside the
       // frame). Named outright rather than a bare `[data-tab="…"]`: that also
@@ -559,7 +559,7 @@ try {
       const nSheet = npc.sheet;
       await nSheet.render(true);
       await wait(800);
-      const nRoot = nSheet.element instanceof HTMLElement ? nSheet.element : nSheet.element?.[0];
+      const nRoot = nSheet.element;
       const nStr = nRoot?.querySelector(".STR-ability a.resource-roll");
       out.npcSavesOn = {
         noAction: !!nStr && !nStr.dataset.action,
@@ -603,7 +603,7 @@ try {
       const pSheet = person.sheet;
       await pSheet.render(true);
       await wait(800);
-      const pRootOf = () => (pSheet.element instanceof HTMLElement ? pSheet.element : pSheet.element?.[0]);
+      const pRootOf = () => pSheet.element;
       await pSheet.changeTab("character", "primary");
       await wait(300);
       const pStale = new Set(document.querySelectorAll(".cairn-trait-editor"));
@@ -626,7 +626,7 @@ try {
       const mSheet = mon.sheet;
       await mSheet.render(true);
       await wait(800);
-      const mRoot = mSheet.element instanceof HTMLElement ? mSheet.element : mSheet.element?.[0];
+      const mRoot = mSheet.element;
       const mStr = mRoot?.querySelector(".STR-ability a.resource-roll");
       out.monsterSavesOn = {
         action: mStr?.dataset.action ?? "",

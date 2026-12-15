@@ -251,13 +251,11 @@ try {
       await new Promise((res) => setTimeout(res, 100));
     }
     await new Promise((res) => setTimeout(res, 500));
-    const el = actor.sheet.element;
-    // Order matters, and getting it backwards fails SILENTLY. An ApplicationV2
-    // sheet root is a <form>, and HTMLFormElement is indexed by its own
-    // controls — so `el?.[0]` is not undefined, it is the first <input>.
-    // `el?.[0] ?? el` therefore hands back an input whose querySelector finds
-    // nothing, and every DOM assertion reads false with no error.
-    const node = el instanceof HTMLElement ? el : el?.[0];
+    // The root is read as it is, never indexed. An ApplicationV2 sheet root is
+    // a <form>, and HTMLFormElement is indexed by its own controls, so
+    // `form[0]` isn't undefined, it's the first <input>: its querySelector
+    // finds nothing, and every DOM assertion reads false with no error.
+    const node = actor.sheet.element;
     const sheet = {
       cls: actor.sheet.constructor.name,
       // ApplicationV2 frames are `.application`; `.app.window-app` is the AppV1
@@ -366,7 +364,7 @@ try {
     //    they were a uniform pick of three until then. Asserted positively —
     //    the differential below cannot see this one, because a bare npc is
     //    blank too.
-    const el8 = () => (actor.sheet.element instanceof HTMLElement ? actor.sheet.element : actor.sheet.element?.[0]);
+    const el8 = () => actor.sheet.element;
     const bioGen = {
       pronounsBlank: actor.system.pronouns === "",
       pronouns: actor.system.pronouns,
@@ -495,7 +493,7 @@ try {
       const x = await CONFIG.Actor.documentClass.create({ name: `PROBE gate ${label}`, type: "npc", system: sys });
       await x.sheet.render(true);
       await settle(700);
-      const xe = x.sheet.element instanceof HTMLElement ? x.sheet.element : x.sheet.element?.[0];
+      const xe = x.sheet.element;
       gate[label] = {
         traits: !!xe?.querySelector(".identity-bio-line, .trait-sentence, .character-traits"),
         scars: !!xe?.querySelector(".scar-section"),
@@ -523,8 +521,7 @@ try {
     });
     await gateControlActor.sheet.render(true);
     await settle(700);
-    const gcEl = gateControlActor.sheet.element instanceof HTMLElement
-      ? gateControlActor.sheet.element : gateControlActor.sheet.element?.[0];
+    const gcEl = gateControlActor.sheet.element;
     gate.control = !!gcEl?.querySelector(".identity-bio-line");
     await gateControlActor.sheet.close();
     await gateControlActor.delete();

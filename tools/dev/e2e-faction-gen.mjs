@@ -211,7 +211,7 @@ try {
   const held = await holdAsideWorldTables(page, HELD_ASIDE);
   console.log(`  note  held aside ${held.length} world table(s) by name: ${held.map((h) => h.name).join(", ") || "none"}`);
 
-  await page.evaluate(() => ui.sidebar.changeTab?.("actors", "primary") ?? ui.sidebar.activateTab?.("actors"));
+  await page.evaluate(() => ui.sidebar.changeTab("actors", "primary"));
   await page.waitForTimeout(600);
   const button = await page.evaluate(() => document.querySelector(".create-faction-button")?.textContent.trim() ?? null);
   button !== null

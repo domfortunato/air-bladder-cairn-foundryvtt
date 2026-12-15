@@ -29,7 +29,7 @@ const ok = (l, d = "") => console.log(`  ok    ${l.padEnd(36)} ${d}`);
 const fail = (l, d = "") => { console.log(`  FAIL  ${l.padEnd(36)} ${d}`); failures++; };
 const check = (l, cond, d = "") => (cond ? ok(l, d) : fail(l, d));
 
-watchdog(420000, "warden-damage");
+watchdog(420000, "hazard");
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: VIEWPORT });
 const errors = watchErrors(page);
@@ -1048,5 +1048,5 @@ const errs = errors.filter((e) => !/ZZ /.test(e));
 check("zero console errors", errs.length === 0, errs.join(" | "));
 
 await browser.close();
-console.log(failures ? `\nwarden-damage e2e FAILED — ${failures}` : "\nwarden-damage e2e passed");
+console.log(failures ? `\nhazard e2e FAILED — ${failures}` : "\nhazard e2e passed");
 process.exit(failures ? 1 : 0);

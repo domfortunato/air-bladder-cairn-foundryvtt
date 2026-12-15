@@ -141,7 +141,7 @@ try {
   await page.waitForTimeout(600);
   const featGone = await page.evaluate((id) => {
     const a = game.actors.get(id);
-    const el = a.sheet.element instanceof HTMLElement ? a.sheet.element : a.sheet.element?.[0];
+    const el = a.sheet.element;
     return {
       createControl: !!el?.querySelector(".feature-create"),
       section: !!el?.querySelector(".features"),
@@ -288,7 +288,7 @@ try {
    * proves the key resolved, since a missing key localizes to itself and the
    * assertion rejects that. The dialog is dismissed without creating anything.
    */
-  await page.evaluate(() => ui.sidebar.changeTab?.("actors", "primary") ?? ui.sidebar.activateTab?.("actors"));
+  await page.evaluate(() => ui.sidebar.changeTab("actors", "primary"));
   await page.waitForTimeout(600);
   for (const [cls, kind] of [["create-npc-button", "NPC"], ["create-hireling-button", "Hireling"]]) {
     const seen = await page.evaluate(async (cls) => {

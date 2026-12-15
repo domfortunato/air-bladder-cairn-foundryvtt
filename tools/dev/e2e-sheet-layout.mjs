@@ -296,10 +296,7 @@ try {
     for (let i = 0; i < n; i++) {
       const actor = await gen.createActorWithCharacter(await gen.generate2eCharacter());
       await actor.sheet.render(true);
-      const node = () => {
-        const e = actor.sheet.element;
-        return e instanceof HTMLElement ? e : e?.[0];
-      };
+      const node = () => actor.sheet.element;
       for (let k = 0; k < 60 && !node(); k++) await new Promise((r) => setTimeout(r, 100));
       await new Promise((r) => setTimeout(r, 400));
       // The character's own check (2026-11-19): its sheet has no grid for
@@ -374,10 +371,7 @@ try {
     for (const [type, data, required] of cases) {
       const actor = await Actor.create({ name: `ZZ Layout ${type}`, type: "npc", ...data });
       await actor.sheet.render(true);
-      const node = () => {
-        const e = actor.sheet.element;
-        return e instanceof HTMLElement ? e : e?.[0];
-      };
+      const node = () => actor.sheet.element;
       for (let k = 0; k < 60 && !node(); k++) await new Promise((r) => setTimeout(r, 100));
       await new Promise((r) => setTimeout(r, 400));
       const entry = { type, ...(node() ? window.__abCharacterLayout(node(), required) : { error: "never rendered" }) };
@@ -468,10 +462,7 @@ try {
     for (const [label, data] of cases) {
       const item = await CONFIG.Item.documentClass.create(data);
       await item.sheet.render(true);
-      const node = () => {
-        const e = item.sheet.element;
-        return e instanceof HTMLElement ? e : e?.[0];
-      };
+      const node = () => item.sheet.element;
       for (let k = 0; k < 60 && !node(); k++) await new Promise((r) => setTimeout(r, 100));
       await new Promise((r) => setTimeout(r, 400));
       const entry = { type: label, ...(node() ? window.__abLayout(node()) : { error: "never rendered" }) };

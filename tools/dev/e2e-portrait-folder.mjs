@@ -24,7 +24,7 @@
  */
 
 import { chromium } from "playwright";
-import { VIEWPORT, dismissChrome, joinAsGM, watchErrors, watchdog } from "./lib.mjs";
+import { VIEWPORT, dismissChrome, joinAsGM, watchErrors, watchdog, withSettings } from "./lib.mjs";
 
 const ok = (label, detail = "") => console.log(`  ok    ${label.padEnd(34)} ${detail}`);
 const fail = (label, detail = "") => { console.log(`  FAIL  ${label.padEnd(34)} ${detail}`); failures++; };
@@ -45,7 +45,11 @@ await dismissChrome(page);
 
 console.log("\nchanging the folder takes effect without a reload");
 
-const res = await page.evaluate(async () => {
+// Inside `withSettings` (refactor survey 2026-12-14, PROBE-4): the restore at
+// the end of the page code is skipped by a throw before it, and the folder and
+// the list it caches are world settings a Warden's generator reads. The
+// in-page restore stays, because it also waits for the restore's own rescan.
+const res = await withSettings(page, () => page.evaluate(async () => {
   const NS = "air-bladder";
   const FP = foundry.applications.apps?.FilePicker?.implementation
     ?? foundry.applications.apps?.FilePicker ?? globalThis.FilePicker;
@@ -114,7 +118,7 @@ const res = await page.evaluate(async () => {
   await game.settings.set(NS, "custom-portrait-folder", prior);
   await settled((l) => !l.some((f) => f.startsWith(`${DIR}/`)));
   return out;
-});
+}));
 
 res.staleBefore === 2
   ? ok("stale cache seeded", "2 entries standing in for the old folder")

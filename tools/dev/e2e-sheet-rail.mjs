@@ -983,23 +983,26 @@ try {
         wantMaxTip: game.i18n.format("CAIRN.MaximumOf", { name: L("STR") }),
       };
       // Bonds must be on to draw: SET what the leg needs, put back what was read.
+      // Both set INSIDE the try, so its finally puts them back whatever throws
+      // after the first set (the create included).
       const bondsWas = game.settings.get("air-bladder", "use-bonds");
-      if (bondsWas === false) await game.settings.set("air-bladder", "use-bonds", true);
       const omensWas = game.settings.get("air-bladder", "show-omens");
-      if (omensWas === false) await game.settings.set("air-bladder", "show-omens", true);
-      const notesPc = await getDocumentClass("Actor").create({
-        name: "ZZ Rail Notes PC", type: "character",
-        system: {
-          contentSource: "2e", generationEnabled: false, hp: { value: 4, max: 6 },
-          abilities: { STR: { value: 9, max: 12 }, DEX: { value: 8, max: 10 }, WIL: { value: 7, max: 11 } },
-          bonds: [{ id: "zzrailbond", description: "ZZ a bond's own words" }],
-          questions: [{ question: "ZZ What did you leave behind?", answer: "ZZ an answer long enough to wrap onto a second line of the page" }],
-          description: "<p>ZZ notes prose</p>",
-        },
-        flags: { "air-bladder": { probeFixture: fixture } },
-      }, { abNoStatusCard: true });
-      const ns = notesPc.sheet;
+      let ns = null;
       try {
+        if (bondsWas === false) await game.settings.set("air-bladder", "use-bonds", true);
+        if (omensWas === false) await game.settings.set("air-bladder", "show-omens", true);
+        const notesPc = await getDocumentClass("Actor").create({
+          name: "ZZ Rail Notes PC", type: "character",
+          system: {
+            contentSource: "2e", generationEnabled: false, hp: { value: 4, max: 6 },
+            abilities: { STR: { value: 9, max: 12 }, DEX: { value: 8, max: 10 }, WIL: { value: 7, max: 11 } },
+            bonds: [{ id: "zzrailbond", description: "ZZ a bond's own words" }],
+            questions: [{ question: "ZZ What did you leave behind?", answer: "ZZ an answer long enough to wrap onto a second line of the page" }],
+            description: "<p>ZZ notes prose</p>",
+          },
+          flags: { "air-bladder": { probeFixture: fixture } },
+        }, { abNoStatusCard: true });
+        ns = notesPc.sheet;
         await ns.render(true);
         await until(() => ns.element?.querySelector?.(".tab[data-tab='notes'] .bond-line"));
         await sleep(500);
@@ -1234,7 +1237,7 @@ try {
           }
         }
       } finally {
-        await ns.close();
+        try { await ns?.close(); } catch { /* already closed */ }
         if (bondsWas === false) await game.settings.set("air-bladder", "use-bonds", false);
         if (omensWas === false) await game.settings.set("air-bladder", "show-omens", false);
       }

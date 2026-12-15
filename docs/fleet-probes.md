@@ -29,7 +29,9 @@ a probe, the dev world or the system is this repo's to fix.
   file, so a new probe joins the fleet just by being declared there. That is 113 of the 117 `dev:` scripts
   (counted 2026-11-21, with `dev:party-sheet` and `dev:light-uses` the newest):
   the ops registry leaves out `dev:upgrade`, and `dev:smoke`, `dev:actors` and `dev:players`
-  are not probes.
+  are not probes. The fleet calls a probe by its script name without `dev:` (`--probes hazard`),
+  and the file is always `tools/dev/e2e-<that name>.mjs`; `check:probes` refuses any other name
+  (since 2026-12-14, after the 11-25 run that asked for `warden-damage` and ran nothing).
 - **`pristine` holds a copy of CT 123's dev world as it stood on 2026-10-21**, launched once at 14.369 on
   2026-10-30. Anything that world held then is in every box at the start of every run: your own tables,
   or a fixture some probe stranded. The 14.368 project's world is the same dev world as 14.368 last saved

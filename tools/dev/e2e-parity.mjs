@@ -43,10 +43,10 @@ try {
       career: game.settings.get(NS, "barebones-failed-career"),
       bb: game.settings.get(NS, "content-source-barebones"),
     };
-    await game.settings.set(NS, "content-source-barebones", true);
-    await game.settings.set(NS, "barebones-failed-career", true);
-
+    // Set INSIDE the try, so its finally puts them back if the second set throws.
     try {
+      await game.settings.set(NS, "content-source-barebones", true);
+      await game.settings.set(NS, "barebones-failed-career", true);
       const bgs = await gen.getBarebonesBackgrounds();
       const bg = bgs.find((b) => b.name === "Baker") ?? bgs[0];
       const c = await gen.generateBarebonesCharacter(bg);

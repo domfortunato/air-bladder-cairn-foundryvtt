@@ -157,7 +157,7 @@ try {
       const sheet = actor.sheet;
       await sheet.render(true);
       await wait(800);
-      const rootOf = (s) => (s.element instanceof HTMLElement ? s.element : s.element?.[0]);
+      const rootOf = (s) => s.element;
 
       const openDialog = async (s) => {
         const btn = rootOf(s)?.closest(".application")

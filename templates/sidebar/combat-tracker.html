@@ -4,7 +4,7 @@
   under this copy (review #34 finding 15). dev:combat pins it: it fetches core's
   tracker.hbs from the server and compares its sha256 with a pinned hash, so it
   goes red when core changes the file. Then re-diff this copy against core's
-  and bump CORE_TRACKER_SHA256 in tools/dev/e2e-combat-order.mjs. Core's
+  and bump CORE_TRACKER_SHA256 in tools/dev/e2e-combat.mjs. Core's
   tracker.hbs was byte-identical in 14.365 and 14.368 to 14.371 when the hash
   was pinned. Three changes, all in service of Cairn's turn order, which has
   buckets and not numbers:
