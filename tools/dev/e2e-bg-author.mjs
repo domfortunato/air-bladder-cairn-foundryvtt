@@ -647,7 +647,8 @@ try {
   // FOUR GENERATION FAULTS on a Warden's own content (review #34 findings 63-66).
   // Each on its own fixtures, swept in finally.
   result.gen34 = await page.evaluate(async () => {
-    const cg = await import("/systems/air-bladder/module/character-generator.js");
+    const cg = game.cairn.characterGenerator;
+    const { t } = await import("/systems/air-bladder/module/i18n-content.js");
     const out = {};
     const made = [];
     try {
@@ -682,27 +683,88 @@ try {
       const npc = await cg.generateNpc();
       out.npcBackground = npc?.background ?? null;
 
-      // 66: the failed-career picker's RANDOM row, with Math.random pinned onto
-      // the character's own background in the picker's sorted list. Every roll
-      // path excludes the real background (ruled 2026-08-08); this one did not.
+      // 66: the failed-career picker's RANDOM row. Every roll path excludes the
+      // real background (ruled 2026-08-08); this one did not. Math.random is
+      // pinned so that a draw IGNORING the exclude lands on the character's own
+      // background: rollFailedCareerName draws from getBarebonesBackgrounds'
+      // own order, so the pin is the background's index in that list, not in
+      // a sorted one.
+      //
+      // Before Choose, the dialog is read for what it has to keep (refactor
+      // survey 2026-12-14, GEN-8, which builds it on promptFromRows): the
+      // user-slash title icon (261abcd1) and its own title, the Random row on
+      // top and checked, and one row per Barebones background in display-name
+      // order, the English name as the value and the translated name and gear
+      // as the text. Read as properties, not as markup, because attribute
+      // order and escaping can change and mean nothing.
       const bbs = await cg.getBarebonesBackgrounds();
       const sorted = [...bbs].sort((x, y) => x.name.localeCompare(y.name, game.i18n.lang));
       const mine = sorted[3]?.name ?? null;
       out.mine = mine;
-      const idx = sorted.findIndex((x) => x.name === mine);
+      const idx = bbs.findIndex((x) => x.name === mine);
       const origRandom = Math.random;
-      Math.random = () => (idx + 0.5) / sorted.length;
+      Math.random = () => (idx + 0.5) / bbs.length;
       try {
+        // What Random has to deal, and the control: under the same pin, a draw
+        // that ignores the exclude lands on the character's own background,
+        // so the two answers differ and the leg can tell them apart.
+        out.wantPick = await cg.rollFailedCareerName(mine);
+        out.noExcludePick = await cg.rollFailedCareerName("");
+        const want = [...bbs]
+          .sort((a, b) => t("bg.name", a.name).localeCompare(t("bg.name", b.name), game.i18n.lang))
+          .map((bg) => ({
+            value: bg.name,
+            label: String(t("bg.name", bg.name)).trim(),
+            tag: (bg.system?.startingGear ?? []).map((g) => String(t("item.name", g.name))).join(", "),
+          }));
         const before = new Set(foundry.applications.instances.keys());
         const p = cg.promptFailedCareer(null, { exclude: mine });
+        // Found, and RENDERED: core registers the instance before it inserts
+        // the element and sets the title icon (client/applications/api/
+        // application.mjs:581-584 on 14.365, in #render).
         let dlg = null;
-        for (let t = 0; t < 40 && !dlg; t++) {
+        for (let n = 0; n < 40 && !dlg?.rendered; n++) {
           dlg = [...foundry.applications.instances.values()]
-            .find((x) => !before.has(x.id) && x.constructor.name === "DialogV2");
-          if (!dlg) await new Promise((r) => setTimeout(r, 150));
+            .find((x) => !before.has(x.id) && x.constructor.name === "DialogV2") ?? null;
+          if (!dlg?.rendered) await new Promise((r) => setTimeout(r, 150));
         }
-        dlg?.element.querySelector('[data-action="choose"]')?.click();
-        out.randomPick = (await p)?.name ?? null;
+        const el = dlg?.rendered ? dlg.element : null;
+        const rows = [...(el?.querySelectorAll(".bg-picker.single .bg-pick-list label.bg-pick-row") ?? [])]
+          .map((row) => {
+            const input = row.querySelector('input[type="radio"]');
+            return {
+              name: input?.name ?? null,
+              value: input?.value ?? null,
+              checked: !!input?.checked,
+              dice: !!row.querySelector(".bg-pick-name i.fa-dice"),
+              label: row.querySelector(".bg-pick-name")?.textContent.trim() ?? null,
+              tag: row.querySelector(".bg-pick-tag")?.textContent ?? "",
+            };
+          });
+        const [random = null, ...named] = rows;
+        const got = named.map(({ value, label, tag }) => ({ value, label, tag }));
+        const firstOff = want.findIndex((w, i) => JSON.stringify(w) !== JSON.stringify(got[i]));
+        const icon = el?.querySelector(".window-header .window-icon");
+        const squash = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+        out.picker = {
+          found: !!el,
+          userSlash: !!icon?.classList.contains("fa-user-slash"),
+          listIcon: !!icon?.classList.contains("fa-list-ul"),
+          title: squash(el?.querySelector(".window-header .window-title")?.textContent),
+          wantTitle: squash(game.i18n.localize("CAIRN.ChangeFailedCareer")),
+          buttons: ["choose", "cancel"].every((a) => !!el?.querySelector(`[data-action="${a}"]`)),
+          random: random && { ...random, onNoBackground: !bbs.some((b) => b.name === random.value) },
+          wantRandomLabel: game.i18n.localize("CAIRN.RandomBackground").trim(),
+          checkedCount: rows.filter((r) => r.checked).length,
+          allNamedBg: rows.length > 0 && rows.every((r) => r.name === "bg"),
+          rowCount: got.length,
+          wantCount: want.length,
+          rowsMatch: got.length === want.length && firstOff === -1,
+          firstOff: firstOff === -1 ? null : { at: firstOff, got: got[firstOff] ?? null, want: want[firstOff] },
+        };
+        el?.querySelector('[data-action="choose"]')?.click();
+        // No dialog, no answer to wait for: the leg reports it instead of hanging.
+        out.randomPick = el ? ((await p)?.name ?? null) : null;
       } finally {
         Math.random = origRandom;
       }
@@ -828,6 +890,26 @@ const checks = [
     result.gen34?.npcBackground === "ZZ Blacksmith"],
   ["the failed-career picker's Random row avoids the character's own background",
     !!result.gen34?.mine && !!result.gen34?.randomPick && result.gen34.randomPick !== result.gen34.mine],
+  // What the picker has to keep (refactor survey 2026-12-14, GEN-8), read
+  // before Choose. Each passes on promptFailedCareer's own dialog and must
+  // still pass once it's built on promptFromRows.
+  ["…its title icon is the user-slash (261abcd1), not the list icon",
+    result.gen34?.picker?.userSlash === true && result.gen34?.picker?.listIcon === false],
+  ["…it carries its own title, with Choose and Cancel",
+    !!result.gen34?.picker?.title && result.gen34.picker.title === result.gen34.picker.wantTitle
+      && result.gen34.picker.buttons === true],
+  ["…Random leads the list, checked when no career is current, on no background's name",
+    result.gen34?.picker?.random?.dice === true && result.gen34.picker.random.checked === true
+      && result.gen34.picker.random.label === result.gen34.picker.wantRandomLabel
+      && result.gen34.picker.random.onNoBackground === true
+      && result.gen34.picker.checkedCount === 1 && result.gen34.picker.allNamedBg === true],
+  ["…then every Barebones background in display order, the English name stored and the translated name and gear shown",
+    result.gen34?.picker?.rowCount > 0 && result.gen34.picker.rowsMatch === true],
+  ["choosing Random deals what rollFailedCareerName deals with the exclude, under the same pin",
+    !!result.gen34?.wantPick && result.gen34.randomPick === result.gen34.wantPick],
+  ["control: under that pin, a draw that ignores the exclude lands on the character's own background",
+    !!result.gen34?.mine && result.gen34.noExcludePick === result.gen34.mine
+      && result.gen34.wantPick !== result.gen34.mine],
   ["a gear name typed just before Add gear survives the Add",
     JSON.stringify(result.race?.gear) === JSON.stringify(["ZZ RACE ROPE", ""]), JSON.stringify(result.race)],
   ["a double-click on a gear row's × removes that row only",

@@ -16,6 +16,12 @@
  * fully-matched run says "matched to their answers." and never mentions Notes,
  * while a second import with one question's wording drifted past the tolerant
  * matcher takes the warn branch ("1 of 2 … kept as text in Notes").
+ *
+ * The fixture can't prove the virtue/vice lookup on its own: it says "You are
+ * Honorable and Craven", Kettlewright's order, which is also what
+ * resolveVirtueVice falls back to when the tables can't decide. So the lookup
+ * is also asked vice first, which only a working lookup gets right, beside a
+ * control pair the tables can't decide (refactor survey 2026-12-14, GEN-11).
  */
 import { chromium } from "playwright";
 import { readFileSync } from "node:fs";
@@ -59,7 +65,7 @@ const planted = await plantNamesakes(page, ["Solene"]);
 // satisfying the waits below, and the finally sweeps only the actors this page
 // created (the Shortfall import included), whatever a leg threw. Each is
 // stamped kw-traits at creation, for the clear above.
-let out, short, lostNamesakes = null;
+let out, short, vv, lostNamesakes = null;
 try {
   await stampNewActors(page, "kw-traits");
   await trackCreatedActors(page);
@@ -139,6 +145,39 @@ try {
       a1: qs[1]?.answer ?? "",
     };
   }, fixtureJson);
+
+  // VIRTUE AND VICE BY THE TABLES, NOT BY POSITION (refactor survey
+  // 2026-12-14, GEN-11). Every fixture says "You are <Virtue> and <Vice>",
+  // and that's also the order resolveVirtueVice falls back to when the tables
+  // can't decide, so a lookup that found nothing still passed every trait
+  // check above. Asked vice first, only a working lookup puts each word in its
+  // place. The control is the same Craven beside a word neither table holds:
+  // the tables can't decide that pair, so it comes back by position with
+  // Craven as the virtue, which is the answer a broken lookup would give the
+  // vice-first pair. The shipped tables are read first, straight off the pack,
+  // so a red means the code and not tables that have changed.
+  vv = await page.evaluate(async () => {
+    const items = game.cairn.config?.characterGenerator2e?.biography?.items ?? {};
+    const words = async (ref) => {
+      const [packName, tableName] = String(ref ?? "").split(";");
+      const pack = game.packs.get(packName);
+      const entry = (await pack?.getIndex())?.find((e) => e.name === tableName);
+      const table = entry ? await pack.getDocument(entry._id) : null;
+      return Array.from(table?.results ?? [])
+        .map((r) => String((r.type === "text" ? r.description || r.name : r.name) ?? "").trim().toLowerCase());
+    };
+    const [virtues, vices] = await Promise.all([words(items.virtue), words(items.vice)]);
+    const kw = game.cairn.kettlewrightImport;
+    return {
+      tables: {
+        honorableIsVirtue: virtues.includes("honorable") && !vices.includes("honorable"),
+        cravenIsVice: vices.includes("craven") && !virtues.includes("craven"),
+        probeWordInNeither: !virtues.includes("zzprobe") && !vices.includes("zzprobe"),
+      },
+      viceFirst: await kw.resolveVirtueVice(["Craven", "Honorable"]),
+      undecided: await kw.resolveVirtueVice(["Craven", "Zzprobe"]),
+    };
+  });
 } finally {
   // The probe's own cleanup FIRST, then the check: a by-name delete in the
   // cleanup itself must still turn the namesake leg red.
@@ -205,6 +244,19 @@ if (short.error) {
     bad++; console.log(`  FAIL  shortfall structure: qCount=${short.qCount} a0=${Boolean(short.a0)} a1=${JSON.stringify(short.a1)}`);
   }
 }
+
+// Virtue and vice by the tables, vice first, with the undecided control
+// (refactor survey 2026-12-14, GEN-11). The precondition first: without both
+// words where the leg expects them, its two lines say nothing about the code.
+console.log("");
+const T = vv?.tables ?? {};
+if (T.honorableIsVirtue && T.cravenIsVice && T.probeWordInNeither) {
+  console.log("  ok    precondition: the shipped tables hold Honorable as a virtue, Craven as a vice, Zzprobe in neither");
+} else {
+  bad++; console.log(`  FAIL  precondition: the shipped Virtue and Vice tables aren't as the leg expects ${JSON.stringify(T)}`);
+}
+check("vice-first", `${vv?.viceFirst?.virtue}/${vv?.viceFirst?.vice}`, "Honorable/Craven");
+check("undecided", `${vv?.undecided?.virtue}/${vv?.undecided?.vice}`, "Craven/Zzprobe");
 
 // A portrait must have been assigned: this export has no absolute image URL, so the
 // importer draws one at random exactly as generation does.

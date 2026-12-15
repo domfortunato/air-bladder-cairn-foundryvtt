@@ -64,7 +64,9 @@
  *      it on the second, once the fresh grant appended behind it), the
  *      granted copy never accumulates, and a LEGACY untagged grant still
  *      swaps — the name-matcher stays, but only for refs no tagged claim
- *      already satisfies.
+ *      already satisfies. The first of those re-deals equips the weapons and
+ *      armor it deals and nothing else, a holdable Torch included (refactor
+ *      survey 2026-12-14, GEN-6).
  *   9. REVIEW #26. THE ENTER KEY. Ticking a row and pressing Enter must cancel,
  *      not re-deal. #21 made Cancel the default button and that bought
  *      autofocus alone: every DialogV2 button defaults to `type="submit"`, so
@@ -818,7 +820,26 @@ try {
       // purchase first and ate it.
       const bought = (await actor.createEmbeddedDocuments("Item",
         [{ name: "Rations", type: "item" }], { render: false }))[0];
+      // The first of those re-deals is also read for what it EQUIPS (refactor
+      // survey 2026-12-14, GEN-6, which moves redealBackgroundGear onto
+      // equipIfArms): arms and only arms. Fieldwarden's Sling, Hand axe and
+      // Brigandine arrive equipped; its Rations, Torch and Repellent don't.
+      // The Torch is the sharp half of that control, since a light can be
+      // held (equipped) but isn't arms. Read off the stored flag, on the items
+      // this re-deal created, by id difference. The precondition is that
+      // resolveStartingGear, which the re-deal reads, hands every item over
+      // unequipped, so an equipped arm can only be the re-deal's own write.
+      const dealtFrom = await gen.resolveStartingGear(fieldwarden);
+      const beforeRedeal = new Set(actor.items.map((i) => i.id));
       await gen.redealBackgroundGear(actor);
+      const isArms = (i) => i.type === "weapon" || i.type === "armor";
+      const redealt = actor.items.filter((i) => !beforeRedeal.has(i.id))
+        .map((i) => ({ name: i.name, type: i.type, equipped: i._source.system?.equipped ?? null }));
+      out.redealEquip = {
+        inputUnequipped: dealtFrom.length > 0 && dealtFrom.every((d) => d.system?.equipped === false),
+        arms: redealt.filter(isArms),
+        rest: redealt.filter((i) => !isArms(i)),
+      };
       const boughtAfterOne = !!actor.items.get(bought.id);
       await gen.redealBackgroundGear(actor);
       out.purchase = {
@@ -1181,6 +1202,19 @@ try {
     C.rations === "" && C.sling === C.wantSling
       ? ok(`…the mundane grant wears NO chip while the Sling reads "${C.sling}"`)
       : fail(`chips: ${JSON.stringify(C)}`);
+    // What a re-deal equips (refactor survey 2026-12-14, GEN-6).
+    const RE = r.redealEquip ?? {};
+    const named = (list) => (list ?? []).map((i) => i.name).join(", ");
+    RE.inputUnequipped === true
+      ? ok("precondition: the gear the re-deal resolves comes off the packs unequipped")
+      : fail("precondition: resolveStartingGear handed the re-deal equipped gear, so the equip legs below prove nothing");
+    RE.arms?.some((i) => i.name === "Sling") && RE.arms.every((i) => i.equipped === true)
+      ? ok(`a Starting gear re-deal equips the arms it deals (${named(RE.arms)})`)
+      : fail(`re-dealt arms: ${JSON.stringify(RE.arms)}`);
+    RE.rest?.some((i) => i.name === "Torch") && RE.rest.some((i) => i.name === "Rations")
+      && RE.rest.every((i) => i.equipped === false)
+      ? ok(`control: …and nothing else, the holdable Torch included (${named(RE.rest)})`)
+      : fail(`re-dealt gear that isn't arms: ${JSON.stringify(RE.rest)}`);
     const P = r.purchase ?? {};
     P.survivedFirst && P.survivedSecond && P.boughtStillUntagged
       ? ok("a bought Rations survives two consecutive gear re-deals, still untagged")
