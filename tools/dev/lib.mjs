@@ -885,33 +885,32 @@ async function chooseJoinUser(page, name, { secondSession = false } = {}) {
  * for; a load that never goes idle is not this helper's to diagnose.
  *
  * Network idle alone isn't "booted", though. It means 500 ms with no request in
- * flight, and core's boot has a stretch with none: after the page loads,
- * client.mjs's DOMContentLoaded handler inits the asset loader and opens the
- * socket (a WebSocket, which Playwright doesn't count) BEFORE game.initialize()
- * fetches lang/en.json. A cold browser on a busy farm can sit in that stretch for
- * half a second, idle fires, and the join helper navigates into the boot anyway
- * (fleet 20261215T143925Z print: the banner, "Initializing", "Unable to parse
- * localization file lang/en.json. Failed to fetch", the banner again, with
- * networkidle already waited on). So it then waits for what the boot ENDS with:
- * the join form's user control, which _initializeView draws after the
- * translations load, or `game.ready` when the page was already in the game. A
- * navigation mid-wait (the page moving on by itself) re-arms the wait rather
- * than ending it; a page that shows neither by the deadline is left to the join
- * helper's own diagnosis.
+ * flight, and core's boot runs a long way with none. Once foundry.mjs and
+ * vendor.mjs (about 10 MB) have downloaded, nothing is in flight while the
+ * browser compiles and runs them; then client.mjs's DOMContentLoaded handler
+ * inits the asset loader and opens the socket (a WebSocket, which Playwright
+ * doesn't count), and only after that does game.initialize() fetch
+ * lang/en.json. On a busy farm box idle can fire before the banner even prints,
+ * and the join helper navigates into the boot anyway (fleet 20261215T143925Z
+ * print: the banner, "Initializing", "Unable to parse localization file
+ * lang/en.json. Failed to fetch", the banner again, with networkidle already
+ * waited on; the banner, the socket and "Initializing" came within 250 ms of
+ * each other, so the 500 ms of idle began while the bundles were still running).
+ * So it then waits for what the boot ENDS with: the join form's user control,
+ * which _initializeView draws after the translations load, or `game.ready` when
+ * the page was already in the game. A navigation mid-wait doesn't end it:
+ * Playwright's waitForFunction retries a destroyed context and re-runs the check
+ * in the new document (page.evaluate would reject instead). A page that shows
+ * neither within 30 s is left to the join helper's own diagnosis.
  * @param {import("playwright").Page} page
  */
 async function settleCurrentLoad(page) {
   if (page.url() === "about:blank") return;
   await page.waitForLoadState("networkidle", { timeout: 30000 }).catch(() => {});
-  const deadline = Date.now() + 30000;
-  while (Date.now() < deadline) {
-    const settled = await page.waitForFunction(
-      (control) => globalThis.game?.ready === true || document.querySelector(control) !== null,
-      JOIN_USER_CONTROL, { timeout: Math.max(1, deadline - Date.now()), polling: 100 },
-    ).then(() => true, (e) => (/context was destroyed|navigat/i.test(String(e)) ? null : false));
-    if (settled !== null) return;
-    await page.waitForTimeout(100);
-  }
+  await page.waitForFunction(
+    (control) => globalThis.game?.ready === true || document.querySelector(control) !== null,
+    JOIN_USER_CONTROL, { timeout: 30000, polling: 100 },
+  ).catch(() => {});
 }
 
 /**
