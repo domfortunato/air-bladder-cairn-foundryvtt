@@ -20,6 +20,7 @@
  */
 import { SETTINGS_NS, FLAG_SCOPE } from "./settings.js";
 import { movedArt, movedFields } from "./art-paths.js";
+import { withUnlockedPack } from "./compendium.js";
 import { connectedOwnershipShape, syncPendingOwnership, OWNERSHIP_SYNC_FLAG, worldActorByUuid } from "./connections.js";
 import * as portraits from "./portraits.js";
 import { resumeGlogConversion, seedGlogGrimoires } from "./glog.js";
@@ -208,7 +209,7 @@ const WHOLE_SOURCE_PACKS = ["Scene", "Adventure"];
 /**
  * Sweep one world Scene or Adventure compendium: walk each document's source
  * and write back the fields that moved. A locked pack is unlocked for the
- * write and relocked, whatever happens.
+ * write and relocked, whatever happens (compendium.js `withUnlockedPack`).
  *
  * A Scene's placed things (tokens, tiles, notes, its levels and every other
  * EMBEDDED collection) go back as embedded updates, one per scene and type,
@@ -239,14 +240,10 @@ const repointPackSources = async (pack) => {
     if (Object.keys(u).length) updates.push({ _id: d.id, ...u });
   }
   if (!updates.length && !rows.length) return 0;
-  const wasLocked = pack.locked;
-  if (wasLocked) await pack.configure({ locked: false });
-  try {
+  await withUnlockedPack(pack, async () => {
     if (updates.length) await pack.documentClass.updateDocuments(updates, { pack: pack.collection });
     for (const [d, type, moved] of rows) await d.updateEmbeddedDocuments(type, moved);
-  } finally {
-    if (wasLocked) await pack.configure({ locked: true });
-  }
+  });
   return updates.length + rows.reduce((n, [, , moved]) => n + moved.length, 0);
 };
 
@@ -371,7 +368,10 @@ const migrateArtPaths = async () => {
   // blank art with no recovery, since the old files are gone from disk and a
   // second run has nothing left to match. System packs need no pass — they are
   // rebuilt from src/packs, whose paths were rewritten at the move.
-  // A locked pack is unlocked for the write and restored, whatever happens.
+  // A locked pack is unlocked for the write and restored, whatever happens
+  // (`withUnlockedPack`). Nothing here catches: a pack that fails fails the
+  // whole phase, the generation marker stays unset, and the sweep runs again
+  // on the next GM load.
   for (const pack of game.packs) {
     if (pack.metadata.packageType !== "world") continue;
     if (WHOLE_SOURCE_PACKS.includes(pack.documentName)) { count += await repointPackSources(pack); continue; }
@@ -381,9 +381,7 @@ const migrateArtPaths = async () => {
       movedArt(d.img) || movedArt(d.prototypeToken?.texture?.src)
       || d.items?.some((i) => movedArt(i.img)) || d.results?.some((r) => movedArt(r.img)));
     if (!stale) continue;
-    const wasLocked = pack.locked;
-    if (wasLocked) await pack.configure({ locked: false });
-    try {
+    await withUnlockedPack(pack, async () => {
       // Top-level art in ONE batched write per pack — `updateDocuments` with
       // `{pack}` is how a compendium's documents are updated together, and
       // the world passes above batch the same way. This wrote one round trip
@@ -405,9 +403,7 @@ const migrateArtPaths = async () => {
         const results = (d.results ?? []).filter((r) => movedArt(r.img)).map((r) => ({ _id: r.id, img: movedArt(r.img) }));
         if (results.length) { await d.updateEmbeddedDocuments("TableResult", results); count += results.length; }
       }
-    } finally {
-      if (wasLocked) await pack.configure({ locked: true });
-    }
+    });
   }
 
   if (count) console.log(`Air Bladder | repointed ${count} document(s) at the art/ gallery folders`);
@@ -939,40 +935,14 @@ const migrateGrimoirePages = async () => {
 };
 
 /**
- * Tick `system.shield` on existing copies of the shipped shields (2026-11-20,
- * the "Hold shield" switch; the user's pick: "matched once by name").
- *
- * A copy made before the field existed stores nothing, so it reads false and
- * the character holding it would get no switch. Two signals mark a copy, and
- * either is enough: its stored ENGLISH name is exactly one of the three
- * shipped names (stored names are English; the content overlay is display-
- * only), or its `_stats.compendiumSource` is one of the three pack documents
- * — which also catches a copy the Warden has renamed. Exact names, never a
- * substring: "Shield Spikes" is not a shield. Armor type only, so the GLOG
- * "Shield" spellbook is never touched.
- *
- * World items, every actor's items, unlinked-token deltas and WORLD
- * compendiums (`stampWorldPacks`, review #35: a copy kept in a Warden's own
- * pack was missed, then the marker closed for good). Marker-gated
- * (`shield-flag-stamped`), set only after the writes land, so a shield a
- * Warden unticks afterwards stays unticked.
- *
- * EXPORTED for dev:shield, which runs it in-page with its marker shadowed.
- */
-const SHIPPED_SHIELD_NAMES = new Set(["Shield", "Hacked Shield", "Steadymade Buckler"]);
-const SHIPPED_SHIELD_SOURCES = new Set([
-  "Compendium.air-bladder.armor.Item.7r2YpGYPQI2SarO3",
-  "Compendium.air-bladder.background-items.Item.CBziqgsnPhtbysXq",
-  "Compendium.air-bladder.background-items.Item.3QHTT61bXqb2dAeB",
-]);
-/**
- * The world-compendium leg of a one-off item stamp (review #35). `pick` turns
- * a list of items into the updates they need ([] when none). A WORLD Item
- * pack's documents are written in one batch; a world Actor pack's actors have
- * their embedded items written. System packs are left alone: shipped content
- * is replaced on update and is not the world's to rewrite. A locked pack is
- * unlocked for the write and locked again; a pack that fails is skipped with
- * a console warning, so one bad pack does not cost the others theirs.
+ * The world-compendium leg of a one-off item stamp (review #35), and the last
+ * leg of `stampItemsEverywhere`. `pick` turns a list of items into the updates
+ * they need ([] when none). A WORLD Item pack's documents are written in one
+ * batch; a world Actor pack's actors have their embedded items written. System
+ * packs are left alone: shipped content is replaced on update and is not the
+ * world's to rewrite. A locked pack is unlocked for the write and locked again
+ * (compendium.js `withUnlockedPack`); a pack that fails is skipped with a
+ * console warning, so one bad pack does not cost the others theirs.
  * @param {(items: Item[]) => Object[]} pick
  * @param {String} label   for the warning
  * @returns {Promise<Number>} how many items were written
@@ -989,17 +959,13 @@ const stampWorldPacks = async (pick, label) => {
         : docs.map((a) => ({ parent: a, updates: pick([...a.items]) }));
       const todo = writes.filter((w) => w.updates.length);
       if (!todo.length) continue;
-      const wasLocked = pack.locked;
-      if (wasLocked) await pack.configure({ locked: false });
-      try {
+      await withUnlockedPack(pack, async () => {
         for (const { parent, updates } of todo) {
           if (parent) await parent.updateEmbeddedDocuments("Item", updates, { abNoStatusCard: true });
           else await getDocumentClass("Item").updateDocuments(updates, { pack: pack.collection, abNoStatusCard: true });
           count += updates.length;
         }
-      } finally {
-        if (wasLocked) await pack.configure({ locked: true });
-      }
+      });
     } catch (err) {
       console.warn(`Air Bladder | ${label}: could not stamp world pack "${pack.metadata.label}":`, err);
     }
@@ -1007,18 +973,29 @@ const stampWorldPacks = async (pick, label) => {
   return count;
 };
 
-export const migrateShieldFlags = async () => {
-  if (game.settings.get(SETTINGS_NS, "shield-flag-stamped")) return;
+/**
+ * A one-off item stamp over world items, every world actor's items, each
+ * unlinked token's own items (its delta; a linked token IS the world actor,
+ * and a token with no actor is skipped), then the world Item and Actor
+ * compendiums (`stampWorldPacks`). World Scene and Adventure compendiums
+ * aren't visited, so an item on a token or in a bundle there isn't stamped.
+ * `pick` turns a list of items into the
+ * updates they need ([] when none). Nothing outside the packs is caught, so a
+ * write that fails there stops the walk and the caller never sets its marker.
+ *
+ * migrateShieldFlags and migrateGnarledStaff share it. Their walks were the
+ * same to the character, and each keeps its own marker, test and log line.
+ * @param {(items: Item[]) => Object[]} pick
+ * @param {String} label   for stampWorldPacks' warning
+ * @returns {Promise<Number>} how many items were written
+ */
+const stampItemsEverywhere = async (pick, label) => {
   let count = 0;
-  const isShippedShield = (i) => i.type === "armor" && i._source.system?.shield !== true
-    && (SHIPPED_SHIELD_NAMES.has(i._source.name) || SHIPPED_SHIELD_SOURCES.has(i._stats?.compendiumSource));
-
-  const pick = (items) => items.filter(isShippedShield).map((i) => ({ _id: i.id, "system.shield": true }));
   /** @param {Document|null} parent  the owning Actor, or null for world items */
   const stamp = async (parent, items) => {
     const updates = pick(items);
     if (!updates.length) return;
-    // abNoStatusCard: a migration must not post a change-log card per shield.
+    // abNoStatusCard: a migration must not post a change-log card per item.
     if (parent) await parent.updateEmbeddedDocuments("Item", updates, { abNoStatusCard: true });
     else await getDocumentClass("Item").updateDocuments(updates, { abNoStatusCard: true });
     count += updates.length;
@@ -1032,7 +1009,44 @@ export const migrateShieldFlags = async () => {
       await stamp(token.actor, [...token.actor.items]);
     }
   }
-  count += await stampWorldPacks(pick, "shield flags");
+  count += await stampWorldPacks(pick, label);
+  return count;
+};
+
+/**
+ * Tick `system.shield` on existing copies of the shipped shields (2026-11-20,
+ * the "Hold shield" switch; the user's pick: "matched once by name").
+ *
+ * A copy made before the field existed stores nothing, so it reads false and
+ * the character holding it would get no switch. Two signals mark a copy, and
+ * either is enough: its stored ENGLISH name is exactly one of the three
+ * shipped names (stored names are English; the content overlay is display-
+ * only), or its `_stats.compendiumSource` is one of the three pack documents
+ * — which also catches a copy the Warden has renamed. Exact names, never a
+ * substring: "Shield Spikes" is not a shield. Armor type only, so the GLOG
+ * "Shield" spellbook is never touched.
+ *
+ * World items, every actor's items, unlinked-token deltas and WORLD
+ * compendiums, by `stampItemsEverywhere` (the compendiums since review #35: a
+ * copy kept in a Warden's own pack was missed, then the marker closed for
+ * good). Marker-gated (`shield-flag-stamped`), set only after the writes land,
+ * so a shield a Warden unticks afterwards stays unticked.
+ *
+ * EXPORTED for dev:shield, which runs it in-page with its marker shadowed.
+ */
+const SHIPPED_SHIELD_NAMES = new Set(["Shield", "Hacked Shield", "Steadymade Buckler"]);
+const SHIPPED_SHIELD_SOURCES = new Set([
+  "Compendium.air-bladder.armor.Item.7r2YpGYPQI2SarO3",
+  "Compendium.air-bladder.background-items.Item.CBziqgsnPhtbysXq",
+  "Compendium.air-bladder.background-items.Item.3QHTT61bXqb2dAeB",
+]);
+export const migrateShieldFlags = async () => {
+  if (game.settings.get(SETTINGS_NS, "shield-flag-stamped")) return;
+  const isShippedShield = (i) => i.type === "armor" && i._source.system?.shield !== true
+    && (SHIPPED_SHIELD_NAMES.has(i._source.name) || SHIPPED_SHIELD_SOURCES.has(i._stats?.compendiumSource));
+
+  const pick = (items) => items.filter(isShippedShield).map((i) => ({ _id: i.id, "system.shield": true }));
+  const count = await stampItemsEverywhere(pick, "shield flags");
   if (count) console.log(`Air Bladder | shield flags: ${count} shield(s) ticked`);
   await game.settings.set(SETTINGS_NS, "shield-flag-stamped", true);
 };
@@ -1044,8 +1058,8 @@ export const migrateShieldFlags = async () => {
  * made from it. migrateShieldFlags' shape: a copy is a WEAPON whose stored
  * English name is exactly "Gnarled Staff", or whose `_stats.compendiumSource`
  * is the pack's staff (a renamed copy); world items, every actor's items,
- * unlinked-token deltas and world compendiums (`stampWorldPacks`, review
- * #35). Marker-gated (`gnarled-staff-unbulked`), set after
+ * unlinked-token deltas and world compendiums (review #35), by the same walk,
+ * `stampItemsEverywhere`. Marker-gated (`gnarled-staff-unbulked`), set after
  * the writes land, so a staff a Warden ticks Bulky again stays Bulky.
  *
  * EXPORTED for dev:shield, which runs it in-page with its marker shadowed —
@@ -1055,29 +1069,11 @@ export const migrateShieldFlags = async () => {
 const GNARLED_STAFF_SOURCE = "Compendium.air-bladder.background-items.Item.TSn8DasTWv7D9gWy";
 export const migrateGnarledStaff = async () => {
   if (game.settings.get(SETTINGS_NS, "gnarled-staff-unbulked")) return;
-  let count = 0;
   const isBulkyStaff = (i) => i.type === "weapon" && i._source.system?.bulky === true
     && (i._source.name === "Gnarled Staff" || i._stats?.compendiumSource === GNARLED_STAFF_SOURCE);
 
   const pick = (items) => items.filter(isBulkyStaff).map((i) => ({ _id: i.id, "system.bulky": false }));
-  /** @param {Document|null} parent  the owning Actor, or null for world items */
-  const unbulk = async (parent, items) => {
-    const updates = pick(items);
-    if (!updates.length) return;
-    if (parent) await parent.updateEmbeddedDocuments("Item", updates, { abNoStatusCard: true });
-    else await getDocumentClass("Item").updateDocuments(updates, { abNoStatusCard: true });
-    count += updates.length;
-  };
-
-  await unbulk(null, [...game.items]);
-  for (const actor of game.actors) await unbulk(actor, [...actor.items]);
-  for (const scene of game.scenes) {
-    for (const token of scene.tokens) {
-      if (token.actorLink || !token.actor) continue;
-      await unbulk(token.actor, [...token.actor.items]);
-    }
-  }
-  count += await stampWorldPacks(pick, "Gnarled Staff");
+  const count = await stampItemsEverywhere(pick, "Gnarled Staff");
   if (count) console.log(`Air Bladder | Gnarled Staff: ${count} copy(ies) no longer Bulky`);
   await game.settings.set(SETTINGS_NS, "gnarled-staff-unbulked", true);
 };

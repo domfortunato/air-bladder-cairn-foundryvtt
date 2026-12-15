@@ -63,7 +63,7 @@ at least one token outside a comment, by a JavaScript tokenizer (acorn), so a
 
 **Do not size a job here with `wc -l`.** More than half of `module/` is prose.
 `connections.js` is 292 physical lines of which 77 are code; `compendium.js` is
-341 of which 88; `art-picker.js` is 617 of which 309. The ratio is not uniform,
+383 of which 96; `art-picker.js` is 617 of which 309. The ratio is not uniform,
 either, so scaling a page count by half is also wrong.
 
 The code figure counts non-blank lines outside comments, with quotes and
@@ -152,8 +152,8 @@ learning:
 | 28 | `i18n-content.js` | the content-translation overlay; every displayed name goes through it |
 | 27 | `settings.js` | every behavioural switch, the scope every document flag is filed under (`FLAG_SCOPE`), and the Omen and traits gates the sheet and its printed page share (`omenVisible`, `traitsVisible`) |
 | 22 | `utils.js` | dice formulas, damage helpers, the Attack window and the "which one?" picker |
+| 15 | `compendium.js` | every lookup into a compendium pack, and the unlock and relock around a write into a locked one (`withUnlockedPack`) |
 | 14 | `gear.js` | gear resolution, loadout order, capacity verdicts, and what's in hand: held shields, lights and books, Hands full, lighting and its chat card; and what a Grimoire is (`isGrimoireBook`) |
-| 13 | `compendium.js` | every lookup into a compendium pack |
 | 9 | `character-generator.js` | generation, and the helpers other features borrow from it |
 | 9 | `data-models.js` | the schemas, the named role lists (`NPC_ROLES` and its three subsets), each role's label key (`ROLE_LABEL_KEYS`) and the npc/hireling type pair (`NPC_ACTOR_TYPES`) |
 | 9 | `icons.js` | the class-art table, and the Kind and role vocabulary the shop, generation and `mounts.mjs` share (`TRANSPORT_KINDS`, `ROLE_OF_KIND`, `KIND_OF_ROLE`) |
@@ -216,9 +216,11 @@ Six things carry roughly half the logic, and nothing routes around them.
 6. **`module/i18n-content.js` and `module/compendium.js` — content in and out.**
    Every compendium lookup goes through one; every user-visible *content* name
    goes through the other. Between them they are imported by more files than
-   anything else, and both are small. `compendium.js` is 88 lines of code with
+   anything else, and both are small. `compendium.js` is 96 lines of code with
    no classes, no interface and no state, which makes it the best first real
-   file in the repository.
+   file in the repository. It also holds `withUnlockedPack`, the unlock and
+   relock around a write into a locked world pack, which the migrations and
+   the GLoG sweep share.
 
 ---
 

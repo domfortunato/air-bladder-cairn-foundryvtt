@@ -33,6 +33,7 @@
  */
 import { SETTINGS_NS, settingOn } from "./settings.js";
 import { formatCount } from "./utils.js";
+import { withUnlockedPack } from "./compendium.js";
 
 export const GLOG_PACK = "air-bladder.spellbooks-glog";
 
@@ -176,9 +177,12 @@ export const clearGlogTextCache = () => { glogTextCache = null; };
  * Coverage is the house migration list, all of it: world Items, every actor's
  * owned items, UNLINKED scene tokens (their synthetic actors are not in
  * game.actors — the trap that bit twice), world compendium Item packs, and the
- * owned items of every actor in a world compendium ACTOR pack (packs unlocked
- * for the write and restored after). Prototype tokens carry no items, so actor
- * coverage is their coverage.
+ * owned items of every actor in a world compendium ACTOR pack (a locked pack is
+ * unlocked for the write and locked again after, compendium.js
+ * `withUnlockedPack`). Prototype tokens carry no items, so actor coverage is
+ * their coverage. A world pack that can't be read is skipped; a write that
+ * fails anywhere throws out of the sweep, so resumeGlogConversion doesn't
+ * record it done (`glog-converted`).
  *
  * The Actor packs were missing until review #34 finding 96: a
  * table keeping pregenerated characters or NPC casters in a world Actor pack
@@ -194,13 +198,19 @@ export const runGlogConversion = async () => {
   }
   let converted = 0;
 
-  const convertCollection = async (parent, items) => {
+  // The update rows for the spellbooks among `items` that the ruling changes.
+  const diffsFor = (items) => {
     const updates = [];
     for (const it of items) {
       if (it.type !== "spellbook") continue;
       const diff = glogConversionDiff(it, glogText);
       if (diff) updates.push({ _id: it.id, ...diff });
     }
+    return updates;
+  };
+
+  const convertCollection = async (parent, items) => {
+    const updates = diffsFor(items);
     if (!updates.length) return;
     converted += updates.length;
     // abNoStatusCard: this sweep is a migration in all but name — without the
@@ -237,16 +247,16 @@ export const runGlogConversion = async () => {
     } catch {
       continue;
     }
+    // convertCollection works the rows out again rather than reusing this
+    // answer: glogConversionDiff reads the Grimoires setting and the item as
+    // they stand when it's called, and the unlock and the earlier actors'
+    // writes come in between.
     const pending = docs.filter((a) => a.items.some((it) => it.type === "spellbook"
       && glogConversionDiff(it, glogText)));
     if (!pending.length) continue;
-    const wasLocked = pack.locked;
-    if (wasLocked) await pack.configure({ locked: false });
-    try {
+    await withUnlockedPack(pack, async () => {
       for (const actor of pending) await convertCollection(actor, actor.items);
-    } finally {
-      if (wasLocked) await pack.configure({ locked: true });
-    }
+    });
   }
 
   // World compendium Item packs — a Warden's own spell collections. System
@@ -254,6 +264,8 @@ export const runGlogConversion = async () => {
   // not the world's to rewrite (canon stays canon on disk; the POOL excludes it).
   for (const pack of game.packs) {
     if (pack.metadata.packageType !== "world" || pack.metadata.type !== "Item") continue;
+    // Read before getDocuments, where this loop has always read it, and handed
+    // to withUnlockedPack rather than read again after the request.
     const wasLocked = pack.locked;
     let docs;
     try {
@@ -261,20 +273,12 @@ export const runGlogConversion = async () => {
     } catch {
       continue;
     }
-    const updates = [];
-    for (const it of docs) {
-      if (it.type !== "spellbook") continue;
-      const diff = glogConversionDiff(it, glogText);
-      if (diff) updates.push({ _id: it.id, ...diff });
-    }
+    const updates = diffsFor(docs);
     if (!updates.length) continue;
-    if (wasLocked) await pack.configure({ locked: false });
-    try {
+    await withUnlockedPack(pack, async () => {
       converted += updates.length;
       await Item.updateDocuments(updates, { pack: pack.collection });
-    } finally {
-      if (wasLocked) await pack.configure({ locked: true });
-    }
+    }, { wasLocked });
   }
 
   if (converted) {

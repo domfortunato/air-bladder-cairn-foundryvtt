@@ -339,3 +339,49 @@ export const warmResultDocuments = async (results) => {
   }
   await Promise.all([...byPack].map(([pack, ids]) => warmPackDocuments(pack, ids)));
 };
+
+/**
+ * Run `fn` with `pack` unlocked, then lock it again if it was locked when we
+ * found it, whether `fn` returns or throws. A Warden who keeps a world pack
+ * locked mustn't find it unlocked after a migration wrote into it. The
+ * migrations' pack writes (repointPackSources, migrateArtPaths, stampWorldPacks)
+ * and the GLoG sweep's two pack loops (runGlogConversion) go through here.
+ *
+ * "Locked" is `pack.locked`: the `locked` in the pack's entry in core's
+ * `compendiumConfiguration` setting, and without one, locked unless it's a
+ * world pack (client/documents/collections/compendium-collection.mjs:226).
+ * `configure` writes that setting and resolves once it's saved (same file,
+ * :786). On every supported build (14.368 on) it first throws, before writing
+ * anything, for a user who isn't a GM with OWNER on the pack (only a full
+ * Gamemaster gets OWNER whatever the pack's ownership says, so an Assistant GM
+ * whose pack ownership was lowered can trip it). The unlock happens before the
+ * `try`, so an unlock that fails runs
+ * nothing and tries no relock. The relock is awaited, and one that fails
+ * throws in place of whatever `fn` did. Nothing is caught here, because what a
+ * failure costs is each caller's own policy and they differ on purpose:
+ * migrateArtPaths lets the whole phase retry, stampWorldPacks warns and goes on
+ * to the next pack, and the GLoG sweep lets a failed write stop it so its
+ * marker stays unset.
+ *
+ * `wasLocked` is for a caller that read the state earlier, before an await of
+ * its own. runGlogConversion's Item-pack loop reads it before `getDocuments`,
+ * and the lock can change while that request is out: core's `onChange` for the
+ * setting (client/game.mjs:1307) updates what `pack.locked` reads the moment
+ * anyone, on any client, locks or unlocks the pack.
+ *
+ * migrateHirelingSplit keeps its own copy of this, with the unlock inside its
+ * `try`, so a failed unlock there still tries the relock.
+ * @template T
+ * @param {CompendiumCollection} pack
+ * @param {() => Promise<T>} fn
+ * @param {{wasLocked?: Boolean}} [options]
+ * @returns {Promise<T>}
+ */
+export const withUnlockedPack = async (pack, fn, { wasLocked = pack.locked } = {}) => {
+  if (wasLocked) await pack.configure({ locked: false });
+  try {
+    return await fn();
+  } finally {
+    if (wasLocked) await pack.configure({ locked: true });
+  }
+};
