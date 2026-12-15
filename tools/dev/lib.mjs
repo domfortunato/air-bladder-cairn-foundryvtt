@@ -807,6 +807,10 @@ export function createReport() {
  * @return {Promise<String|null>}  the name chosen, or null when there is none
  */
 const JOIN_SELECT = 'select[name="userid" i]';
+// The join form's user control on every build: a picker with a real user in it,
+// or 14.368's typed username. Its presence means the join page finished booting
+// (settleCurrentLoad waits on it too).
+const JOIN_USER_CONTROL = `${JOIN_SELECT} option[value]:not([value=""]), #join-game-form input[name="username"]`;
 const BUSY_WAIT_MS = 20000;
 
 async function chooseJoinUser(page, name, { secondSession = false } = {}) {
@@ -817,9 +821,7 @@ async function chooseJoinUser(page, name, { secondSession = false } = {}) {
     // three solo re-runs): say what the page WAS showing, so a repeat names
     // its cause instead of a bare timeout.
     try {
-      await page.waitForSelector(
-        `${JOIN_SELECT} option[value]:not([value=""]), #join-game-form input[name="username"]`,
-        { state: "attached", timeout: 30000 });
+      await page.waitForSelector(JOIN_USER_CONTROL, { state: "attached", timeout: 30000 });
     } catch (e) {
       const seen = await page.evaluate(() => ({
         title: document.title,
@@ -881,11 +883,35 @@ async function chooseJoinUser(page, name, { secondSession = false } = {}) {
  * again). Settling here covers every caller, so the race cannot come back with
  * the next probe that writes the same two lines. A blank page has nothing to wait
  * for; a load that never goes idle is not this helper's to diagnose.
+ *
+ * Network idle alone isn't "booted", though. It means 500 ms with no request in
+ * flight, and core's boot has a stretch with none: after the page loads,
+ * client.mjs's DOMContentLoaded handler inits the asset loader and opens the
+ * socket (a WebSocket, which Playwright doesn't count) BEFORE game.initialize()
+ * fetches lang/en.json. A cold browser on a busy farm can sit in that stretch for
+ * half a second, idle fires, and the join helper navigates into the boot anyway
+ * (fleet 20261215T143925Z print: the banner, "Initializing", "Unable to parse
+ * localization file lang/en.json. Failed to fetch", the banner again, with
+ * networkidle already waited on). So it then waits for what the boot ENDS with:
+ * the join form's user control, which _initializeView draws after the
+ * translations load, or `game.ready` when the page was already in the game. A
+ * navigation mid-wait (the page moving on by itself) re-arms the wait rather
+ * than ending it; a page that shows neither by the deadline is left to the join
+ * helper's own diagnosis.
  * @param {import("playwright").Page} page
  */
 async function settleCurrentLoad(page) {
   if (page.url() === "about:blank") return;
   await page.waitForLoadState("networkidle", { timeout: 30000 }).catch(() => {});
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    const settled = await page.waitForFunction(
+      (control) => globalThis.game?.ready === true || document.querySelector(control) !== null,
+      JOIN_USER_CONTROL, { timeout: Math.max(1, deadline - Date.now()), polling: 100 },
+    ).then(() => true, (e) => (/context was destroyed|navigat/i.test(String(e)) ? null : false));
+    if (settled !== null) return;
+    await page.waitForTimeout(100);
+  }
 }
 
 /**
