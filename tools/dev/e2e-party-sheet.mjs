@@ -53,6 +53,12 @@
  *      do — with the over-capacity notice naming B. The same item through B's
  *      SHEET's own drop is refused (the control: the overfill is the Party
  *      page's alone). A row's own item dropped on its row changes nothing.
+ *  14. (refactor survey 2026-12-14, SHEETACT-15) Mark Deprived's confirm,
+ *      stubbed in page and answered No, is asked with the same five options
+ *      as the other `.cairn-confirm` sites (dev:dialogs reads those): modal,
+ *      rejectClose false, its title, the Dashboard's window id (a fake, for
+ *      one synchronous call) and the markup character for character. It runs
+ *      straight after leg 12, while the Dashboard is open with no ticks.
  *
  * Fixtures are stamped `probeFixture` and swept from the catch; the
  * marching-order setting is READ first and restored, and SET to [] for the run
@@ -543,6 +549,113 @@ try {
   check(bulk.cleared && bulk.bUntouched, "Clear Deprived clears both ticked, without asking, and leaves B alone");
   check(bulk.allTicked && bulk.noneTicked, "the select-all box ticks every row, and clears them again",
     JSON.stringify({ all: bulk.allTicked, none: bulk.noneTicked }));
+
+  /* --- 14. the bulk confirm's options (refactor survey 2026-12-14) ---------
+   * SHEETACT-15. Mark Deprived's yes/no is the sixth `.cairn-confirm` (dev:dialogs
+   * reads the other five) and hands core the same five options: the title, the
+   * Dashboard's window id (review #33), the markup, `rejectClose: false` and
+   * `modal: true`. Asked with DialogV2.confirm stubbed in page and answered No,
+   * so nothing is written; B is ticked alone, through the page's own picks,
+   * because B is never Deprived. Here rather than at the end because the
+   * Dashboard is open on Party with every tick cleared.
+   *
+   * The window id is a fake, written onto the Dashboard's window object for one
+   * synchronous call: runBulk asks before its first await, so the stub reads
+   * the fake, and a finally puts the old id back the moment the call returns,
+   * before any render can see it (a dialog or child rendered with an id that
+   * names no window gets detached into a new browser window). The checker is
+   * dev:dialogs's, and its control is the same: a copy with `modal`,
+   * `rejectClose` or `renderOptions` taken out has to be refused. */
+  const FAKE_WINDOW = "zz-probe-window";
+  const bulkAsk = await gm.evaluate(async ({ b, FAKE }) => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const DialogV2 = foundry.applications.api.DialogV2;
+    const app = foundry.applications.instances.get("cairn-warden-dashboard");
+    if (!app?.party) return { error: "the Dashboard isn't open with its Party page" };
+    const out = { calls: 0, notDeprived: !game.actors.get(b).system.deprived };
+    const origConfirm = DialogV2.confirm;
+    let inCall = false;
+    DialogV2.confirm = async (opts) => {
+      out.calls += 1;
+      out.opts = foundry.utils.deepClone(opts);
+      out.sync = inCall;
+      return false; // No, so nothing is written
+    };
+    const before = new Set([...foundry.applications.instances.values()].filter((x) => x instanceof DialogV2).map((x) => x.id));
+    const was = app.window.windowId;
+    try {
+      app.party.picks.clear();
+      app.party.picks.add(b);
+      let pending;
+      try {
+        app.window.windowId = FAKE;
+        inCall = true;
+        pending = app.party.runBulk("markDeprived");
+      } finally {
+        inCall = false;
+        app.window.windowId = was;
+      }
+      out.changed = await Promise.race([pending, sleep(5000).then(() => "UNSETTLED")]);
+      await sleep(300);
+      // After the call's tail, and never the fake itself: see dev:dialogs's press.
+      out.restored = was !== FAKE && app.window.windowId === was;
+      out.stillClear = !game.actors.get(b).system.deprived;
+      // What it should ask: the spec's keys, the names joined as runBulk joins
+      // them, and the question escaped whole, as runBulk escapes it.
+      const names = game.i18n.getListFormatter({ style: "long", type: "conjunction" }).format([game.actors.get(b).name]);
+      out.want = {
+        title: game.i18n.localize("CAIRN.Deprived"),
+        windowId: FAKE,
+        content: `<div class="cairn-confirm">${game.i18n.localize("CAIRN.DeprivedTip")}<p class="cairn-confirm-q">${
+          foundry.utils.escapeHTML(game.i18n.format("CAIRN.PartySheet.DeprivedConfirm", { names }))}</p></div>`,
+      };
+    } finally {
+      DialogV2.confirm = origConfirm;
+      app.party.picks.clear();
+      for (const x of foundry.applications.instances.values()) {
+        if (x instanceof DialogV2 && !before.has(x.id)) await x.close().catch(() => {});
+      }
+    }
+    return out;
+  }, { b: setup.b, FAKE: FAKE_WINDOW }).catch((e) => ({ error: e.message }));
+  // dev:dialogs's checker, word for word: every way a confirm's options can
+  // differ from the five the sites pass.
+  const CONFIRM_SHAPE = /^<div class="cairn-confirm">[\s\S]*<p class="cairn-confirm-q">[\s\S]*<\/p><\/div>$/;
+  const keysOf = (o) => (o && typeof o === "object" ? Object.keys(o).sort().join(",") : String(o));
+  const confirmProblems = (o, want) => {
+    if (!o) return ["the confirm was never asked"];
+    const p = [];
+    if (keysOf(o) !== "content,modal,rejectClose,renderOptions,window") p.push(`options {${keysOf(o)}}`);
+    if (o.modal !== true) p.push(`modal ${o.modal}`);
+    if (o.rejectClose !== false) p.push(`rejectClose ${o.rejectClose}`);
+    if (keysOf(o.window) !== "title" || !o.window.title || o.window.title !== want.title) {
+      p.push(`window ${JSON.stringify(o.window)}, want title ${JSON.stringify(want.title)}`);
+    }
+    if (keysOf(o.renderOptions) !== "window" || keysOf(o.renderOptions.window) !== "windowId"
+      || o.renderOptions.window.windowId !== want.windowId) {
+      p.push(`renderOptions ${JSON.stringify(o.renderOptions)}, want windowId ${JSON.stringify(want.windowId)}`);
+    }
+    if (!CONFIRM_SHAPE.test(o.content ?? "")) p.push("content isn't the .cairn-confirm shape");
+    else if (o.content !== want.content) p.push(`content ${JSON.stringify(o.content)}, want ${JSON.stringify(want.content)}`);
+    return p;
+  };
+  if (bulkAsk.error) fail("the bulk confirm's options leg ran", bulkAsk.error);
+  else {
+    check(bulkAsk.notDeprived && bulkAsk.want?.title && !bulkAsk.want.title.startsWith("CAIRN."),
+      "precondition: B isn't Deprived and the title key resolves", JSON.stringify({ notDeprived: bulkAsk.notDeprived, title: bulkAsk.want?.title }));
+    const problems = confirmProblems(bulkAsk.opts, bulkAsk.want ?? {});
+    check(problems.length === 0 && bulkAsk.calls === 1,
+      "Mark Deprived's confirm: modal, rejectClose false, its title, the Dashboard's window id, the markup",
+      `asked ${bulkAsk.calls} time(s)${problems.length ? `: ${problems.join("; ")}` : ""}`);
+    check(bulkAsk.sync && bulkAsk.restored, "the fake window id lived inside the call", JSON.stringify({ sync: bulkAsk.sync, restored: bulkAsk.restored }));
+    const missed = bulkAsk.opts
+      ? [["modal", (c) => { delete c.modal; }], ["rejectClose", (c) => { delete c.rejectClose; }], ["renderOptions", (c) => { delete c.renderOptions; }]]
+        .filter(([, knock]) => { const copy = structuredClone(bulkAsk.opts); knock(copy); return confirmProblems(copy, bulkAsk.want).length === 0; })
+        .map(([name]) => name)
+      : ["nothing was recorded to knock out"];
+    check(missed.length === 0, "control: the checker refuses it with modal, rejectClose or renderOptions out", missed.join(", "));
+    check(bulkAsk.changed === 0 && bulkAsk.stillClear, "answering No marks nobody", JSON.stringify({ changed: bulkAsk.changed, clear: bulkAsk.stillClear }));
+  }
 
   /* --- 13. an item dropped on a row is given (2026-11-21) ------------------ */
   const gift = await gm.evaluate(async ({ a, b, c, fixture }) => {

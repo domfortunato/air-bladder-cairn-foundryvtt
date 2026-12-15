@@ -67,6 +67,11 @@ const FATIGUE_SENTINEL = "ZZ-Fatiga";
 const MIDPOINT = "ZY Probe Midpoint";
 const FATIGUE_FIXTURE = "i18n-render-fatigue";
 
+// An item name that is markup if it isn't escaped (refactor survey 2026-12-14,
+// SHEETACT-11): a tag, an ampersand, double quotes and an apostrophe.
+const ESC_NAME = `ZZ <i>Esc</i> & "Co" O'Brien`;
+const ESC_FIXTURE = "i18n-render-escape";
+
 let out = {};
 try {
   await joinAsGM(page);
@@ -436,20 +441,91 @@ try {
       ? ok("the shadow is off again: CAIRN.Fatigue reads the client's own label")
       : fail("CAIRN.Fatigue still reads the sentinel after the leg's finally");
   }
+
+  // ---- a name with markup in deleteOwnedItem's confirm (SHEETACT-11) ------
+  // Refactor survey 2026-12-14. The confirm writes the item's name into dialog
+  // HTML through actor.js's own escaper. A name holding a tag, an ampersand,
+  // double quotes and an apostrophe has to come out as the same text and never
+  // as markup: the dialog shows it literally and holds no <i> made from it.
+  // Opened and CANCELLED, never answered, as the Fatigue leg does it (closing
+  // settles to null, so nothing is deleted). The control builds the same
+  // sentence with the name left raw, in a detached element, and both checks
+  // have to refuse it.
+  const escLeg = await page.evaluate(async ({ NAME, FIXTURE }) => {
+    const settle = (ms = 400) => new Promise((res) => setTimeout(res, ms));
+    const text = (el) => el?.textContent.replace(/\s+/g, " ").trim() ?? null;
+    const madeOfName = (root) => [...(root?.querySelectorAll("i") ?? [])].some((el) => el.textContent.trim() === "Esc");
+    const stamped = (a) => a.getFlag("air-bladder", "probeFixture") === FIXTURE;
+    // Whatever a killed run left, by stamp.
+    for (const a of game.actors.filter(stamped)) await a.delete();
+    const hero = await Actor.implementation.create({ name: "ZZ Probe Escape Hero", type: "character",
+      flags: { "air-bladder": { probeFixture: FIXTURE } } });
+    const r = {};
+    try {
+      const [item] = await hero.createEmbeddedDocuments("Item", [{ name: NAME, type: "item" }], { abNoStatusCard: true });
+      r.stored = item.name;
+      const KEY = "CAIRN.Notify.ConfirmDeleteNamed";
+      // The sentence as text, with the name in it as text.
+      const HOLE = "ZZHOLEZZ";
+      const asText = document.createElement("div");
+      asText.innerHTML = game.i18n.format(KEY, { name: HOLE });
+      r.want = text(asText).replace(HOLE, NAME);
+      // The control: the same sentence with the name raw.
+      const raw = document.createElement("div");
+      raw.innerHTML = game.i18n.format(KEY, { name: NAME });
+      r.rawText = text(raw);
+      r.rawItalic = madeOfName(raw);
+
+      const before = new Set(foundry.applications.instances.keys());
+      const pending = hero.deleteOwnedItem(item.id);
+      for (let i = 0; i < 30 && r.text === undefined; i++) {
+        const dlg = [...foundry.applications.instances.values()]
+          .find((a) => !before.has(a.id) && a instanceof foundry.applications.api.DialogV2);
+        const body = dlg?.element?.querySelector(".dialog-content");
+        if (body) {
+          r.text = text(body);
+          r.italic = madeOfName(dlg.element);
+          await dlg.close();
+        } else await settle(100);
+      }
+      // Bounded: with no dialog found, the promise has nothing to settle it.
+      await Promise.race([pending, settle(3000)]);
+      r.stillThere = hero.items.has(item.id);
+    } finally {
+      await hero.delete();
+    }
+    return r;
+  }, { NAME: ESC_NAME, FIXTURE: ESC_FIXTURE });
+
+  if (escLeg.stored !== ESC_NAME) {
+    fail(`escape leg precondition: the item was stored as ${JSON.stringify(escLeg.stored)}, not ${JSON.stringify(ESC_NAME)}`);
+  } else {
+    is(escLeg.text, escLeg.want, "deleteOwnedItem's confirm shows a name with markup as literal text");
+    escLeg.text !== undefined && !escLeg.italic
+      ? ok("...and holds no <i> made from the name")
+      : fail(`the confirm made markup of the name (dialog ${escLeg.text === undefined ? "never found" : "found"})`);
+    escLeg.rawText !== escLeg.want && escLeg.rawItalic
+      ? ok("control: the same sentence with the name raw fails both checks", JSON.stringify(escLeg.rawText))
+      : fail(`control: the raw sentence should fail both checks; text ${JSON.stringify(escLeg.rawText)}, italic ${escLeg.rawItalic}`);
+    escLeg.stillThere
+      ? ok("cancelling the confirm deleted nothing")
+      : fail("the item with markup in its name is gone after the confirm was cancelled");
+  }
 } catch (e) {
   fail(`${e.name}: ${e.message}`);
 } finally {
   // Every actor this run created, generated children included (review #34
   // findings 150, 256, 259) — whatever a leg threw.
   await sweepCreatedActors(page);
-  await page.evaluate(async ({ c, fixture }) => {
+  await page.evaluate(async ({ c, fixtures }) => {
     try { await game.actors.get(c?.actorId)?.delete(); } catch { /* gone */ }
     try { await game.items.get(c?.bgItemId)?.delete(); } catch { /* gone */ }
-    // The Fatigue leg's character, by stamp, should the recorder have missed it.
-    for (const a of game.actors.filter((x) => x.getFlag("air-bladder", "probeFixture") === fixture)) {
+    // The Fatigue and escape legs' characters, by stamp, should the recorder
+    // have missed them.
+    for (const a of game.actors.filter((x) => fixtures.includes(x.getFlag("air-bladder", "probeFixture")))) {
       try { await a.delete(); } catch { /* gone */ }
     }
-  }, { c: out.cleanup ?? {}, fixture: FATIGUE_FIXTURE });
+  }, { c: out.cleanup ?? {}, fixtures: [FATIGUE_FIXTURE, ESC_FIXTURE] });
   if (errors.length) { console.error("\nconsole errors:"); errors.slice(0, 10).forEach((e) => console.error("  " + e)); failed = true; }
   await browser.close();
 }

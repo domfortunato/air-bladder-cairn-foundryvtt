@@ -380,6 +380,192 @@ dbl.rowFound && dbl.opened
   ? ok("double-click still opens the item sheet", "same answer as the pencil beside it")
   : fail("double-click still opens the item sheet", `row=${dbl.rowFound} opened=${dbl.opened}`);
 
+console.log("\na refused press says why (refactor survey 2026-12-14, SHEETACT-10)");
+
+// owned() wraps every action that writes, and on a sheet that isn't editable
+// it says why rather than doing nothing: PackLocked naming the pack, or
+// NotEditable naming the actor the way actorDisplayName names it. No leg read
+// the actor sheet's toast (dev:broken reads the item sheet's), so a refusal
+// that took the name from the wrong place, or read the pack off the wrong
+// field, would go out unseen.
+//
+// The press is Add Item (itemCreate), which only opens a dialog, so the leg
+// writes nothing even if the guard were gone, and any dialog it opens is
+// closed (Create Item's prompt has rejectClose false, so closing settles it
+// with nothing made). `isEditable` is shadowed on the sheet INSTANCE, as the
+// double-click leg above does it. The locked pack is one of this system's
+// Actor compendiums, opened read-only and never unlocked; if the world has
+// unlocked every one, `locked` is shadowed on the pack instance instead, in
+// page, and the leg says so. Notifications are cleared before each press and
+// read off the toast core rendered.
+//
+// An npc, not a character, so the name goes through the content overlay: a
+// sentinel translation stands in for its stored name, and the toast has to
+// carry the sentinel. A bare `.name` would pass with no overlay at all. The
+// control is the same press on the unshadowed sheet: no NotEditable, and the
+// Create Item dialog opens, so the click does reach the action.
+const REFUSAL_FIXTURE = "sheet-basics-refusal";
+const refusal = await page.evaluate(async ({ FIXTURE, SENTINEL }) => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const { t, _setOverlay, contentLocalized, loadContentOverlay } =
+    await import(`/systems/${game.system.id}/module/i18n-content.js`);
+  const DialogV2 = foundry.applications.api.DialogV2;
+  const stamped = (a) => a.getFlag("air-bladder", "probeFixture") === FIXTURE;
+  // Whatever a killed run left, by stamp.
+  for (const a of game.actors.filter(stamped)) await a.delete().catch(() => {});
+  // A toast as the Warden reads it.
+  const readToast = (li) => ({
+    warning: li.classList.contains("warning"),
+    text: li.querySelector("p")?.textContent.replace(/\s+/g, " ").trim() ?? "",
+  });
+  // A key as its toast shows it: core escapes the format values, then renders
+  // the message as HTML (Notifications#notify).
+  const shown = (key, data) => {
+    const d = document.createElement("div");
+    d.innerHTML = game.i18n.format(key, Object.fromEntries(
+      Object.entries(data).map(([k, v]) => [k, foundry.utils.escapeHTML(String(v))])));
+    return d.textContent.replace(/\s+/g, " ").trim();
+  };
+  const dialogIds = () => new Set([...foundry.applications.instances.values()]
+    .filter((x) => x instanceof DialogV2).map((x) => x.id));
+  /**
+   * Press Add Item on the sheet; every toast it raised, and whether a dialog
+   * opened. The toasts are caught as they're added, so one that's quick to
+   * render, slow to render or gone by the end of the wait is still recorded,
+   * and the refusal checks count them: one warning, not one or more (core
+   * adds each notice's element once, notifications.mjs).
+   */
+  const pressAddItem = async (sheet, { expectDialog }) => {
+    const before = dialogIds();
+    ui.notifications.clear();
+    const toasts = [];
+    const note = (nodes) => { for (const n of nodes) if (n.matches?.("li.notification")) toasts.push(readToast(n)); };
+    const watcher = new MutationObserver((records) => { for (const m of records) note(m.addedNodes); });
+    const list = document.getElementById("notifications");
+    if (list) watcher.observe(list, { childList: true });
+    const control = sheet.element?.querySelector('[data-action="itemCreate"]');
+    control?.click();
+    let dlg = null;
+    for (let i = 0; i < (expectDialog ? 60 : 20) && !dlg; i++) {
+      await sleep(100);
+      dlg = [...foundry.applications.instances.values()].find((x) => x instanceof DialogV2 && !before.has(x.id) && x.rendered);
+    }
+    for (const m of watcher.takeRecords()) note(m.addedNodes);
+    watcher.disconnect();
+    const r = { control: !!control, toasts, watched: !!list, dialog: !!dlg };
+    for (const x of foundry.applications.instances.values()) {
+      if (x instanceof DialogV2 && !before.has(x.id)) await x.close().catch(() => {});
+    }
+    return r;
+  };
+  const waitFor = async (sheet) => {
+    await sheet.render(true);
+    for (let i = 0; i < 60 && !sheet.element; i++) await sleep(100);
+    await sleep(400);
+  };
+
+  const out = {};
+  const hadOverlay = contentLocalized();
+  let npc = null;
+  let packSheet = null;
+  let shadowedPack = null;
+  try {
+    npc = await Actor.create({ name: "ZZ Refusal Npc", type: "npc", system: { role: "npc" },
+      flags: { "air-bladder": { probeFixture: FIXTURE } } });
+    _setOverlay({ "monster.name": { [npc.name]: SENTINEL } });
+    out.overlaid = t("monster.name", npc.name) === SENTINEL;
+    out.stored = npc.name;
+    out.wantNotEditable = shown("CAIRN.Notify.NotEditable", { name: SENTINEL });
+    const sheet = npc.sheet;
+    await waitFor(sheet);
+
+    // The control first: the sheet as it is.
+    out.editable = sheet.isEditable;
+    out.control = await pressAddItem(sheet, { expectDialog: true });
+
+    // Then the wall. `isEditable` is a prototype getter, so an own property
+    // overrides it on this instance and `delete` puts it straight back.
+    Object.defineProperty(sheet, "isEditable", { get: () => false, configurable: true });
+    try {
+      out.shadowed = sheet.isEditable === false;
+      out.refused = await pressAddItem(sheet, { expectDialog: false });
+    } finally {
+      delete sheet.isEditable;
+    }
+    out.unshadowed = sheet.isEditable === true;
+    await sheet.close();
+
+    // A locked compendium's actor, read-only.
+    const packs = game.packs.filter((p) => p.documentName === "Actor"
+      && p.metadata.packageType === "system" && p.collection.startsWith(`${game.system.id}.`));
+    const pack = packs.find((p) => p.locked) ?? packs[0];
+    if (!pack) throw new Error("no Actor compendium ships with this system");
+    out.packName = pack.collection;
+    out.lockedInWorld = pack.locked === true;
+    if (!pack.locked) {
+      Object.defineProperty(pack, "locked", { get: () => true, configurable: true });
+      shadowedPack = pack;
+    }
+    const entry = (await pack.getIndex()).contents[0];
+    if (!entry) throw new Error(`${pack.collection} is empty`);
+    const doc = await pack.getDocument(entry._id);
+    packSheet = doc.sheet;
+    await waitFor(packSheet);
+    out.packEditable = packSheet.isEditable;
+    out.wantPackLocked = shown("CAIRN.Notify.PackLocked", { pack: pack.title ?? pack.collection });
+    out.pack = await pressAddItem(packSheet, { expectDialog: false });
+  } catch (e) {
+    out.error = e.message;
+  } finally {
+    await packSheet?.close().catch(() => {});
+    if (shadowedPack) delete shadowedPack.locked;
+    _setOverlay(null);
+    if (hadOverlay) await loadContentOverlay();
+    if (npc) {
+      await npc.sheet?.close().catch(() => {});
+      await npc.delete().catch(() => {});
+    }
+    out.swept = !game.actors.some(stamped);
+  }
+  return out;
+}, { FIXTURE: REFUSAL_FIXTURE, SENTINEL: "ZZ-NEGADO" });
+
+if (refusal.error) fail("the refusal leg ran", refusal.error);
+const sawToast = (r, text) => (r?.toasts ?? []).filter((x) => x.warning && x.text === text).length === 1;
+refusal.overlaid && refusal.wantNotEditable && !refusal.wantNotEditable.includes("CAIRN.")
+  ? ok("precondition: the npc's name reads as the sentinel", `"${refusal.wantNotEditable}"`)
+  : fail("precondition: the npc's name reads as the sentinel", JSON.stringify({ overlaid: refusal.overlaid, want: refusal.wantNotEditable }));
+refusal.editable === true && refusal.control?.control && refusal.control.watched && refusal.control.dialog
+  && !(refusal.control.toasts ?? []).some((x) => x.text === refusal.wantNotEditable)
+  ? ok("control: on the editable sheet Add Item opens its dialog", "no refusal")
+  : fail("control: on the editable sheet Add Item opens its dialog", JSON.stringify({ editable: refusal.editable, ...refusal.control }));
+refusal.shadowed && refusal.refused?.control
+  ? ok("precondition: the shadowed sheet reads un-editable", "Add Item is on it")
+  : fail("precondition: the shadowed sheet reads un-editable", JSON.stringify({ shadowed: refusal.shadowed, control: refusal.refused?.control }));
+sawToast(refusal.refused, refusal.wantNotEditable)
+  && !(refusal.refused?.toasts ?? []).some((x) => x.text.includes(refusal.stored))
+  ? ok("a refused press warns NotEditable once, naming the npc as actorDisplayName does", `"${refusal.wantNotEditable}"`)
+  : fail("a refused press warns NotEditable once, naming the npc as actorDisplayName does", JSON.stringify({ toasts: refusal.refused?.toasts, want: refusal.wantNotEditable }));
+refusal.refused && !refusal.refused.dialog
+  ? ok("...and opens nothing")
+  : fail("...and opens nothing", "the Create Item dialog opened past the wall");
+refusal.unshadowed
+  ? ok("the shadow is off again", "isEditable reads the prototype's answer")
+  : fail("the shadow is off again", "isEditable still reads false");
+refusal.packEditable === false && refusal.pack?.control
+  ? ok("precondition: a locked compendium actor's sheet reads un-editable",
+    `${refusal.packName}${refusal.lockedInWorld ? "" : " (lock shadowed in page: the world had it unlocked)"}`)
+  : fail("precondition: a locked compendium actor's sheet reads un-editable", JSON.stringify({ editable: refusal.packEditable, control: refusal.pack?.control }));
+sawToast(refusal.pack, refusal.wantPackLocked) && !refusal.wantPackLocked?.includes("CAIRN.")
+  ? ok("on it the press warns PackLocked once, naming the pack", `"${refusal.wantPackLocked}"`)
+  : fail("on it the press warns PackLocked once, naming the pack", JSON.stringify({ toasts: refusal.pack?.toasts, want: refusal.wantPackLocked }));
+refusal.pack && !refusal.pack.dialog
+  ? ok("...and opens nothing there either")
+  : fail("...and opens nothing there either", "the Create Item dialog opened on a locked pack's actor");
+refusal.swept
+  ? ok("the refusal leg's npc is swept")
+  : fail("the refusal leg's npc is swept", "a stamped actor is left behind");
+
 /* ------------------------------------------- 3. expanded descriptions ---- */
 // The third silent one, and the one the port actually broke (review #16).
 // `submitOnChange` re-runs `_prepareContext` on every committed keystroke, and
@@ -633,7 +819,13 @@ slots.eight === 8
   : fail("...and a real limit of eight still reads eight", JSON.stringify(slots));
 
 /* ----------------------------------------------------------- teardown ---- */
-await page.evaluate(async (id) => { await game.actors.get(id)?.delete(); }, actorId);
+await page.evaluate(async ({ id, fixture }) => {
+  await game.actors.get(id)?.delete();
+  // The refusal leg's npc, by stamp, should its own finally have missed it.
+  for (const a of game.actors.filter((x) => x.getFlag("air-bladder", "probeFixture") === fixture)) {
+    await a.delete().catch(() => {});
+  }
+}, { id: actorId, fixture: REFUSAL_FIXTURE });
 
 errors.length === 0 ? ok("zero console errors") : fail("zero console errors", errors.join(" | "));
 

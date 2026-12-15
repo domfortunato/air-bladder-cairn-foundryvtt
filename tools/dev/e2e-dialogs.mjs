@@ -12,6 +12,12 @@
  *
  * Drives real clicks, not programmatic calls, because the whole point is that
  * the button/form wiring is correct in the DOM.
+ *
+ * The yes/no confirms' options (refactor survey 2026-12-14, SHEETACT-15): five
+ * of the six places that build a `.cairn-confirm` yes/no are pressed with
+ * DialogV2.confirm stubbed in page and answered No, and what core was asked
+ * with is read back. dev:party-sheet reads the sixth, the Party page's bulk
+ * confirm. The leg's own notes are where it runs.
  */
 import { chromium } from "playwright";
 import { FOUNDRY_URL, VIEWPORT, dismissChrome, joinAsGM, watchErrors, watchdog } from "./lib.mjs";
@@ -41,6 +47,9 @@ await dismissChrome(page);
 const FLIPPED = ["use-panic", "exploding-damage-dice", "maneuver-on-max-damage"];
 const settingsAtStart = await page.evaluate((keys) =>
   Object.fromEntries(keys.map((k) => [k, game.settings.get("air-bladder", k)])), FLIPPED);
+// The confirms' options leg stamps what it plants with this, and the teardown
+// sweeps it as well as the leg's own finally.
+const CONFIRM_FIXTURE = "dialogs-confirm-options";
 let actorId = null;
 try {
   // A throwaway actor, so nothing in the dev world is disturbed.
@@ -726,17 +735,292 @@ try {
     ? ok("and the badge says why", `"${panicRoll.badge}"`)
     : fail("and the badge says why", `badge="${panicRoll.badge}"`);
 
+  /* ------------------------------- the yes/no confirms' options ------------
+   * Refactor survey 2026-12-14, SHEETACT-15. Six places build the same yes/no:
+   * `_confirmAction` (Rest, Restore, ticking Deprived or Panicked), a
+   * background dropped on a character (`_onDropBackground`), a detach whose
+   * keeper is gone (`#onConnectionDetach`'s own dialog), `unlinkOwnedContainer`,
+   * Broken and Repaired (`confirmBroken`), and the Party page's bulk buttons
+   * (`runBulk`, which dev:party-sheet reads). Each hands core the same five
+   * options: a title, the launching window's id (review #33: a dialog from a
+   * popped-out sheet has to open in that window), the `.cairn-confirm` markup,
+   * `rejectClose: false` (closing answers No) and `modal: true`. Nothing read
+   * the options, so a shared helper that dropped one would ship green. This
+   * presses five of them with DialogV2.confirm stubbed in page, answers No so
+   * nothing is written, and checks what each asked with, the markup character
+   * for character.
+   *
+   * THE WINDOW ID IS A FAKE, AND IT LIVES FOR ONE SYNCHRONOUS CALL. An attached
+   * sheet's id is undefined, which is also what a site that dropped the option
+   * hands core, so the leg writes a made-up id onto the launching sheet's
+   * window object (a plain object behind ApplicationV2's `window` getter,
+   * application.mjs) right before the press, and a finally puts the old one
+   * back the moment the press returns, which is at the site's first await.
+   * Every site asks before that, so the stub reads the fake (`sync` below), and
+   * no render can ever see it: a render needs the event loop. That matters,
+   * because a dialog or a child rendered with an id that names no window gets
+   * detached into a new browser window (`_configureRenderOptions`, then
+   * `_insertElement`). Any DialogV2 a press opens anyway, past a stub it
+   * missed, is closed by id difference. `unlinkOwnedContainer` takes the id as
+   * an argument, so it's handed the fake the way the sheet hands it the real one.
+   *
+   * Planted, stamped and swept from the finally and again from Node: a 2e
+   * character holding a Rope, a world background, a sack connected to the
+   * character and a cart whose keeper is a uuid that resolves to nothing (the
+   * dangling route is the one with its own dialog; dev:content-overlay's detach
+   * leg says why). The parked Connections UI is shadowed on through a settings
+   * read, never a write, so the cart's detach control renders.
+   *
+   * How it can fail: the checker is run again over each recorded options object
+   * with `modal`, `rejectClose` or `renderOptions` taken out, and has to refuse
+   * every copy.
+   */
+  const FAKE_WINDOW = "zz-probe-window";
+  const confirms = await page.evaluate(async ({ FIXTURE, FAKE }) => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const L = (k) => game.i18n.localize(k);
+    const F = (k, data) => game.i18n.format(k, data);
+    const esc = foundry.utils.escapeHTML;
+    const Cls = CONFIG.Actor.documentClass;
+    const DialogV2 = foundry.applications.api.DialogV2;
+    const flags = { "air-bladder": { probeFixture: FIXTURE } };
+    const stamped = (d) => d.getFlag("air-bladder", "probeFixture") === FIXTURE;
+    const sweep = async () => {
+      // Children first, so the keeper's delete doesn't turn them into piles.
+      const mine = game.actors.filter(stamped);
+      for (const a of mine.filter((x) => x.system?.connectedTo)) await a.delete().catch(() => {});
+      for (const a of mine) if (game.actors.has(a.id)) await a.delete().catch(() => {});
+      for (const i of game.items.filter(stamped)) await i.delete().catch(() => {});
+    };
+    // Whatever a killed run left, by stamp.
+    await sweep();
+
+    const origConfirm = DialogV2.confirm;
+    const origGet = game.settings.get;
+    let current = null;
+    DialogV2.confirm = async (opts) => {
+      if (current) {
+        current.calls += 1;
+        current.opts = foundry.utils.deepClone(opts);
+        current.sync = current.inCall;
+      }
+      return false; // No, so nothing is written
+    };
+    game.settings.get = function (ns, key, ...rest) {
+      // A DOCUMENT request is never shadowed (review #27): core's #setWorld asks
+      // get(ns, key, {document: true}) for the Setting document it updates by
+      // id, and a value handed back here makes it CREATE a duplicate instead.
+      if (rest[0]?.document) return foundry.helpers.ClientSettings.prototype.get.call(this, ns, key, ...rest);
+      if (ns === "air-bladder" && key === "connections-ui-enabled") return true;
+      return origGet.call(this, ns, key, ...rest);
+    };
+    const dialogIds = () => new Set([...foundry.applications.instances.values()]
+      .filter((x) => x instanceof DialogV2).map((x) => x.id));
+    /** Press one site with the fake id on `app`'s window, and record what it asked. */
+    const press = async (app, fire) => {
+      const before = dialogIds();
+      const rec = { calls: 0, opts: null, sync: false, inCall: true };
+      current = rec;
+      const was = app?.window.windowId;
+      let pending;
+      try {
+        if (app) app.window.windowId = FAKE;
+        pending = fire();
+      } finally {
+        rec.inCall = false;
+        if (app) app.window.windowId = was;
+      }
+      // Bounded: the stub settles at once, and a press that never reached it
+      // must fail the leg, not hang it.
+      await Promise.race([Promise.resolve(pending).catch(() => {}), sleep(5000)]);
+      await sleep(300); // the site's own tail after its No
+      // Read after the site's tail, so it shows the fake didn't outlive the
+      // press, and `was` must not be the fake itself (a read right after the
+      // finally only ever saw what the finally had just written).
+      rec.restored = !app || (was !== FAKE && app.window.windowId === was);
+      current = null;
+      for (const x of foundry.applications.instances.values()) {
+        if (x instanceof DialogV2 && !before.has(x.id)) await x.close().catch(() => {});
+      }
+      delete rec.inCall;
+      return rec;
+    };
+    const opened = [];
+    const open = async (sheet) => {
+      opened.push(sheet);
+      await sheet.render(true);
+      for (let i = 0; i < 60 && !sheet.element; i++) await sleep(100);
+      await sleep(400);
+    };
+    const out = { sites: {} };
+    try {
+      const pc = await Cls.create({ name: "ZZ Confirm PC", type: "character", flags,
+        system: { contentSource: "2e", hp: { value: 2, max: 4 } } }, { abNoStatusCard: true });
+      const [rope] = await pc.createEmbeddedDocuments("Item",
+        [{ name: "ZZ Confirm Rope", type: "item" }], { abNoStatusCard: true });
+      // A world background with a fresh id: a 2e one by default, and on no
+      // Warden's switched-off list, so the drop gets as far as its question.
+      const bg = await CONFIG.Item.documentClass.create({ name: "ZZ Confirm Background", type: "background", flags });
+      const sack = await Cls.create({ name: "ZZ Confirm Sack", type: "npc", flags,
+        system: { role: "container", containerClass: "sack", hp: { value: 0, max: 0 }, connectedTo: pc.uuid } });
+      const DEAD = "Actor.zzzzzzzzzzzzzzzz"; // resolves to nothing, forever
+      const cart = await Cls.create({ name: "ZZ Confirm Cart", type: "npc", flags,
+        system: { role: "transport", slots: 4, connectedTo: DEAD } });
+      out.pre = {
+        dangling: !game.actors.find((a) => a.uuid === DEAD),
+        sackLinked: sack.system.connectedTo === pc.uuid,
+        canBreak: !!rope.system.canBreak,
+        notDeprived: !pc.system.deprived,
+      };
+      const start = { hp: pc._source.system.hp.value, background: pc.system.background ?? "", bgUuid: pc.system.backgroundUuid ?? "" };
+      await open(pc.sheet);
+      await open(cart.sheet);
+
+      // What each site should ask, composed from the keys and the escaping it
+      // uses. Every fixture name misses the content overlay, so the names come
+      // through as stored.
+      const ask = (tip, question) => `<div class="cairn-confirm">${tip}<p class="cairn-confirm-q">${question}</p></div>`;
+      const unlinkAsk = (a) => ask("", F("CAIRN.UnlinkContainerQ", { name: esc(a.name) }));
+
+      // 1. Rest, by its button: owned(), #onRest, then _confirmAction.
+      out.sites.rest = {
+        want: { title: L("CAIRN.Rest"), windowId: FAKE, content: ask(L("CAIRN.RestTip"), L("CAIRN.RestConfirm")) },
+        control: !!pc.sheet.element?.querySelector('[data-action="rest"]:not([disabled])'),
+        ...(await press(pc.sheet, () => pc.sheet.element?.querySelector('[data-action="rest"]')?.click())),
+      };
+      // 2. A background dropped on the character, as the drop calls it.
+      out.sites.background = {
+        want: { title: L("CAIRN.ChangeBackgroundTitle"), windowId: FAKE,
+          content: ask(L("CAIRN.ChangeBackgroundTip"), F("CAIRN.ChangeBackgroundQ", { name: esc(bg.name) })) },
+        control: true,
+        ...(await press(pc.sheet, () => pc.sheet._onDropBackground(bg))),
+      };
+      // 3. The cart's detach control, its keeper gone.
+      out.sites.detach = {
+        want: { title: L("CAIRN.UnlinkContainerTitle"), windowId: FAKE, content: unlinkAsk(cart) },
+        control: !!cart.sheet.element?.querySelector('[data-action="connectionDetach"]'),
+        ...(await press(cart.sheet, () => cart.sheet.element?.querySelector('[data-action="connectionDetach"]')?.click())),
+      };
+      // 4. unlinkOwnedContainer, handed the id as the sheet hands it.
+      out.sites.unlink = {
+        want: { title: L("CAIRN.UnlinkContainerTitle"), windowId: FAKE, content: unlinkAsk(sack) },
+        control: true,
+        ...(await press(null, () => pc.unlinkOwnedContainer(sack.uuid, { windowId: FAKE }))),
+      };
+      // 5. The Rope's Broken toggle on its row: #onItemToggleBroken, then confirmBroken.
+      const toggle = () => pc.sheet.element
+        ?.querySelector(`.cairn-items-list-row[data-item-id="${rope.id}"] [data-action="itemToggleBroken"]`);
+      out.sites.broken = {
+        want: { title: L("CAIRN.ItemMarkBroken"), windowId: FAKE,
+          content: ask(L("CAIRN.ItemBrokenTip"), F("CAIRN.ItemBrokenConfirm", { name: esc(rope.name) })) },
+        control: !!toggle(),
+        ...(await press(pc.sheet, () => toggle()?.click())),
+      };
+
+      out.wroteNothing = {
+        hp: pc._source.system.hp.value === start.hp,
+        background: (pc.system.background ?? "") === start.background && (pc.system.backgroundUuid ?? "") === start.bgUuid,
+        cart: game.actors.get(cart.id)?.system.connectedTo === DEAD,
+        sack: game.actors.get(sack.id)?.system.connectedTo === pc.uuid,
+        rope: pc.items.has(rope.id) && !pc.items.get(rope.id).system.broken,
+      };
+    } catch (e) {
+      out.error = e.message;
+    } finally {
+      DialogV2.confirm = origConfirm;
+      game.settings.get = origGet;
+      for (const sheet of opened) await sheet.close().catch(() => {});
+      await sweep();
+      out.swept = !game.actors.some(stamped) && !game.items.some(stamped);
+    }
+    return out;
+  }, { FIXTURE: CONFIRM_FIXTURE, FAKE: FAKE_WINDOW });
+
+  // Every way a confirm's options can differ from the five the sites pass.
+  const CONFIRM_SHAPE = /^<div class="cairn-confirm">[\s\S]*<p class="cairn-confirm-q">[\s\S]*<\/p><\/div>$/;
+  const keysOf = (o) => (o && typeof o === "object" ? Object.keys(o).sort().join(",") : String(o));
+  const confirmProblems = (o, want) => {
+    if (!o) return ["the confirm was never asked"];
+    const p = [];
+    if (keysOf(o) !== "content,modal,rejectClose,renderOptions,window") p.push(`options {${keysOf(o)}}`);
+    if (o.modal !== true) p.push(`modal ${o.modal}`);
+    if (o.rejectClose !== false) p.push(`rejectClose ${o.rejectClose}`);
+    if (keysOf(o.window) !== "title" || !o.window.title || o.window.title !== want.title) {
+      p.push(`window ${JSON.stringify(o.window)}, want title ${JSON.stringify(want.title)}`);
+    }
+    if (keysOf(o.renderOptions) !== "window" || keysOf(o.renderOptions.window) !== "windowId"
+      || o.renderOptions.window.windowId !== want.windowId) {
+      p.push(`renderOptions ${JSON.stringify(o.renderOptions)}, want windowId ${JSON.stringify(want.windowId)}`);
+    }
+    if (!CONFIRM_SHAPE.test(o.content ?? "")) p.push("content isn't the .cairn-confirm shape");
+    else if (o.content !== want.content) p.push(`content ${JSON.stringify(o.content)}, want ${JSON.stringify(want.content)}`);
+    return p;
+  };
+  const SITES = [
+    ["rest", "Rest's confirm (_confirmAction)"],
+    ["background", "a background drop's confirm"],
+    ["detach", "a dangling detach's confirm"],
+    ["unlink", "unlinkOwnedContainer's confirm"],
+    ["broken", "the row's Broken confirm (confirmBroken)"],
+  ];
+  if (confirms.error) fail("the confirms' options leg ran", confirms.error);
+  const pre = confirms.pre ?? {};
+  pre.dangling && pre.sackLinked && pre.canBreak && pre.notDeprived
+    ? ok("precondition: the confirm fixtures stand", "a dangling cart, a linked sack, a breakable Rope, a PC who can rest")
+    : fail("precondition: the confirm fixtures stand", JSON.stringify(pre));
+  for (const [key, label] of SITES) {
+    const s = confirms.sites?.[key];
+    if (!s) { fail(label, "never pressed"); continue; }
+    if (!s.control) { fail(label, "precondition: the control isn't on the sheet, so the press proves nothing"); continue; }
+    if (!s.want.title || s.want.title.startsWith("CAIRN.")) { fail(label, `precondition: the title key didn't resolve (${s.want.title})`); continue; }
+    const problems = confirmProblems(s.opts, s.want);
+    problems.length === 0 && s.calls === 1
+      ? ok(label, `modal, rejectClose false, "${s.opts.window.title}", window ${s.opts.renderOptions.window.windowId}`)
+      : fail(label, `asked ${s.calls} time(s): ${problems.join("; ")}`);
+  }
+  const pressed = SITES.map(([key]) => confirms.sites?.[key]).filter((s) => s?.calls === 1);
+  pressed.length === SITES.length && pressed.every((s) => s.sync && s.restored)
+    ? ok("the fake window id lived inside each press", "asked before the first await, put back after it")
+    : fail("the fake window id lived inside each press", JSON.stringify(SITES.map(([key]) => [key, confirms.sites?.[key]?.sync, confirms.sites?.[key]?.restored])));
+  // The checker's own control: each recorded options object, with modal,
+  // rejectClose or renderOptions taken out, has to be refused.
+  const KNOCKOUTS = [["modal", (c) => { delete c.modal; }], ["rejectClose", (c) => { delete c.rejectClose; }], ["renderOptions", (c) => { delete c.renderOptions; }]];
+  const missed = [];
+  for (const s of pressed) {
+    for (const [name, knock] of KNOCKOUTS) {
+      const copy = structuredClone(s.opts);
+      knock(copy);
+      if (confirmProblems(copy, s.want).length === 0) missed.push(`${s.want.title} without ${name}`);
+    }
+  }
+  pressed.length > 0 && missed.length === 0
+    ? ok("control: the checker refuses each with modal, rejectClose or renderOptions out", `${pressed.length * KNOCKOUTS.length} copies`)
+    : fail("control: the checker refuses each with modal, rejectClose or renderOptions out", missed.join("; ") || "nothing was recorded to knock out");
+  const wrote = confirms.wroteNothing ?? {};
+  Object.values(wrote).length === 5 && Object.values(wrote).every(Boolean)
+    ? ok("answering No wrote nothing", "HP, background, both links and the Rope as they were")
+    : fail("answering No wrote nothing", JSON.stringify(wrote));
+  confirms.swept
+    ? ok("the confirm fixtures are swept")
+    : fail("the confirm fixtures are swept", "stamped documents left behind");
+
   const errs = errors.filter((e) => !/Probe/.test(e));
   errs.length === 0 ? ok("zero console errors") : fail("zero console errors", errs.join(" | "));
 } finally {
   /* ----------------------------------------------------------- teardown ---- */
-  await page.evaluate(async ({ id, was }) => {
+  await page.evaluate(async ({ id, was, fixture }) => {
     await game.actors.find((a) => a.name === "ZZ Probe Mochila")?.delete();
     if (id) await game.actors.get(id)?.delete();
+    // The confirms' leg's documents, by stamp, children first.
+    const stamped = (d) => d.getFlag("air-bladder", "probeFixture") === fixture;
+    const mine = game.actors.filter(stamped);
+    for (const a of mine.filter((x) => x.system?.connectedTo)) await a.delete().catch(() => {});
+    for (const a of mine) if (game.actors.has(a.id)) await a.delete().catch(() => {});
+    for (const i of game.items.filter(stamped)) await i.delete().catch(() => {});
     for (const [k, v] of Object.entries(was)) {
       if (game.settings.get("air-bladder", k) !== v) await game.settings.set("air-bladder", k, v);
     }
-  }, { id: actorId, was: settingsAtStart }).catch((e) => fail("teardown", e.message));
+  }, { id: actorId, was: settingsAtStart, fixture: CONFIRM_FIXTURE }).catch((e) => fail("teardown", e.message));
   await browser.close();
 }
 console.log(failures ? `\n${failures} failure(s)` : "\ndialogv2 probe passed");
