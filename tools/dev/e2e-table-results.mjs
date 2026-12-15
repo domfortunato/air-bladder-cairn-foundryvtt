@@ -117,10 +117,26 @@ const out = await page.evaluate(async () => {
 
     await step("a character sheet render (trait rows, scars, omen list)", async () => {
       const a = await CONFIG.Actor.documentClass.create({ name: "ZZ TR Sheet", type: "character" });
-      const ctx = await a.sheet._prepareContext({});
-      res.traitRows = ctx.traitRows?.length ?? 0;
-      res.scarOptions = ctx.scarOptions?.length ?? 0;
-      await a.delete();
+      try {
+        const s = a.sheet;
+        const ctx = await s._prepareContext({});
+        res.scarOptions = ctx.scarOptions?.length ?? 0;
+        // The trait rows come off _buildTraitRows, the builder the Traits
+        // window renders from, not off the context: the sheet itself only
+        // asks whether there are any (refactor survey SHEETCTX-3,
+        // 2026-12-14). Still inside this compatibility window, so a
+        // deprecated TableResult read on the pick-list path throws here.
+        res.traitRows = (await s._buildTraitRows())?.length ?? 0;
+        // The leg's own control: the same read on the same sheet, with the
+        // builder shadowed by an own property that returns no rows and the
+        // shadow deleted in the finally. Nothing is written. The node side
+        // runs the leg on this count too, and it has to fail there.
+        s._buildTraitRows = async () => [];
+        try { res.traitRowsControl = (await s._buildTraitRows())?.length ?? 0; }
+        finally { delete s._buildTraitRows; }
+      } finally {
+        await a.delete();
+      }
     });
   } finally {
     CONFIG.compatibility = before;
@@ -277,9 +293,19 @@ out.barebones?.items > 0
   ? ok("a Barebones character generated with gear",
       `${out.barebones.items} items, ${out.barebones.containers} containers`)
   : fail("Barebones generated no items", `${JSON.stringify(out.barebones)} — the nested-table branch did not run`);
-out.traitRows >= 8 && out.scarOptions > 0
+// A predicate, so the control below runs the very same test.
+const pickListsBuilt = (traitRows, scarOptions) => traitRows >= 8 && scarOptions > 0;
+pickListsBuilt(out.traitRows, out.scarOptions)
   ? ok("the sheet built its pick-lists", `${out.traitRows} trait rows, ${out.scarOptions} scars`)
   : fail("the sheet's pick-lists were empty", `${out.traitRows} traits, ${out.scarOptions} scars`);
+// Its control (2026-12-14, refactor survey SHEETCTX-3): the same leg, judged on
+// the count read with _buildTraitRows shadowed to return no rows, has to fail,
+// or it can't tell a broken builder from a working one. A missing control count
+// fails this line rather than passing it.
+typeof out.traitRowsControl === "number" && !pickListsBuilt(out.traitRowsControl, out.scarOptions)
+  ? ok("control: an empty builder reds that leg — it can tell", `${out.traitRowsControl} trait rows`)
+  : fail("control: the pick-list leg passes on an empty builder",
+      `${out.traitRowsControl} trait rows — the leg above proves nothing`);
 
 console.log("\nphase 2 — a row pointing at a WORLD document (dragged from the Items sidebar)");
 out.mixed.worldResolved

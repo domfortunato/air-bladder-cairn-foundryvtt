@@ -62,12 +62,34 @@ await withSettings(page, async () => {
     /* The sheet context, which is what both surfaces render from: the sheet
      * itself and — for the trait sentence — the printed page, which calls the
      * same `_buildTraitSentence`. Read through a real render so a context key
-     * that only exists on a rendered sheet cannot be missed. */
-    const ctxOf = async (actor) => {
+     * that only exists on a rendered sheet cannot be missed.
+     *
+     * The trait rows are the exception. They're read off `_buildTraitRows`,
+     * the builder the Traits window renders its pick-lists from, not off the
+     * context: the sheet itself only asks whether there are any (refactor
+     * survey SHEETCTX-3, 2026-12-14). */
+    const traitsOf = async (s) => {
+      const rows = (await s._buildTraitRows()) ?? [];
+      return {
+        rows: rows.map((t) => t.key),
+        labels: rows.map((t) => t.label),
+        options: Object.fromEntries(rows.map((t) => [t.key, (t.options ?? []).map((o) => o.value)])),
+      };
+    };
+    /* `broken`, when it's passed, is the rows legs' own control: the same
+     * traitsOf read, run again on this sheet with `_buildTraitRows` shadowed
+     * by an own property that returns `broken()`, and the shadow deleted in a
+     * finally. Nothing is written. It runs once the sheet is closed, and a
+     * closed sheet doesn't re-render unless it's forced (client
+     * applications/api/application.mjs, ApplicationV2#render), so no render
+     * can pick the shadow up. The node side runs each rows leg on this read
+     * too, and the leg has to fail there. */
+    const ctxOf = async (actor, broken = null) => {
       const s = actor.sheet;
       await s.render(true);
       for (let i = 0; i < 60 && !s.element; i++) await sleep(100);
       const c = await s._prepareContext({});
+      const traits = await traitsOf(s);
       // The RENDERED sheet, not just the context: what a Warden is offered is
       // what the template chose to draw, and a flag can be right while the
       // `{{#if}}` reading it names a different one.
@@ -77,12 +99,16 @@ await withSettings(page, async () => {
         kind: !!s.element?.querySelector(".kind-select"),
       };
       await s.close();
+      let control = null;
+      if (broken) {
+        s._buildTraitRows = broken;
+        try { control = await traitsOf(s); } finally { delete s._buildTraitRows; }
+      }
       return {
         dom,
         sentence: c.traitSentence ?? "",
-        rows: (c.traitRows ?? []).map((t) => t.key),
-        labels: (c.traitRows ?? []).map((t) => t.label),
-        options: Object.fromEntries((c.traitRows ?? []).map((t) => [t.key, (t.options ?? []).map((o) => o.value)])),
+        ...traits,
+        control,
         showCareer: c.showCareer === true,
         showBackground: c.showBackground === true,
         showBiography: c.showBiography === true,
@@ -123,8 +149,13 @@ await withSettings(page, async () => {
       out.careerNames = careers.map((c) => c.name);
 
       /* --- 2. the sheets ------------------------------------------------- */
-      out.npcCtx = await ctxOf(npc);
-      out.hireCtx = await ctxOf(hire);
+      // The controls (ctxOf's `broken`): an empty builder for the NPC and the
+      // character, which reds every leg that wants rows. The hireling's leg
+      // wants its own rows present and Quirk and Goal ABSENT; the NPC's empty
+      // read covers the first half, and this sheet's control is a role-blind
+      // builder for the second: the hireling handed the NPC's rows.
+      out.npcCtx = await ctxOf(npc, async () => []);
+      out.hireCtx = await ctxOf(hire, () => npc.sheet._buildTraitRows());
 
       // A character, for the second-person control. Made rather than found: a
       // world with no character would make the control silently absent, which
@@ -139,7 +170,7 @@ await withSettings(page, async () => {
           },
         },
       });
-      out.pcCtx = await ctxOf(pc);
+      out.pcCtx = await ctxOf(pc, async () => []);
 
       /* --- 3. re-roling loses nothing ------------------------------------ */
       // The one thing a Warden will actually do to these: decide the innkeeper
@@ -658,19 +689,46 @@ check(HC.showCareer && !HC.showBackground, "the hireling sheet shows Career, not
 check(NC.showBiography && HC.showBiography, "both get the biography block", "");
 
 console.log("\nthe trait pick-lists follow the role");
-check(NC.rows?.includes("quirk") && NC.rows?.includes("goal"),
-  "the NPC gets Quirk and Goal rows", JSON.stringify(NC.rows));
-check(!HC.rows?.includes("quirk") && !HC.rows?.includes("goal"),
-  "the hireling gets neither — absent, not blank", JSON.stringify(HC.rows));
-check(NC.labels?.includes("Quirk") && NC.labels?.includes("Goal"),
-  "and they are LABELLED, not named after their table", JSON.stringify(NC.labels?.slice(-4)));
+// Each leg is a predicate over a trait read, so its control below runs the very
+// same test on the read ctxOf took with the builder broken.
+const quirkGoalRows = (n) => !!(n?.rows?.includes("quirk") && n?.rows?.includes("goal"));
+// A hireling keeps the 2e set (Virtue is one of its rows) and lacks the NPC's
+// two: "absent, not blank" also means its rows were read and aren't empty.
+const noQuirkGoalRows = (h) => !!h?.rows?.includes("virtue")
+  && !h.rows.includes("quirk") && !h.rows.includes("goal");
+const quirkGoalLabelled = (n) => !!(n?.labels?.includes("Quirk") && n?.labels?.includes("Goal"));
 // The two keys that exist on both sets. Different source table is the whole
 // point, and a label compare cannot see it — the OPTIONS can.
-const npcVirtue = NC.options?.virtue ?? [];
-const pcVirtue = PC.options?.virtue ?? [];
-check(npcVirtue.length > 0 && pcVirtue.length > 0 && npcVirtue.join("|") !== pcVirtue.join("|"),
+const virtueDiffers = (n, p) => {
+  const npcVirtue = n?.options?.virtue ?? [];
+  const pcVirtue = p?.options?.virtue ?? [];
+  return npcVirtue.length > 0 && pcVirtue.length > 0 && npcVirtue.join("|") !== pcVirtue.join("|");
+};
+check(quirkGoalRows(NC), "the NPC gets Quirk and Goal rows", JSON.stringify(NC.rows));
+check(noQuirkGoalRows(HC), "the hireling gets neither — absent, not blank", JSON.stringify(HC.rows));
+check(quirkGoalLabelled(NC),
+  "and they are LABELLED, not named after their table", JSON.stringify(NC.labels?.slice(-4)));
+check(virtueDiffers(NC, PC),
   "Virtue offers a DIFFERENT list to an NPC than to a character",
-  `npc[0]=${JSON.stringify(npcVirtue[0])} vs pc[0]=${JSON.stringify(pcVirtue[0])}`);
+  `npc[0]=${JSON.stringify(NC.options?.virtue?.[0])} vs pc[0]=${JSON.stringify(PC.options?.virtue?.[0])}`);
+// The legs' own controls (2026-12-14, refactor survey SHEETCTX-3). The rows
+// come off _buildTraitRows, so each leg runs again on the read taken with that
+// builder shadowed in-page, and it has to FAIL there: a leg that passes on a
+// broken builder can't tell it from a working one. A missing control read
+// fails its line rather than passing it.
+const NX = NC.control; const HX = HC.control; const PX = PC.control;
+check(!!NX && !quirkGoalRows(NX),
+  "control: an empty builder reds the NPC's rows leg — it can tell", JSON.stringify(NX?.rows));
+check(!!HX && !noQuirkGoalRows(HX),
+  "control: a role-blind builder reds the hireling's leg — it can tell", JSON.stringify(HX?.rows));
+// An empty read has the same shape whichever sheet it came off.
+check(!!NX && !noQuirkGoalRows(NX),
+  "control: an empty builder reds the hireling's leg too — it can tell", JSON.stringify(NX?.rows));
+check(!!NX && !quirkGoalLabelled(NX),
+  "control: an empty builder reds the labels leg — it can tell", JSON.stringify(NX?.labels));
+check(!!NX && !!PX && !virtueDiffers(NX, PC) && !virtueDiffers(NC, PX),
+  "control: an empty builder on either side reds the Virtue leg — it can tell",
+  `npc ${NX?.options?.virtue?.length ?? "-"} / pc ${PX?.options?.virtue?.length ?? "-"} options`);
 
 console.log("\nthe biography sentence changes person");
 check(/\bThey\b/.test(NC.sentence) && !/\bYou\b/.test(NC.sentence),
