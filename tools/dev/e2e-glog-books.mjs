@@ -53,6 +53,11 @@
  *      the book away; a book and a shield both equipped (planted in-page,
  *      never written) refuse the cast; the scroll likewise; the Grimoire
  *      casts only once it's equipped.
+ *   9g. (refactor survey 2026-12-14, SHEETCTX-8) with Grimoires on, a shield
+ *      held and the scroll and the Grimoire put away by it: an unspent
+ *      scroll's row shows Transmute AND a greyed Cast, and the Grimoire's Cast
+ *      is greyed. Held by its own hand, with no shield or light, each Cast is
+ *      live, so the greying is read off the row and not drawn regardless.
  *
  * Usage: npm run dev:glog-books
  */
@@ -459,6 +464,41 @@ try {
           await sleep(300);
           out.hands.grimoireOn = { state: eq(), equipped: !!it(g9.id)?.system.equipped,
             cast: await tryCast(() => grim.castFromGrimoire(pc9)) };
+          // g) (refactor survey 2026-12-14, SHEETCTX-8) the greying with
+          //    Grimoires on, where a scroll's row carries Transmute beside its
+          //    Cast. The sheet works out Transmute (and the Grimoire's Cast)
+          //    before the greying, so a row annotation that returned after
+          //    that step would skip the greying on both rows. The shield's
+          //    hand puts the scroll and the Grimoire away (both were held
+          //    after f). Then the scroll's hand puts the shield away, the
+          //    Grimoire's hand puts the scroll away, and each Cast must be
+          //    live while its own item is held.
+          {
+            const grimHeld = () => !!it(g9.id)?.system.equipped;
+            const anchor = (id, sel) => {
+              const c = row9(id)?.querySelector(sel);
+              return c ? { greyed: c.classList.contains("cast-blocked"), aria: c.getAttribute("aria-disabled"),
+                tip: c.dataset.tooltip ?? null, title: c.getAttribute("title") } : null;
+            };
+            const look9 = async () => {
+              await open9();
+              return {
+                state: { ...eq(), grimoire: grimHeld() }, grimoires: glogMod.grimoiresEnabled(),
+                uses: it(scroll9)?.system.uses?.value ?? null,
+                transmute: !!row9(scroll9)?.querySelector('.page-transmute[data-action="pageTransmute"]'),
+                scrollCast: anchor(scroll9, '.scroll-cast[data-action="scrollCast"]'),
+                grimoireCast: anchor(g9.id, '.grimoire-cast[data-action="grimoireCast"]'),
+              };
+            };
+            out.hands.wantHint = { scroll: L("CAIRN.ScrollCastHint"), grimoire: L("CAIRN.GrimoireCastHint") };
+            await hand(shield9, (e) => e.shield && !e.scroll && !grimHeld());
+            out.hands.grimBusy = await look9();
+            await hand(scroll9, (e) => e.scroll && !e.shield && !e.light);
+            out.hands.grimScrollFree = await look9();
+            await hand(g9.id, (e) => grimHeld() && !e.scroll && !e.shield && !e.light);
+            out.hands.grimFree = await look9();
+            await s9.close();
+          }
         } finally {
           ui.notifications.warn = origWarn;
         }
@@ -662,6 +702,23 @@ gn.transmute && gn.grimoireBox && !gn.bookCast
   refused(h.grimoireOff, "CAIRN.Notify.CastNotEquipped") && h.grimoireOn?.equipped && opened(h.grimoireOn.cast)
     ? ok("9: the Grimoire casts only once it's equipped")
     : fail(`9: Grimoire: ${JSON.stringify({ off: h.grimoireOff, on: h.grimoireOn })}`);
+  // 9g (refactor survey 2026-12-14, SHEETCTX-8). Greyed is the class, the
+  // aria flag and the hands tip together; live is none of them and the
+  // control's own hint as its title.
+  const busy = h.grimBusy ?? {}, sFree = h.grimScrollFree ?? {}, gFree = h.grimFree ?? {}, hint = h.wantHint ?? {};
+  const greyedCast = (a) => !!a && a.greyed && a.aria === "true" && a.tip === h.wantTip && h.wantTip !== "CAIRN.CastEquipFirst";
+  const liveCast = (a, want) => !!a && !a.greyed && a.aria === null && a.tip === null
+    && typeof want === "string" && !want.startsWith("CAIRN.") && a.title === want;
+  busy.grimoires && busy.state?.shield && !busy.state.scroll && !busy.state.grimoire && (busy.uses ?? 0) > 0
+    && busy.transmute && greyedCast(busy.scrollCast) && greyedCast(busy.grimoireCast)
+    ? ok(`9g: Grimoires on, a shield held: an unspent scroll's row shows Transmute and a greyed Cast, and the Grimoire's Cast is greyed too ("${h.wantTip}")`)
+    : fail(`9g: Grimoires on, a shield held: ${JSON.stringify({ busy, want: h.wantTip })}`);
+  sFree.grimoires && sFree.state?.scroll && !sFree.state.shield && !sFree.state.light && sFree.transmute
+    && liveCast(sFree.scrollCast, hint.scroll)
+    && gFree.grimoires && gFree.state?.grimoire && !gFree.state.scroll && !gFree.state.shield && !gFree.state.light
+    && liveCast(gFree.grimoireCast, hint.grimoire)
+    ? ok("9g: ...each held by its own hand with no shield or light, the scroll's Cast (Transmute still beside it) and the Grimoire's are live")
+    : fail(`9g: held with hands free: ${JSON.stringify({ scroll: sFree, grimoire: gFree, hint })}`);
 }
 const sd = r.seed ?? {};
 JSON.stringify(sd.glogOn) === JSON.stringify(["glog-grimoires-seeded=true", "glog-grimoires=true"])

@@ -36,7 +36,10 @@
  *      Grimoire's cast picker leaves out a broken bound page;
  *  11. (review #35) a broken Grimoire offers no Transmute on a loose book, a
  *      forced Transmute asks nothing and binds nothing, and castFromGrimoire
- *      itself opens nothing and returns null.
+ *      itself opens nothing, says nothing and returns null. So does a Cast
+ *      forced into the broken Grimoire's row (refactor survey 2026-12-14,
+ *      SHEETCTX-8); the same forced Cast on the intact Grimoire opens the
+ *      picker, the control that shows it reaches the handler.
  *
  * Added 2026-11-20 (user ask: an icon on each inventory row that marks an
  * item Broken, "to the left of the delete icon (trash can)"; the item sheet's
@@ -77,6 +80,15 @@
  *  21. (S6) the portrait of an item that cannot be edited opens no art
  *      picker and says why: a locked compendium's item names the pack (read
  *      only, nothing written), and an observing player's names the item.
+ *
+ * Added by the refactor survey 2026-12-14 (SHEETCTX-8):
+ *  22. (GLoG and Grimoires read on IN-PAGE, as in 10-11) a broken, unspent
+ *      scroll's row draws no Cast; castScroll on it, and a Cast forced into
+ *      its row (the row's own handler), each open no dice window, raise no
+ *      toast and spend nothing. The same scroll intact draws Cast, and
+ *      castScroll on it and the forced Cast each warn that it isn't equipped,
+ *      so a toast there would have been heard and the forced press does
+ *      reach the handler.
  *
  * Usage: npm run dev:broken
  */
@@ -306,10 +318,19 @@ try {
       };
     }
 
+    // grimoire.js, for 10-11 and 22. Taken before either installs its
+    // settings shadow, so an import that fails can't leave one standing.
+    const grim = await import("/systems/air-bladder/module/grimoire.js");
+
     // 10-11. The Grimoire (review #35), GLoG and Grimoires read ON in-page
     // (never written; put back in the finally): a broken page is not in the
     // cast picker; a broken Grimoire offers no Transmute, a forced Transmute
-    // binds nothing, and castFromGrimoire itself opens nothing.
+    // binds nothing, and castFromGrimoire itself opens nothing and says
+    // nothing. Nor does the Grimoire's own Cast handler, reached through a
+    // Cast forced into its row (refactor survey 2026-12-14, SHEETCTX-8: the
+    // handler keeps no broken check of its own, so castFromGrimoire's is the
+    // one that keeps it quiet). Pressed while the Grimoire is intact, the
+    // same forced Cast opens the picker, which shows it reaches the handler.
     {
       const ns = game.system.id;
       const origGet = game.settings.get;
@@ -318,11 +339,19 @@ try {
         if (scope === ns && (key === "enable-glog-magic" || key === "glog-grimoires")) return true;
         return origGet.call(this, scope, key, ...rest);
       };
-      const grim = await import("/systems/air-bladder/module/grimoire.js");
+      // Core's warn, info and error all go through notify, so a toast is
+      // heard there, and it's still shown. Put back in the finally.
+      const notes = ui.notifications;
+      const hadOwn = Object.hasOwn(notes, "notify");
+      const origNotify = notes.notify;
+      const heard = [];
+      notes.notify = function (m, ...rest) { heard.push(String(m)); return origNotify.call(this, m, ...rest); };
+      const shownNow = () => document.querySelectorAll("#notifications > li").length;
       const dialogs = () => [...foundry.applications.instances.values()].filter((d) => d instanceof foundry.applications.api.DialogV2);
       const closeNew = async (before) => {
         for (const d of dialogs()) if (!before.has(d)) await d.close();
       };
+      let s4 = null;
       try {
         const pc4 = await getDocumentClass("Actor").create({
           name: "ZZ Broken Grimoire", type: "character", flags,
@@ -344,10 +373,37 @@ try {
         out.pageIds = { a: it4("ZZ Page A").id, b: it4("ZZ Page B").id };
         await closeNew(before);
         await pending;
+        // The Grimoire's own Cast handler, through a Cast forced into its row,
+        // the way a stale sheet's click would reach it. Toasts cleared first,
+        // then what it said and what it opened (by DialogV2 difference, closed
+        // again, which lets the cast's promise settle).
+        s4 = pc4.sheet;
+        const pressGrim = async () => {
+          await s4.render(true);
+          const rowOf = () => s4.element?.querySelector?.(`.cairn-items-list-row[data-item-id="${it4("ZZ Grim").id}"]`);
+          await until(() => rowOf());
+          await sleep(400);
+          const row = rowOf();
+          ui.notifications.clear();
+          heard.length = 0;
+          const b = new Set(dialogs());
+          if (row) {
+            const forced = document.createElement("a");
+            forced.dataset.action = "grimoireCast";
+            row.append(forced);
+            forced.click();
+          }
+          await until(() => dialogs().some((d) => !b.has(d)), 1500);
+          await sleep(300);
+          const res = { row: !!row, opened: dialogs().some((d) => !b.has(d)), heard: [...heard], shown: shownNow() };
+          await closeNew(b);
+          await sleep(300);
+          return res;
+        };
+        out.grimPress = { intact: await pressGrim() };
         // 11: break the Grimoire.
         await it4("ZZ Grim").update({ "system.broken": true });
         await until(() => it4("ZZ Grim")._source.system.broken === true, 3000);
-        const s4 = pc4.sheet;
         await s4.render(true);
         await until(() => s4.element?.querySelector?.(".cairn-items-list-row"));
         await sleep(400);
@@ -365,13 +421,126 @@ try {
         await closeNew(before);
         await sleep(300);
         out.transmute.bound = it4("ZZ Loose")?.system.bound === true;
+        out.grimPress.broken = await pressGrim();
         await s4.close();
+        ui.notifications.clear();
+        heard.length = 0;
         before = new Set(dialogs());
         const cast = await Promise.race([grim.castFromGrimoire(pc4), sleep(1500).then(() => "open")]);
-        out.brokenCast = { result: cast === null ? null : String(cast), opened: dialogs().some((d) => !before.has(d)) };
+        await sleep(300);
+        out.brokenCast = { result: cast === null ? null : String(cast), opened: dialogs().some((d) => !before.has(d)),
+          heard: [...heard], shown: shownNow() };
         await closeNew(before);
       } finally {
         game.settings.get = origGet;
+        if (hadOwn) notes.notify = origNotify; else delete notes.notify;
+        notes.clear();
+        await s4?.close();
+      }
+    }
+
+    // 22 (refactor survey 2026-12-14, SHEETCTX-8). A broken scroll, with GLoG
+    // and Grimoires read ON in-page as in 10-11 (never written; put back in
+    // the finally). Its row draws no Cast, and castScroll refuses it in
+    // silence: no dice window, no toast, nothing spent. So does the row's own
+    // handler, reached through a Cast forced into the row, the way a stale
+    // sheet's click would. The control is the same scroll intact: its row
+    // draws Cast, and castScroll on it and the forced Cast both warn, because
+    // it isn't equipped (a broken scroll can't be), which shows a toast would
+    // have been heard.
+    {
+      const ns = game.system.id;
+      const notes = ui.notifications;
+      const hadOwn = Object.hasOwn(notes, "notify");
+      const origNotify = notes.notify;
+      const heard = [];
+      const castCard = (m) => m.getFlag("air-bladder", "glogCast") || m.content?.includes("grimoire-cast-whisper");
+      const msgsBefore = new Set(game.messages.map((m) => m.id));
+      const appsBefore = new Set(foundry.applications.instances.keys());
+      const newDialogs = (before) => [...foundry.applications.instances.values()]
+        .filter((d) => !before.has(d.id) && d instanceof foundry.applications.api.DialogV2);
+      // One try, read whole: the toasts cleared first, then what it said, what
+      // it opened (DialogV2s by id difference, closed again) and what it gave
+      // back. A window left open would hold the cast's promise, hence the race.
+      const attempt = async (fn) => {
+        notes.clear();
+        heard.length = 0;
+        const before = new Set(foundry.applications.instances.keys());
+        const result = await Promise.race([fn(), sleep(1500).then(() => "DIALOG OPENED")]);
+        await sleep(300);
+        const opened = newDialogs(before);
+        const shown = document.querySelectorAll("#notifications > li").length;
+        for (const d of opened) await d.close();
+        return { result: result === null ? null : String(result), dialog: opened.length > 0, heard: [...heard], shown };
+      };
+      const origGet = game.settings.get;
+      game.settings.get = function (scope, key, ...rest) {
+        if (rest[0]?.document) return foundry.helpers.ClientSettings.prototype.get.call(this, scope, key, ...rest);
+        if (scope === ns && (key === "enable-glog-magic" || key === "glog-grimoires")) return true;
+        return origGet.call(this, scope, key, ...rest);
+      };
+      // Core's warn, info and error all go through notify, so a toast is
+      // heard there, and it's still shown.
+      notes.notify = function (m, ...rest) { heard.push(String(m)); return origNotify.call(this, m, ...rest); };
+      let s5 = null;
+      try {
+        const pc5 = await getDocumentClass("Actor").create({
+          name: "ZZ Broken Scroll", type: "character", system: { hp: { value: 4, max: 6 } }, flags,
+        }, { abNoStatusCard: true });
+        // abNoStatusCard on this leg's writes: they're fixtures, and a
+        // change-log card is no part of what it reads.
+        const had = new Set(pc5.items.map((i) => i.id));
+        await pc5.createEmbeddedDocuments("Item", [
+          { name: "ZZ Scroll", type: "spellbook", system: { scroll: true, description: "<p>Light.</p>" } },
+        ], { abNoStatusCard: true });
+        const scroll = pc5.items.find((i) => !had.has(i.id));
+        s5 = pc5.sheet;
+        const row5 = () => s5.element?.querySelector?.(`.cairn-items-list-row[data-item-id="${scroll?.id}"]`);
+        const look5 = async () => {
+          await s5.render(true);
+          await until(() => row5());
+          await sleep(400);
+          return {
+            row: !!row5(), cast: !!row5()?.querySelector('[data-action="scrollCast"]'),
+            tag: !!row5()?.querySelector(".cairn-item-tag.tag-broken"),
+            broken: scroll?._source.system.broken ?? null, equipped: !!scroll?.system.equipped,
+            uses: scroll?.system.uses?.value ?? null,
+          };
+        };
+        // The row's own handler, through a Cast forced into the row. On the
+        // intact scroll it reaches castScroll and warns, which is what shows
+        // the forced press is dispatched at all.
+        const press = async () => {
+          const row = row5();
+          const res = await attempt(async () => {
+            const forced = document.createElement("a");
+            forced.dataset.action = "scrollCast";
+            row?.append(forced);
+            forced.click();
+            await sleep(700);
+            return null;
+          });
+          return { ...res, row: !!row };
+        };
+        const intact = await look5();
+        intact.call = await attempt(() => grim.castScroll(pc5, scroll));
+        intact.pressed = await press();
+        // Broken by a write to the planted scroll, as breakIt does above.
+        await scroll.update({ "system.broken": true }, { abNoStatusCard: true });
+        await until(() => scroll._source.system.broken === true, 3000);
+        const broken = await look5();
+        broken.call = await attempt(() => grim.castScroll(pc5, scroll));
+        broken.pressed = await press();
+        broken.after = { uses: scroll?.system.uses?.value ?? null,
+          cards: game.messages.filter((m) => !msgsBefore.has(m.id) && castCard(m)).length };
+        out.scroll22 = { intact, broken };
+      } finally {
+        game.settings.get = origGet;
+        if (hadOwn) notes.notify = origNotify; else delete notes.notify;
+        notes.clear();
+        for (const d of newDialogs(appsBefore)) await d.close();
+        await s5?.close();
+        for (const m of game.messages.filter((x) => !msgsBefore.has(x.id) && castCard(x))) await m.delete();
       }
     }
 
@@ -737,9 +906,35 @@ else {
     ? ok("a broken Grimoire offers no Transmute, and a forced one asks nothing and binds nothing")
     : fail(`broken Grimoire transmute: ${JSON.stringify(tm)}`);
   const bc = r.brokenCast ?? {};
-  bc.result === null && bc.opened === false
-    ? ok("castFromGrimoire on a broken Grimoire opens nothing and returns null")
+  bc.result === null && bc.opened === false && bc.heard?.length === 0 && bc.shown === 0
+    ? ok("castFromGrimoire on a broken Grimoire opens nothing, says nothing and returns null")
     : fail(`broken Grimoire cast: ${JSON.stringify(bc)}`);
+  // 11, the Grimoire's own Cast handler (refactor survey 2026-12-14, SHEETCTX-8)
+  {
+    const { intact: gi = {}, broken: gb = {} } = r.grimPress ?? {};
+    gi.row && gi.opened === true
+      ? ok("a Cast forced into the intact Grimoire's row reaches its handler: the picker opens")
+      : fail(`intact Grimoire forced Cast (control): ${JSON.stringify(gi)}`);
+    gb.row && gb.opened === false && gb.heard?.length === 0 && gb.shown === 0
+      ? ok("a Cast forced into the broken Grimoire's row opens nothing and says nothing")
+      : fail(`broken Grimoire forced Cast: ${JSON.stringify(gb)}`);
+  }
+  // 22 (refactor survey 2026-12-14, SHEETCTX-8)
+  {
+    const { intact: si = {}, broken: sb = {} } = r.scroll22 ?? {};
+    const silent = (c) => !!c && c.result === null && !c.dialog && c.heard?.length === 0 && c.shown === 0;
+    const warned = (c) => !!c && c.result === null && !c.dialog && c.heard?.includes("CAIRN.Notify.CastNotEquipped") && c.shown > 0;
+    si.row && si.cast && !si.tag && si.broken === false && !si.equipped && (si.uses ?? 0) > 0
+      && warned(si.call) && si.pressed?.row && warned(si.pressed)
+      ? ok("an intact, unspent scroll's row draws Cast, and castScroll on it (unequipped), or a Cast forced into its row, warns, so a toast is heard")
+      : fail(`intact scroll: ${JSON.stringify(si)}`);
+    sb.row && !sb.cast && sb.tag && sb.broken === true && sb.uses === si.uses && silent(sb.call)
+      ? ok("the same scroll broken draws no Cast, and castScroll returns null with no dice window and no toast")
+      : fail(`broken scroll: ${JSON.stringify(sb)}`);
+    sb.pressed?.row && silent(sb.pressed) && sb.after?.uses === si.uses && sb.after?.cards === 0
+      ? ok("a Cast forced into the broken scroll's row opens nothing, says nothing and spends nothing")
+      : fail(`forced Cast on a broken scroll: ${JSON.stringify({ pressed: sb.pressed, after: sb.after })}`);
+  }
   // 12
   const rw = r.rowWant ?? {};
   if (rw.missing) fail(`the row control's strings are missing: ${JSON.stringify(rw)}`);
