@@ -31,8 +31,8 @@ git grep -n "_prepareContext" -- module/
 that runs in the browser is reachable from that file's imports; nothing else in
 the repository executes at all. It imports 31 of the system's 47 JavaScript
 files statically (one more, `weather-log.js`, through `import()`),
-registers the document classes, sheets and settings, subscribes to 26 named
-hooks (25 of Foundry's and one of its own) and one socket channel, and then
+registers the document classes, sheets and settings, subscribes to 24 named
+hooks (23 of Foundry's and one of its own) and one socket channel, and then
 gets out of the way.
 Play happens inside two document classes, two sheet classes, a combat tracker,
 and a set of feature files that mostly do not know about each other.
@@ -156,7 +156,7 @@ learning:
 | 9 | `data-models.js` | the schemas, the named role lists (`NPC_ROLES` and its three subsets), each role's label key (`ROLE_LABEL_KEYS`) and the npc/hireling type pair (`NPC_ACTOR_TYPES`) |
 | 9 | `icons.js` | the class-art table, and the Kind and role vocabulary the shop, generation and `mounts.mjs` share (`TRANSPORT_KINDS`, `ROLE_OF_KIND`, `KIND_OF_ROLE`) |
 | 8 | `glog.js` | the GLoG hack's two switches (`glogEnabled`, `grimoiresEnabled`) and its conversion |
-| 8 | `item/item.js` | the Item document class |
+| 8 | `item/item.js` | the Item document class, and the Spellscroll option in core's Create Item dialog |
 | 7 | `config.js` | `CONFIG.Cairn`: the declared tables and dice tiers |
 | 6 | `game-time.js` | watches and the calendar |
 
@@ -176,8 +176,8 @@ that a player's client never fetches it.
 
 Six things carry roughly half the logic, and nothing routes around them.
 
-1. **`module/cairn.js` — the boot and the switchboard.** Registration, 39
-   hook subscriptions (37 of them name 26 hooks between them, one of which,
+1. **`module/cairn.js` — the boot and the switchboard.** Registration, 37
+   hook subscriptions (35 of them name 24 hooks between them, one of which,
    `cairnWeatherChanged`, is the system's own; the other two sit in loops over
    a list of hook names), the socket handler, and the world migrations.
    It is the second-largest file in the system, and it is really

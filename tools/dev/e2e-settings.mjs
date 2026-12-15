@@ -265,8 +265,9 @@ try {
   /* ---- the main settings window: a button per group, searchable by contents */
   // Core's settings search matches a row's label and hint plus any
   // [data-searchable] text inside it (category-browser.mjs:228-232). A submenu
-  // button knows only its own name, so cairn.js stamps each button row with a
-  // hidden span of the labels and hints of the settings inside — a Warden
+  // button knows only its own name, so settings-menus.js stamps each button
+  // row with a hidden span of the labels and hints of the settings inside (a
+  // renderSettingsConfig hook `registerSettingMenus` subscribes) — a Warden
   // typing a setting's name still finds the button that holds it.
   const ui = await page.evaluate(async () => {
     const out = {};

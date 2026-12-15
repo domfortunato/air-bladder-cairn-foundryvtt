@@ -57,6 +57,85 @@ export const itemRowName = (item, nameNs) =>
 export const SPELLSCROLL_NAME = "Spellscroll";
 
 /**
+ * "Spellscroll" in the Create Item type list — without a spellscroll TYPE.
+ *
+ * Core builds that list from `Object.keys(game.model.Item)`, labelled through
+ * `CONFIG.Item.typeLabels` (client-document.mjs `createDialog`), so as a TYPE only a
+ * declared document type can ever appear there. Declaring one is the wrong shape for
+ * the same reasons a `relic` type was: a scroll carries no data a spellbook does not,
+ * and Foundry treats `type` as immutable — so a book could never be converted into a
+ * scroll or back, which is the whole affordance the flag buys.
+ *
+ * The dialog's other seam does the job instead. Its OK handler runs
+ * `FormDataExtended` over the WHOLE form and passes the result straight to
+ * `cls.create()`, so a field added here reaches the new document, and
+ * `CairnItem._preCreate` pins petty + one use from the flag. The extra option
+ * deliberately carries `value="spellbook"`, the same as its neighbour: two options may
+ * share a value, and `selectedOptions[0].dataset` is what tells them apart —
+ * `select.value` cannot, and does not need to.
+ *
+ * The name is PRE-FILLED rather than left to the placeholder, and with the ENGLISH
+ * `SPELLSCROLL_NAME` rather than the localized option label — see that constant for
+ * both halves of why.
+ *
+ * Degrades quietly. If core reworks this dialog the option stops appearing, and the
+ * worst case is a plain spellbook that the sheet's Scroll box still converts.
+ *
+ * Registered as a NAMED function expression so a probe can find it in
+ * `Hooks.events.renderDialogV2` and switch it off in the live page — that is how
+ * dev:spellscroll negative-controls this feature without editing source and
+ * re-running (tools/dev/lib.mjs `withHookOff`). Renaming it breaks that probe.
+ *
+ * cairn.js calls this once, at its top level, where the hook itself sat until
+ * 2026-12-15.
+ */
+export const registerSpellscrollTypeOption = () => {
+  Hooks.on("renderDialogV2", function abSpellscrollTypeOption(dialog, element) {
+    // Raw HTMLElement in v14 — the jQuery unwrap this once carried could never fire.
+    const root = element;
+    const select = root?.querySelector('select[name="type"]');
+    const form = select?.form;
+    if (!select || !form || select.querySelector("option[data-ab-scroll]")) return;
+
+    // Identify the ITEM create dialog specifically: this hook sees every DialogV2 in
+    // the world, including the system's own five and any other package's.
+    const bookOption = select.querySelector('option[value="spellbook"]');
+    const itemTypes = getDocumentClass("Item").TYPES;
+    if (!bookOption || [...select.options].some((o) => !itemTypes.includes(o.value))) return;
+
+    // Two strings, deliberately: the option is READ, so it is localized; the name is
+    // STORED, so it is English (SPELLSCROLL_NAME). They were one variable, which made
+    // the type list's label leak into the document and broke the system's own
+    // English-storage invariant (item.js, i18n-content.js) on every non-English client.
+    const label = game.i18n.localize("CAIRN.Spellscroll");
+    const option = document.createElement("option");
+    option.value = "spellbook";
+    option.dataset.abScroll = "1";
+    option.textContent = label;
+    bookOption.after(option);
+
+    // `data-dtype` is load-bearing: FormDataExtended casts the string "false" to false
+    // for a Boolean field, where a BooleanField handed that non-empty STRING would
+    // coerce it to true and every item created here would be a scroll.
+    const flag = document.createElement("input");
+    flag.type = "hidden";
+    flag.name = "system.scroll";
+    flag.value = "false";
+    flag.dataset.dtype = "Boolean";
+    form.append(flag);
+
+    const nameInput = form.querySelector('input[name="name"]');
+    select.addEventListener("change", () => {
+      const scroll = select.selectedOptions[0]?.dataset.abScroll === "1";
+      flag.value = scroll ? "true" : "false";
+      if (!nameInput) return;
+      if (scroll && !nameInput.value) nameInput.value = SPELLSCROLL_NAME;
+      else if (!scroll && nameInput.value === SPELLSCROLL_NAME) nameInput.value = "";
+    });
+  });
+};
+
+/**
  * The yes/no in front of every break and repair (2026-11-21, user ask:
  * "Breaking and unbreaking an item should be Gated by a yes/no dialogue
  * box"). ONE helper for both routes, the inventory row's toggle and the item

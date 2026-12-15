@@ -1,7 +1,7 @@
 // Import Modules
 import { CairnActor, localizeStatusCard, localizeChangeLogCard } from "./actor/actor.js";
 import { CairnActorSheet } from "./actor/actor-sheet.js";
-import { CairnItem, SPELLSCROLL_NAME } from "./item/item.js";
+import { CairnItem, registerSpellscrollTypeOption } from "./item/item.js";
 import { CairnItemSheet } from "./item/item-sheet.js";
 import { createCharacter, createActorInteractive, requestPcGeneration, enabledContentSources, FLAG_SCOPE, awaitDiceAnimation, findGenerationRollMessage, localizeGenerationCard, prewarmGenerationPacks } from "./character-generator.js";
 import * as characterGenerator from "./character-generator.js";
@@ -22,7 +22,7 @@ import { mustDropForFatigue, registerHeldLightSync, registerBothHands, localizeL
 import { installWorldCalendar, checkWorldCalendar } from "./game-time.js";
 import { renderWatchClock, refreshWatchClock, pullCalendarBar } from "./watch-clock.js";
 import { refreshValdCalendar } from "./vald-calendar.js";
-import { registerSettings, SETTINGS_NS, SETTING_GROUPS, migrateSettingsNamespace } from "./settings.js";
+import { registerSettings, SETTINGS_NS, migrateSettingsNamespace } from "./settings.js";
 import { ACTOR_DATA_MODELS, ITEM_DATA_MODELS, deriveNpcRole, CONTAINER_LINE_ROLES } from "./data-models.js";
 import { connectionHeadroom, connectedOwnershipShape, syncPendingOwnership, OWNERSHIP_SYNC_FLAG, worldActorByUuid } from "./connections.js";
 import { loadContentOverlay, t, translationOf, contentLocalized, tokenDisplayName, actorDisplayName, speakerDisplayName, LOCALIZED_DIRECTORIES, localizeJournalBlocks } from "./i18n-content.js";
@@ -3084,79 +3084,9 @@ const flattenConnections = async () => {
 // if that is ever revisited, re-add BOTH hooks (AppV1 `renderDialog` and V2
 // `renderDialogV2`) alongside the CSS, not one without the other.
 
-/**
- * "Spellscroll" in the Create Item type list — without a spellscroll TYPE.
- *
- * Core builds that list from `Object.keys(game.model.Item)`, labelled through
- * `CONFIG.Item.typeLabels` (client-document.mjs `createDialog`), so as a TYPE only a
- * declared document type can ever appear there. Declaring one is the wrong shape for
- * the same reasons a `relic` type was: a scroll carries no data a spellbook does not,
- * and Foundry treats `type` as immutable — so a book could never be converted into a
- * scroll or back, which is the whole affordance the flag buys.
- *
- * The dialog's other seam does the job instead. Its OK handler runs
- * `FormDataExtended` over the WHOLE form and passes the result straight to
- * `cls.create()`, so a field added here reaches the new document, and
- * `CairnItem._preCreate` pins petty + one use from the flag. The extra option
- * deliberately carries `value="spellbook"`, the same as its neighbour: two options may
- * share a value, and `selectedOptions[0].dataset` is what tells them apart —
- * `select.value` cannot, and does not need to.
- *
- * The name is PRE-FILLED rather than left to the placeholder, and with the ENGLISH
- * `SPELLSCROLL_NAME` rather than the localized option label — see that constant for
- * both halves of why.
- *
- * Degrades quietly. If core reworks this dialog the option stops appearing, and the
- * worst case is a plain spellbook that the sheet's Scroll box still converts.
- *
- * Registered as a NAMED function expression so a probe can find it in
- * `Hooks.events.renderDialogV2` and switch it off in the live page — that is how
- * dev:spellscroll negative-controls this feature without editing source and
- * re-running (tools/dev/lib.mjs `withHookOff`). Renaming it breaks that probe.
- */
-Hooks.on("renderDialogV2", function abSpellscrollTypeOption(dialog, element) {
-  // Raw HTMLElement in v14 — the jQuery unwrap this once carried could never fire.
-  const root = element;
-  const select = root?.querySelector('select[name="type"]');
-  const form = select?.form;
-  if (!select || !form || select.querySelector("option[data-ab-scroll]")) return;
-
-  // Identify the ITEM create dialog specifically: this hook sees every DialogV2 in
-  // the world, including the system's own five and any other package's.
-  const bookOption = select.querySelector('option[value="spellbook"]');
-  const itemTypes = getDocumentClass("Item").TYPES;
-  if (!bookOption || [...select.options].some((o) => !itemTypes.includes(o.value))) return;
-
-  // Two strings, deliberately: the option is READ, so it is localized; the name is
-  // STORED, so it is English (SPELLSCROLL_NAME). They were one variable, which made
-  // the type list's label leak into the document and broke the system's own
-  // English-storage invariant (item.js, i18n-content.js) on every non-English client.
-  const label = game.i18n.localize("CAIRN.Spellscroll");
-  const option = document.createElement("option");
-  option.value = "spellbook";
-  option.dataset.abScroll = "1";
-  option.textContent = label;
-  bookOption.after(option);
-
-  // `data-dtype` is load-bearing: FormDataExtended casts the string "false" to false
-  // for a Boolean field, where a BooleanField handed that non-empty STRING would
-  // coerce it to true and every item created here would be a scroll.
-  const flag = document.createElement("input");
-  flag.type = "hidden";
-  flag.name = "system.scroll";
-  flag.value = "false";
-  flag.dataset.dtype = "Boolean";
-  form.append(flag);
-
-  const nameInput = form.querySelector('input[name="name"]');
-  select.addEventListener("change", () => {
-    const scroll = select.selectedOptions[0]?.dataset.abScroll === "1";
-    flag.value = scroll ? "true" : "false";
-    if (!nameInput) return;
-    if (scroll && !nameInput.value) nameInput.value = SPELLSCROLL_NAME;
-    else if (!scroll && nameInput.value === SPELLSCROLL_NAME) nameInput.value = "";
-  });
-});
+// "Spellscroll" in core's Create Item type list, from a renderDialogV2 hook
+// (`registerSpellscrollTypeOption` in item.js, where its reasons are written).
+registerSpellscrollTypeOption();
 
 /* `abHideHirelingType` stood here and is GONE (2026-08-02). It removed the
    retired `hireling` TYPE from core's Create Actor dialog by surgery on the
@@ -3168,40 +3098,6 @@ Hooks.on("renderDialogV2", function abSpellscrollTypeOption(dialog, element) {
    target) is restricted to real types, which excludes hireling structurally.
    The type itself stays registered and aliased to NpcData — ids are immutable
    — exactly as before. */
-
-/**
- * Make the four settings SUBMENU buttons searchable by what they hold.
- *
- * Since 2026-08-22 every Warden-facing setting lives behind one of four
- * `registerMenu` buttons (settings-menus.js) and the main window shows no
- * air-bladder rows at all. Core's settings search matches a row's label and
- * hint plus any `[data-searchable]` text inside it (category-browser.mjs:
- * 228-232) — so a button row, knowing only its own name, would stop matching
- * "gold" the moment the gold-threshold row moved behind it. Stamp each button
- * row with a hidden span listing the localized labels and hints of the
- * settings inside, and the search keeps surfacing the right button: core's own
- * mechanism, no filter of ours. This is all that remains of the positional-
- * header hook that lived here until 2026-08-22; the grouping itself is in
- * settings-menus.js, and nothing here is load-bearing for it.
- */
-Hooks.on("renderSettingsConfig", (app, element) => {
-  const root = element; // raw HTMLElement in v14, same as every render hook
-  if (!root) return;
-  for (const group of SETTING_GROUPS) {
-    const button = root.querySelector(`button[data-action="openSubmenu"][data-key="${SETTINGS_NS}.${group.id}"]`);
-    const row = button?.closest(".form-group");
-    if (!row || row.querySelector("[data-searchable]")) continue;
-    const words = group.keys.flatMap((key) => {
-      const cfg = game.settings.settings.get(`${SETTINGS_NS}.${key}`);
-      return cfg ? [cfg.name, cfg.hint].filter(Boolean).map((k) => game.i18n.localize(k)) : [];
-    });
-    const index = document.createElement("span");
-    index.dataset.searchable = "";
-    index.hidden = true;
-    index.textContent = words.join(" ");
-    row.append(index);
-  }
-});
 
 Hooks.on("renderActorDirectory", (app, html) => {
   // Core's own Create Actor button goes (2026-08-02, ruled: "unnecessary and
@@ -3368,7 +3264,7 @@ Hooks.on("renderActorDirectory", (app, html) => {
   const actors = html.querySelectorAll('.actor');
   actors.forEach((a) => {
     const aid = a.dataset.entryId;
-    const actor = game.actors.find((v) => v.id == aid);
+    const actor = game.actors.get(aid);
     if (!actor) return;
     // Container/transport art (packs, mounts, vehicles) is Foundry's colour core
     // icons; the sheet shows it grayscale to match the black-and-white look, so

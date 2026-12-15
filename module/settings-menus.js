@@ -291,6 +291,10 @@ export const makeSettingsGroupMenu = (namespace, group) => class extends Setting
  * buttons appear in the settings window (menus render in registration order,
  * config.mjs:55-66). `restricted: true` because every grouped setting is
  * world-scoped: the flat list never showed them to a player either.
+ *
+ * Then it subscribes the search stamp below, for the same buttons, so it has
+ * to run once a session, and does: settings.js calls it once, from
+ * `registerSettings` at `init`.
  * @param {string} namespace
  * @param {SettingGroup[]} groups
  */
@@ -308,4 +312,46 @@ export const registerSettingMenus = (namespace, groups) => {
       restricted: true,
     });
   }
+
+  /**
+   * Make the four settings SUBMENU buttons searchable by what they hold.
+   *
+   * Since 2026-08-22 every Warden-only setting lives behind one of the four
+   * restricted `registerMenu` buttons registered above. The main window's only
+   * other air-bladder rows are the two per-person ones on core's flat list, the
+   * calendar bar's tuck and the page tabs' side (settings.js, since 2026-11-21).
+   * Core's settings search matches a row's label and
+   * hint plus any `[data-searchable]` text inside it (category-browser.mjs:
+   * 228-232) — so a button row, knowing only its own name, would stop matching
+   * "gold" the moment the gold-threshold row moved behind it. Stamp each button
+   * row with a hidden span listing the localized labels and hints of the
+   * settings inside, and the search keeps surfacing the right button: core's own
+   * mechanism, no filter of ours. This is all that remains of the positional-
+   * header hook that lived in cairn.js until 2026-08-22; the grouping itself is
+   * the submenus registered above, and nothing in this stamp is load-bearing
+   * for them.
+   *
+   * The stamp itself sat at cairn.js's top level until 2026-12-15. It's
+   * subscribed here so it reads the namespace and groups this function is
+   * handed: importing them from settings.js would close a cycle, because
+   * settings.js imports this file.
+   */
+  Hooks.on("renderSettingsConfig", (app, element) => {
+    const root = element; // raw HTMLElement in v14, same as every render hook
+    if (!root) return;
+    for (const group of groups) {
+      const button = root.querySelector(`button[data-action="openSubmenu"][data-key="${namespace}.${group.id}"]`);
+      const row = button?.closest(".form-group");
+      if (!row || row.querySelector("[data-searchable]")) continue;
+      const words = group.keys.flatMap((key) => {
+        const cfg = game.settings.settings.get(`${namespace}.${key}`);
+        return cfg ? [cfg.name, cfg.hint].filter(Boolean).map((k) => game.i18n.localize(k)) : [];
+      });
+      const index = document.createElement("span");
+      index.dataset.searchable = "";
+      index.hidden = true;
+      index.textContent = words.join(" ");
+      row.append(index);
+    }
+  });
 };

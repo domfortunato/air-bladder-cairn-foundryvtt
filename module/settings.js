@@ -1675,7 +1675,8 @@ export const registerSettings = () => {
      asserts it is not registered, so re-adding it fails a gate. */
 
   // The submenu buttons, in group order — registered after every
-  // setting so each app finds its keys registered when it opens. These are
-  // the only air-bladder rows the main settings window shows.
+  // setting so each app finds its keys registered when it opens. These and
+  // the two per-person rows above (the calendar bar's tuck and the page tabs'
+  // side) are the only air-bladder rows the main settings window shows.
   registerSettingMenus(SETTINGS_NS, SETTING_GROUPS);
 };
