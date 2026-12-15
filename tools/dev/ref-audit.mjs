@@ -22,6 +22,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+// Imported, not read out of the file's text: this is the resolver's own list,
+// and loading it here is also what proves gear-data.js still loads in Node
+// without Foundry, which every importer that uses it depends on.
+import { CANONICAL_GEAR_PACKS } from "../../module/gear-data.js";
 
 const yaml = createRequire(import.meta.url)("js-yaml");
 const load = yaml.load;
@@ -211,13 +215,13 @@ if (inlineDangling.length) {
  * about where the pool is: background-items.mjs moved an item out of a type
  * pack, barebones.mjs could not see the new home in its POOL_PACKS scan,
  * declared the item missing and re-authored it with a fresh id. Both are fixed;
- * this is what stops it coming back quietly a third time. */
-const CANONICAL_GEAR_PACKS = [
-  "expeditionary-gear", "tools", "trinkets",
-  "weapons", "armor", "market-goods", "background-items",
-];
+ * this is what stops it coming back quietly a third time.
+ *
+ * The packs are the resolver's list (module/gear-data.js) as directory names,
+ * in its order, so the "resolves to" below names the copy that really wins. */
+const POOL_PACKS = CANONICAL_GEAR_PACKS.map((p) => p.replace(/^air-bladder\./, ""));
 const gearByName = new Map();
-for (const pack of CANONICAL_GEAR_PACKS) {
+for (const pack of POOL_PACKS) {
   const dir = path.join(srcRoot, pack);
   if (!fs.existsSync(dir)) continue;
   for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".yml"))) {
@@ -239,7 +243,7 @@ if (dupes.length) {
   console.error(`\nDUPLICATE GEAR NAMES — ${dupes.length} name(s) in more than one canonical pack:`);
   for (const [name, packs] of dupes) {
     console.error(`  ${name} — ${packs.join(", ")}   (resolves to ${packs.sort((a, b) =>
-      CANONICAL_GEAR_PACKS.indexOf(a) - CANONICAL_GEAR_PACKS.indexOf(b))[0]}, the rest are dead)`);
+      POOL_PACKS.indexOf(a) - POOL_PACKS.indexOf(b))[0]}, the rest are dead)`);
   }
 } else {
   console.log(`  ok    ${gearByName.size} gear names, each in exactly one canonical pack`);
@@ -254,19 +258,30 @@ if (forSale.length) {
 }
 
 /* ---------------------------------------------------------------------------
- * The pack list above is declared in four places, and they must not drift.
+ * The pack list above was declared in five places, and they must not drift.
  *
- * Until now that was enforced by a paragraph of comment in each file, and the
- * comments were right about the hazard and powerless to stop it: the 17 duplicate
+ * Before this check that was enforced by a paragraph of comment in each file, and
+ * the comments were right about the hazard and powerless to stop it: the 17 duplicate
  * gear names of 2026-07-29 came from exactly this, two importers disagreeing about
  * where the pool is. Retiring the one-item `extra` pack meant editing SIX
  * hand-maintained copies, which is the moment to make it a check.
  *
- * `module/gear.js` is the source of truth -- it is what the running resolver
- * walks. Only lists that are meant to BE the pool are compared:
+ * `module/gear-data.js` is the source of truth -- module/gear.js imports it, and
+ * it is what the running resolver walks. Only lists that are meant to BE the
+ * pool are checked:
  *
- *   - barebones.mjs POOL_PACKS  — "every item the resolver can reach"
- *   - item-usage.mjs, this file — audits of that same pool
+ *   - barebones.mjs POOL_PACKS          — "every item the resolver can reach"
+ *   - class-backgrounds.mjs POOL_DIRS   — what it won't author a second copy of
+ *   - item-usage.mjs POOL_PACKS, this file — audits of that same pool
+ *
+ * Since 2026-12-15 each of them builds its list from CANONICAL_GEAR_PACKS,
+ * imported from module/gear-data.js, instead of keeping a copy, so what's
+ * checked is that each one still does, by exactly the one expression they all
+ * use: the list with its `air-bladder.` prefix stripped, nothing chained after
+ * it. A filter tacked on, or a strip that goes wrong, would make an importer scan
+ * less than the resolver reaches while this still matched a looser pattern, which
+ * is the 2026-07-29 failure again. A literal list that comes back in one of them
+ * is compared with the resolver's, the way every copy used to be.
  *
  * Three others look similar and are deliberately different, so they are left out
  * rather than papered over: marketplace.mjs CANONICAL excludes `market-goods`
@@ -274,38 +289,43 @@ if (forSale.length) {
  * packs it consolidates OUT of, and barebones.mjs TARGET_PACKS is the set it
  * writes rather than reads.
  * ------------------------------------------------------------------------- */
-const listIn = (relPath, constName) => {
-  const src = fs.readFileSync(path.join(root, relPath), "utf8");
+const listIn = (src, constName) => {
   const m = new RegExp(`const ${constName}\\s*=\\s*\\[([\\s\\S]*?)\\]`).exec(src);
   if (!m) return null;
   return [...m[1].matchAll(/["']([\w.-]+)["']/g)]
     .map((x) => x[1].replace(/^air-bladder\./, ""));
 };
+const POOL_FROM_CANONICAL = 'CANONICAL_GEAR_PACKS.map((p) => p.replace(/^air-bladder\\./, ""));';
+const buildsOnTheList = (src, constName) =>
+  /import\s*\{[^}]*\bCANONICAL_GEAR_PACKS\b[^}]*\}\s*from\s*["'](?:\.\.\/)+module\/gear-data\.js["']/.test(src)
+  && src.includes(`const ${constName} = ${POOL_FROM_CANONICAL}`);
 
-const truth = listIn("module/gear.js", "CANONICAL_GEAR_PACKS");
-if (!truth?.length) {
+if (!POOL_PACKS.length) {
   failed = true;
-  console.error("\nCANONICAL_GEAR_PACKS could not be read out of module/gear.js");
+  console.error("\nCANONICAL_GEAR_PACKS in module/gear-data.js is empty");
 } else {
   const mirrors = [
-    ["tools/dev/ref-audit.mjs", "CANONICAL_GEAR_PACKS"],
-    ["tools/dev/item-usage.mjs", "CANONICAL_GEAR_PACKS"],
+    ["tools/dev/ref-audit.mjs", "POOL_PACKS"],
+    ["tools/dev/item-usage.mjs", "POOL_PACKS"],
     ["tools/import/barebones.mjs", "POOL_PACKS"],
+    ["tools/import/class-backgrounds.mjs", "POOL_DIRS"],
   ];
   const drifted = [];
   for (const [rel, name] of mirrors) {
-    const got = listIn(rel, name);
-    if (!got) { drifted.push(`${rel}: ${name} not found (renamed?)`); continue; }
-    if (got.join(",") !== truth.join(",")) {
-      drifted.push(`${rel}: ${name} = [${got.join(", ")}]`);
+    const src = fs.readFileSync(path.join(root, rel), "utf8");
+    const got = listIn(src, name);
+    if (got) {
+      if (got.join(",") !== POOL_PACKS.join(",")) drifted.push(`${rel}: ${name} = [${got.join(", ")}]`);
+    } else if (!buildsOnTheList(src, name)) {
+      drifted.push(`${rel}: ${name} isn't exactly module/gear-data.js CANONICAL_GEAR_PACKS with the air-bladder. prefix stripped`);
     }
   }
   if (drifted.length) {
     failed = true;
-    console.error(`\nPACK LIST DRIFT — module/gear.js has [${truth.join(", ")}]:`);
+    console.error(`\nPACK LIST DRIFT — module/gear-data.js has [${POOL_PACKS.join(", ")}]:`);
     for (const d of drifted) console.error(`  ${d}`);
   } else {
-    console.log(`  ok    ${mirrors.length} mirrored pack list(s) match module/gear.js`);
+    console.log(`  ok    ${mirrors.length} pool list(s) match module/gear-data.js`);
   }
 }
 

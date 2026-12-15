@@ -29,7 +29,7 @@ git grep -n "_prepareContext" -- module/
 
 `system.json` names exactly one JavaScript file, `module/cairn.js`. Everything
 that runs in the browser is reachable from that file's imports; nothing else in
-the repository executes at all. It imports 31 of the system's 46 JavaScript
+the repository executes at all. It imports 31 of the system's 47 JavaScript
 files statically (one more, `weather-log.js`, through `import()`),
 registers the document classes, sheets and settings, subscribes to 26 named
 hooks (25 of Foundry's and one of its own) and one socket channel, and then
@@ -46,7 +46,7 @@ and a set of feature files that mostly do not know about each other.
 | `module/`, physical lines | **~45,000** |
 | `module/`, code lines | **~18,900** |
 | Comment and blank share | **~58%** |
-| JavaScript files | 46 |
+| JavaScript files | 47 |
 | Handlebars templates | 34 files, ~3,900 lines |
 | Stylesheet | 1 file, ~6,000 lines |
 | Compendium source documents | ~1,140 YAML files across 29 packs |
@@ -117,14 +117,14 @@ Two traps recorded in the code and worth carrying into any new work:
 
 ## The import graph, in tiers
 
-Sorting the 46 files by the longest chain of internal imports beneath each one
+Sorting the 47 files by the longest chain of internal imports beneath each one
 gives this. Tier says **how much has to exist before a file can load** — not how
 complicated it is. `table-banner.js` sits at tier 9 and is 116 lines of code.
 
 | Tier | Files |
 |---|---|
 | **0** — no internal imports at all | `actor/tab-rail.js`, `art-paths.js`, `compendium.js`, `config.js`, `i18n-content.js`, `icons.js`, `light-sources.js`, `settings-menus.js`, `welcome-data.js` |
-| **1** | `settings.js`, `data-models.js` |
+| **1** | `settings.js`, `data-models.js`, `gear-data.js` |
 | **2** | `utils.js`, `connections.js`, `portraits.js`, `welcome.js` |
 | **3** | `art-picker.js`, `combat.js`, `game-time.js`, `glog.js` |
 | **4** | `calendar-events.js`, `gear.js` |
@@ -154,8 +154,8 @@ learning:
 | 13 | `gear.js` | gear resolution, loadout order, capacity verdicts, and what's in hand: held shields, lights and books, Hands full, lighting and its chat card; and what a Grimoire is (`isGrimoireBook`) |
 | 9 | `character-generator.js` | generation, and the helpers other features borrow from it |
 | 9 | `data-models.js` | the schemas, the named role lists (`NPC_ROLES` and its three subsets), each role's label key (`ROLE_LABEL_KEYS`) and the npc/hireling type pair (`NPC_ACTOR_TYPES`) |
+| 9 | `icons.js` | the class-art table, and the Kind and role vocabulary the shop, generation and `mounts.mjs` share (`TRANSPORT_KINDS`, `ROLE_OF_KIND`, `KIND_OF_ROLE`) |
 | 8 | `glog.js` | the GLoG hack's two switches (`glogEnabled`, `grimoiresEnabled`) and its conversion |
-| 8 | `icons.js` | the class-art table, and the Kind and role vocabulary the shop, generation and `mounts.mjs` share (`TRANSPORT_KINDS`, `ROLE_OF_KIND`, `KIND_OF_ROLE`) |
 | 8 | `item/item.js` | the Item document class |
 | 7 | `config.js` | `CONFIG.Cairn`: the declared tables and dice tiers |
 | 6 | `game-time.js` | watches and the calendar |
@@ -250,7 +250,13 @@ leaf of `welcome.js` (it has no Foundry in it, so `tools/build-readme.mjs`
 reads it too: README.md's top and bottom are the welcome window's words).
 `i18n-content.js` is read by the tools the same way: its top level has no
 Foundry in it, so `tools/i18n` imports `normalizeKey` and `JOURNAL_BLOCKS` from
-it instead of keeping copies. `party-pile.js` is NOT a
+it instead of keeping copies. `gear-data.js` is a leaf of `gear.js` for the same
+reason: it holds the gear pool's pack lists, the grant aliases, the two
+spell-grant parsers and `buildGearItem`, with no Foundry in it, so the importers
+and audits under `tools/` import it rather than each keeping a copy, and
+`npm run check:refs` loading it in Node is what keeps it that way. `gear.js`
+re-exports all six names, which is how the rest of the system and the probes
+still reach them. `party-pile.js` is NOT a
 leaf: the Actor class, its sheet and the Party sheet import it as well as the boot file, because
 the pile's identity test (`isDroppedPile`) and the drop sit under every actor.
 `light-sources.js` isn't one either: it has no imports of its own, and `gear.js`,

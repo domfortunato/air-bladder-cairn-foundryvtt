@@ -66,6 +66,13 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { packUuid } from "./uuid.mjs";
+// The resolver's own pool list and aliases, and the inference that types an
+// authored item, imported rather than copied (they used to be copies kept in
+// sync by hand). Authoring skips an alias's spelling, so its grant only
+// resolves if the resolver carries the identical map, and now it's the same
+// one. buildGearItem returns an `img` too; the YAML this writes doesn't use it
+// and keeps the generic bag, as it always has.
+import { CANONICAL_GEAR_PACKS, GEAR_ALIASES, buildGearItem } from "../../module/gear-data.js";
 
 const require = createRequire(import.meta.url);
 const yaml = require("js-yaml");
@@ -79,28 +86,6 @@ const TARGET_PACKS = ["armor", "weapons", "tools", "trinkets", "expeditionary-ge
 const BG_PACK = "backgrounds-barebones";
 const TABLE_PACK = "tables-barebones";
 const packDir = (p) => path.join(root, "src", "packs", p);
-
-// KEEP IN SYNC with module/gear.js GEAR_ALIASES. Authoring skips these names, so
-// the resolver must carry the identical map or the grant will not resolve.
-const ALIASES = new Map([
-  ["lockpick", "Lockpicks"],
-  ["hand drill", "Hand-Drill"],
-  ["torches", "Torch"],
-  ["rope (25ft)", "Rope"],
-  ["chain (10ft)", "Chain, 10ft"],
-  ["chains (10ft)", "Chain, 10ft"],
-  ["chains", "Chain, 10ft"],
-  ["chain", "Chain, 10ft"],
-  ["pole (10ft)", "Pole, 10ft"],
-  ["pole", "Pole, 10ft"],
-  ["plate", "Plate Mail"],
-  ["simple instrument (pipes, lute, etc.)", "Simple Instruments (Pipes, Lute, etc.)"],
-  ["boltcutters", "Bolt Cutters"],
-  // The shop's tent IS the pool's tent: the barebones item is already bulky
-  // with "fits 2" as its description. Without this the shop cannot see it and
-  // authors a second, identical tent as a market-only good.
-  ["tent (fits 2)", "Tent"],
-]);
 
 // Rows that are an instruction to roll elsewhere, not an item. Importing these
 // naively authors three nonsense items nobody notices until someone rolls
@@ -130,43 +115,6 @@ const y = (s) => {
   return str;
 };
 const fileFor = (name, id) => `${name.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "")}_${id}.yml`;
-
-/** Byte-identical to module/gear.js buildGearItem (Node cannot import that
- *  browser module). KEEP IN SYNC — marketplace.mjs carries the same copy. */
-const buildGearItem = (g) => {
-  const tags = g.tags ?? [];
-  const lower = tags.map((t) => String(t).toLowerCase());
-  const damageTag = tags.find((t) => /^\s*\d*d\d+(\s*\+\s*\d*d\d+)*\s*$/i.test(String(t)));
-  const armorTag = tags.find((t) => /armor/i.test(String(t)));
-
-  let usesMax = g.uses ?? g.maxCharges ?? g.charges ?? 0;
-  let usesValue = g.uses ?? g.charges ?? usesMax;
-  if (!usesMax) {
-    const m = String(g.description ?? "").match(/\b(\d+)\s+uses?\b/i);
-    if (m) { usesMax = Number(m[1]); usesValue = usesMax; }
-  }
-  const system = {
-    description: g.description ?? "",
-    weightless: lower.includes("petty"),
-    bulky: lower.includes("bulky"),
-    equipped: false,
-    cost: g.cost ?? 0,
-    quantity: 1,
-    uses: { value: usesValue, max: usesMax },
-  };
-  let type = "item";
-  if (damageTag) {
-    type = "weapon";
-    system.damageFormula = String(damageTag).trim();
-    system.criticalDamage = "";
-    system.blast = lower.includes("blast");
-  } else if (armorTag) {
-    type = "armor";
-    const n = parseInt(String(armorTag), 10);
-    system.armor = Number.isNaN(n) ? 1 : n;
-  }
-  return { name: g.name, type, system };
-};
 
 /** Categorization for a newly authored item — which type pack it belongs in. */
 const EXTRA = /\b(homunculus|mimic stone|living nightmare|raven familiar|carrion cat|glowsnail|hawk|mischievous spirit|ivy worm|dream stone|briar thorn|heartseed|paper legs|whiskerwort|lodestone|voidglass|single gem|cursed sapphire|fake jewels|golem|effigy|familiar)\b/i;
@@ -357,20 +305,22 @@ for (const p of TARGET_PACKS) {
   }
 }
 
-// EXACTLY module/gear.js CANONICAL_GEAR_PACKS. This must not drift: scanning
-// more than the resolver searches makes the importer skip authoring an item it
-// can see but generation cannot reach, and the grant silently resolves to
-// nothing. That is precisely how Sedative and Sewing Kit went missing once.
+// EXACTLY CANONICAL_GEAR_PACKS (module/gear-data.js), as directory names. This
+// must not drift: scanning more than the resolver searches makes the importer
+// skip authoring an item it can see but generation cannot reach, and the grant
+// silently resolves to nothing. That is precisely how Sedative and Sewing Kit
+// went missing once.
 // The hazard runs BOTH ways, and only one direction was written down. Searching
 // more than the resolver does (above) skips authoring an item generation cannot
 // reach. Searching LESS re-authors one that already exists: `background-items`
-// is in module/gear.js CANONICAL_GEAR_PACKS but was missing here, so every item
+// is in CANONICAL_GEAR_PACKS but was missing here, so every item
 // background-items.mjs consolidated became invisible to this scan, was declared
 // missing, and got re-authored into a type pack with a FRESH id — a duplicate
 // name across two packs, which is also an id different enough to defeat the
 // dedupe on the other side. That is where all 17 collisions came from
-// (diagnosed 2026-07-29). Keep this list equal to CANONICAL_GEAR_PACKS.
-const POOL_PACKS = ["expeditionary-gear", "tools", "trinkets", "weapons", "armor", "market-goods", "background-items"];
+// (diagnosed 2026-07-29). This was a hand-kept copy until 2026-12-15; it's
+// built from the resolver's own list now, in the same order.
+const POOL_PACKS = CANONICAL_GEAR_PACKS.map((p) => p.replace(/^air-bladder\./, ""));
 
 /** Every item the RESOLVER can reach, by lowercased name -> {pack, id, img, type}. */
 const scanPool = () => {
@@ -392,7 +342,7 @@ const pool = scanPool();
 
 const authored = [];
 for (const [key, g] of [...entries].sort((a, b) => a[0].localeCompare(b[0]))) {
-  if (META.has(key) || TRANSPORTS.has(key) || ALIASES.has(key) || pool.has(key)) continue;
+  if (META.has(key) || TRANSPORTS.has(key) || GEAR_ALIASES.has(key) || pool.has(key)) continue;
   const item = buildGearItem(entryToRecord(g));
   const pack = categorize(item);
   const id = idFor(`air-bladder-gear-barebones:${item.name}`);
@@ -422,7 +372,7 @@ for (const [key, g] of [...entries].sort((a, b) => a[0].localeCompare(b[0]))) {
 const gearRef = (g) => {
   const key = String(g.name).trim().toLowerCase();
   if (TRANSPORTS.has(key)) return null;
-  const ref = { name: ALIASES.get(key) ?? String(g.name).trim() };
+  const ref = { name: GEAR_ALIASES.get(key) ?? String(g.name).trim() };
   if (g.uses) ref.uses = g.uses;
   return ref;
 };
@@ -542,7 +492,7 @@ const tableYaml = (name, description, formula, results) => {
 
 /** A pool reference for a table result, or a text result if the pool lacks it. */
 const poolResult = (name, range) => {
-  const key = ALIASES.get(String(name).toLowerCase()) ?? String(name);
+  const key = GEAR_ALIASES.get(String(name).toLowerCase()) ?? String(name);
   const e = pool.get(key.toLowerCase());
   if (!e) { unresolved.push(`table: ${name}`); return { text: String(name), range }; }
   return { text: e.name, img: e.img, pack: `air-bladder.${e.pack}`, id: e.id, range };

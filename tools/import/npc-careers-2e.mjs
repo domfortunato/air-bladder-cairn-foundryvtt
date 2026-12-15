@@ -45,27 +45,17 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+// The resolver maps these grant names onto differently-named pool items, so the
+// author-time check below has to know them or it reports a false miss. It's
+// the resolver's own map, imported; the copy that used to sit here had fallen
+// four entries behind (chain, pole, boltcutters, tent (fits 2)), none of which
+// the hireling gear in module/npc-careers-2e.json names.
+import { GEAR_ALIASES } from "../../module/gear-data.js";
 
 const SRC = "https://raw.githubusercontent.com/yochaigal/cairn/main/resources/hirelings.md";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const OUT = path.join(root, "module", "npc-careers-2e.json");
 const dry = process.argv.includes("--dry");
-
-// KEEP IN SYNC with module/gear.js GEAR_ALIASES (and marketplace.mjs):
-// the resolver maps these grant names onto differently-named pool items, so the
-// author-time check has to know them or it reports a false miss.
-const ALIASES = new Map([
-  ["lockpick", "Lockpicks"],
-  ["hand drill", "Hand-Drill"],
-  ["torches", "Torch"],
-  ["rope (25ft)", "Rope"],
-  ["chain (10ft)", "Chain, 10ft"],
-  ["chains (10ft)", "Chain, 10ft"],
-  ["chains", "Chain, 10ft"],
-  ["pole (10ft)", "Pole, 10ft"],
-  ["plate", "Plate Mail"],
-  ["simple instrument (pipes, lute, etc.)", "Simple Instruments (Pipes, Lute, etc.)"],
-]);
 
 const res = await fetch(SRC);
 if (!res.ok) throw new Error(`fetch ${SRC}: ${res.status}`);
@@ -147,7 +137,7 @@ const misses = [];
 for (const h of hirelings) {
   for (const g of h.gear) {
     const lower = g.name.toLowerCase();
-    const target = (ALIASES.get(lower) ?? g.name).toLowerCase();
+    const target = (GEAR_ALIASES.get(lower) ?? g.name).toLowerCase();
     if (!have.has(target)) misses.push(`${h.name}: "${g.name}"`);
   }
 }
@@ -155,7 +145,7 @@ if (misses.length) {
   console.error(`\nERROR: ${misses.length} hireling gear reference(s) do not resolve against src/packs:`);
   for (const m of misses) console.error(`  ${m}`);
   console.error("\nAuthor the missing item into a pool pack, or add an alias to");
-  console.error("module/gear.js GEAR_ALIASES and mirror it here.");
+  console.error("GEAR_ALIASES in module/gear-data.js.");
   process.exit(1);
 }
 

@@ -3,7 +3,7 @@
  * Static usage analysis of the Item packs: which pool items are actually
  * referenced by a consumer, and which are orphans left over from upstream.
  *
- * A gear grant resolves BY NAME across CANONICAL_GEAR_PACKS (see module/gear.js),
+ * A gear grant resolves BY NAME across CANONICAL_GEAR_PACKS (see module/gear-data.js),
  * so "used" == "some consumer names it". Consumers scanned:
  *   - 2e backgrounds     startingGear[].name  +  tables[].options[].items[].name
  *   - Barebones bgs      startingGear[].name
@@ -19,6 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { CANONICAL_GEAR_PACKS, GEAR_ALIASES, spellNameFromGrant } from "../../module/gear-data.js";
 
 const require = createRequire(import.meta.url);
 const YAML = require("js-yaml");
@@ -31,30 +32,19 @@ const readPack = (pack) => {
     .map((f) => YAML.load(fs.readFileSync(path.join(dir, f), "utf8"))).filter(Boolean);
 };
 
-// ---- mirror module/gear.js (drift is gated by tools/dev/ref-audit.mjs) ----
+// ---- the resolver's own pool, aliases and spell parser (module/gear-data.js) ----
 // `background-items` was MISSING here, which is why this report cried wolf: every
 // item background-items.mjs had consolidated out of a type pack was invisible to
 // the scan and counted as a dangling grant. 268 of them, all tagged [bg]. Same bug
 // class as the 17 duplicate names — an audit that searches less than the resolver.
-const CANONICAL_GEAR_PACKS = ["expeditionary-gear", "tools", "trinkets", "weapons", "armor", "market-goods", "background-items"];
-const GEAR_ALIASES = new Map([
-  ["lockpick", "Lockpicks"], ["hand drill", "Hand-Drill"], ["torches", "Torch"],
-  ["rope (25ft)", "Rope"], ["chain (10ft)", "Chain, 10ft"], ["chains (10ft)", "Chain, 10ft"],
-  ["chains", "Chain, 10ft"], ["chain", "Chain, 10ft"], ["pole (10ft)", "Pole, 10ft"],
-  ["pole", "Pole, 10ft"], ["plate", "Plate Mail"],
-  ["simple instrument (pipes, lute, etc.)", "Simple Instruments (Pipes, Lute, etc.)"],
-  ["boltcutters", "Bolt Cutters"], ["tent (fits 2)", "Tent"],
-]);
+// That was a hand-kept copy; since 2026-12-15 it's the resolver's list itself.
+const POOL_PACKS = CANONICAL_GEAR_PACKS.map((p) => p.replace(/^air-bladder\./, ""));
+// A grant can arrive HTML-escaped, so it's decoded before the spell test.
 const decode = (s) => String(s).replace(/&amp;/g, "&").replace(/&#0?39;/g, "'").replace(/&apos;/g, "'");
-const spellFromGrant = (name) => {
-  const s = decode(name).trim();
-  const m = s.match(/^spellbook\s*\((.+)\)$/i) || s.match(/^scroll\s*\((.+)\)$/i) || s.match(/^(.+?)\s+spellbook$/i);
-  return m ? m[1].trim() : null;
-};
 /** Normalise a grant name to the canonical gear key (lowercased), or {spell} if it's a spell. */
 const canon = (name) => {
   if (name == null) return null;
-  const spell = spellFromGrant(name);
+  const spell = spellNameFromGrant(decode(name));
   if (spell) return { spell: spell.toLowerCase() };
   const raw = decode(name).trim();
   const aliased = GEAR_ALIASES.get(raw.toLowerCase()) ?? raw;
@@ -133,7 +123,7 @@ console.log(`\n================ ORPHAN / LEGACY ANALYSIS (Item packs) ==========
 const allNames = new Map();  // lc -> [pack]
 const bgOnly = [];           // referenced ONLY by backgrounds -> reorg candidates
 let totalOrphans = 0, totalLegacy = 0;
-for (const pack of CANONICAL_GEAR_PACKS) {
+for (const pack of POOL_PACKS) {
   const items = readPack(pack).map((d) => d.name).sort();
   const orphans = [], legacyOnly = [];
   for (const name of items) {

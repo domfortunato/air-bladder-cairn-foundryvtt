@@ -10,7 +10,7 @@
  * standard) into src/packs/background-items/. Generic gear that several
  * backgrounds share (Hammer, Shovel, Short sword…) stays in the type packs.
  *
- * Safe because resolution is BY NAME across CANONICAL_GEAR_PACKS (module/gear.js)
+ * Safe because resolution is BY NAME across CANONICAL_GEAR_PACKS (module/gear-data.js)
  * and an item's TYPE lives on the item, not the pack — a moved armor item is still
  * armor. background-items MUST be listed in CANONICAL_GEAR_PACKS or grants of the
  * moved items resolve to nothing.
@@ -31,6 +31,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { GEAR_ALIASES, spellNameFromGrant } from "../../module/gear-data.js";
 
 const require = createRequire(import.meta.url);
 const YAML = require("js-yaml");
@@ -50,12 +51,11 @@ const readPack = (p) => {
 const SOURCE_PACKS = ["expeditionary-gear", "tools", "trinkets", "weapons", "armor"];
 const DEST = "background-items";
 
-// mirror module/gear.js
-const GEAR_ALIASES = new Map([["lockpick","Lockpicks"],["hand drill","Hand-Drill"],["torches","Torch"],["rope (25ft)","Rope"],["chain (10ft)","Chain, 10ft"],["chains (10ft)","Chain, 10ft"],["chains","Chain, 10ft"],["chain","Chain, 10ft"],["pole (10ft)","Pole, 10ft"],["pole","Pole, 10ft"],["plate","Plate Mail"],["simple instrument (pipes, lute, etc.)","Simple Instruments (Pipes, Lute, etc.)"],["boltcutters","Bolt Cutters"],["tent (fits 2)","Tent"]]);
+// GEAR_ALIASES and spellNameFromGrant are the resolver's own (module/gear-data.js).
+// A grant can arrive HTML-escaped, so it's decoded before the spell test.
 // decode &amp; LAST so a literal "&amp;#039;" doesn't double-unescape into "'".
 const decode = (s) => String(s).replace(/&#0?39;/g,"'").replace(/&apos;/g,"'").replace(/&amp;/g,"&");
-const spell = (n) => { const s=decode(n).trim(); const m=s.match(/^spellbook\s*\((.+)\)$/i)||s.match(/^scroll\s*\((.+)\)$/i)||s.match(/^(.+?)\s+spellbook$/i); return m?m[1]:null; };
-const norm = (n) => { if(n==null) return null; if(spell(n)) return null; const raw=decode(n).trim(); return (GEAR_ALIASES.get(raw.toLowerCase())??raw).toLowerCase(); };
+const norm = (n) => { if(n==null) return null; if(spellNameFromGrant(decode(n))) return null; const raw=decode(n).trim(); return (GEAR_ALIASES.get(raw.toLowerCase())??raw).toLowerCase(); };
 
 // keep       = names a NON-background consumer references (marketplace, hireling, default gear, alias targets).
 // bgSources  = name -> the distinct backgrounds that grant it. "Special" == granted by exactly ONE

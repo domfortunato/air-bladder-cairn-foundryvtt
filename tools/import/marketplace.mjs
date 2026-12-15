@@ -59,8 +59,11 @@
  *
  * Game text: CC BY-SA 4.0, Yochai Gal (attribution required; see README).
  *
- * buildGearItem + ALIASES here are byte-identical to module/gear.js — Node can't
- * import that browser module across the ESM/CJS boundary. KEEP THEM IN SYNC.
+ * buildGearItem and GEAR_ALIASES come from module/gear-data.js, the same code
+ * the system runs. They used to be hand-kept copies, on the belief that Node
+ * couldn't import the browser module; it can import gear-data.js, which has no
+ * Foundry in it (module/gear.js still can't be imported, because of what it
+ * imports).
  */
 
 import fs from "node:fs";
@@ -69,6 +72,7 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { packUuid } from "./uuid.mjs";
+import { GEAR_ALIASES, buildGearItem } from "../../module/gear-data.js";
 
 const require = createRequire(import.meta.url);
 const yaml = require("js-yaml");
@@ -85,36 +89,17 @@ const CATEGORY_ORDER = ["Weapons", "Armor", "Gear"];
 const CATEGORY_PACK = { Weapons: "weapons", Armor: "armor" };
 
 // Pool packs to resolve a catalog name against (dir names), in the same
-// precedence module/gear.js uses. market-goods is NOT here: shop-only goods are
-// referenced by explicit documentCollection, never resolved by search.
+// precedence as CANONICAL_GEAR_PACKS (module/gear-data.js). market-goods is NOT
+// here: shop-only goods are referenced by explicit documentCollection, never
+// resolved by search. That makes this a literal on purpose rather than the
+// resolver's list (tools/dev/ref-audit.mjs names it as deliberately different).
 // `background-items` belongs here for the same reason it belongs in
-// barebones.mjs POOL_PACKS: it is in module/gear.js CANONICAL_GEAR_PACKS, so a
+// barebones.mjs POOL_PACKS: it is in CANONICAL_GEAR_PACKS, so a
 // scan that omits it can conclude an item is absent when it is merely
 // consolidated, and author a near-duplicate. No shop row currently names a
 // background-only item (that is what makes one "background-only"), so this
 // changes nothing today — it keeps the mirror honest for when one does.
 const CANONICAL = ["expeditionary-gear", "tools", "trinkets", "weapons", "armor", "background-items"];
-
-// ---- KEEP IN SYNC with module/gear.js GEAR_ALIASES ----
-const ALIASES = new Map([
-  ["lockpick", "Lockpicks"],
-  ["hand drill", "Hand-Drill"],
-  ["torches", "Torch"],
-  ["rope (25ft)", "Rope"],
-  ["chain (10ft)", "Chain, 10ft"],
-  ["chains (10ft)", "Chain, 10ft"],
-  ["chains", "Chain, 10ft"],
-  ["chain", "Chain, 10ft"],
-  ["pole (10ft)", "Pole, 10ft"],
-  ["pole", "Pole, 10ft"],
-  ["plate", "Plate Mail"],
-  ["simple instrument (pipes, lute, etc.)", "Simple Instruments (Pipes, Lute, etc.)"],
-  ["boltcutters", "Bolt Cutters"],
-  // The shop's tent IS the pool's tent: the barebones item is already
-  // bulky with "fits 2" as its description. Without this the shop cannot see
-  // it and authors a second, identical tent as a market-only good.
-  ["tent (fits 2)", "Tent"],
-]);
 
 /* -------------------------------------------------------- the SRD catalog */
 
@@ -263,44 +248,6 @@ const buildCatalog = async () => {
   return new Map([["Weapons", weapons], ["Armor", armor], ["Gear", gear]]);
 };
 
-// ---- author-time inference: byte-identical to module/gear.js buildGearItem ----
-const buildGearItem = (g) => {
-  const tags = g.tags ?? [];
-  const lower = tags.map((t) => String(t).toLowerCase());
-  const damageTag = tags.find((t) => /^\s*\d*d\d+(\s*\+\s*\d*d\d+)*\s*$/i.test(String(t)));
-  const armorTag = tags.find((t) => /armor/i.test(String(t)));
-
-  let usesMax = g.uses ?? g.maxCharges ?? g.charges ?? 0;
-  let usesValue = g.uses ?? g.charges ?? usesMax;
-  if (!usesMax) {
-    const m = String(g.description ?? "").match(/\b(\d+)\s+uses?\b/i);
-    if (m) { usesMax = Number(m[1]); usesValue = usesMax; }
-  }
-
-  const system = {
-    description: g.description ?? "",
-    weightless: lower.includes("petty"),
-    bulky: lower.includes("bulky"),
-    equipped: false,
-    cost: g.cost ?? 0,
-    quantity: 1,
-    uses: { value: usesValue, max: usesMax },
-  };
-
-  let type = "item";
-  if (damageTag) {
-    type = "weapon";
-    system.damageFormula = String(damageTag).trim();
-    system.criticalDamage = "";
-    system.blast = lower.includes("blast");
-  } else if (armorTag) {
-    type = "armor";
-    const n = parseInt(String(armorTag), 10);
-    system.armor = Number.isNaN(n) ? 1 : n;
-  }
-  return { name: g.name, type, system };
-};
-
 // ---- YAML helpers ----
 // Quote a scalar unless it is a plain, safe bareword.
 const y = (s) => {
@@ -333,7 +280,7 @@ for (const pack of CANONICAL) {
 /** Resolve a catalog name to a pool item, honouring aliases + a category's
  *  preferred pack. Returns {name, pack, id, file} or null. */
 const resolvePool = (rawName, category) => {
-  const canonical = ALIASES.get(String(rawName).trim().toLowerCase()) ?? rawName;
+  const canonical = GEAR_ALIASES.get(String(rawName).trim().toLowerCase()) ?? rawName;
   const hit = poolByName.get(String(canonical).toLowerCase());
   if (!hit) return null;
   const pref = CATEGORY_PACK[category];
@@ -388,7 +335,9 @@ const authorMarketItem = (entry) => {
   const item = buildGearItem({ ...entry, description });
   const pack = item.type === "weapon" ? "weapons" : item.type === "armor" ? "armor" : "market-goods";
   const id = idFor(`air-bladder-market:${item.name}`);
-  authored.push({ ...item, id, pack });
+  // Not `...item`: buildGearItem also returns an `img`, and the YAML writes the
+  // generic bag whatever it says, so it isn't carried.
+  authored.push({ name: item.name, type: item.type, system: item.system, id, pack });
   return { id, pack };
 };
 

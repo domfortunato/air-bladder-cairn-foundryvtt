@@ -51,7 +51,7 @@
  * leaves Homunculus Nail's and Sponge Army's statblocks as description instead of
  * spawning Actors.
  *
- * This pack is deliberately NOT in module/gear.js CANONICAL_GEAR_PACKS: relics
+ * This pack is deliberately NOT in module/gear-data.js CANONICAL_GEAR_PACKS: relics
  * are Warden-placed, so no background, hireling or marketplace roll can ever
  * hand one out by name.
  */

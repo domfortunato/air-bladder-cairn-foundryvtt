@@ -24,7 +24,7 @@
  *     because two copies of one name is how grants start resolving at random.
  *   - src/packs/background-items/     ALSO the ONE spellbook, "Shield" (BECMI;
  *     the only granted spell Cairn lacks). "Spellbook (X)" grants resolve
- *     against SPELL_PACKS (module/gear.js), which names this pack for exactly
+ *     against SPELL_PACKS (module/gear-data.js), which names this pack for exactly
  *     that document. It lived in more-spellbooks until that pack was removed
  *     from the repo on 2026-09-14; same stable id, so nothing pointing at it
  *     by id moved. It could not live here before because armor ships a
@@ -54,6 +54,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { CANONICAL_GEAR_PACKS } from "../../module/gear-data.js";
 
 const require = createRequire(import.meta.url);
 const YAML = require("js-yaml");
@@ -371,7 +372,10 @@ const writeDoc = (dir, doc) => {
 // got wrong the first time. That is not hypothetical: the first cut wrote a
 // nonexistent icons/item.svg, and the rerun skipped its own stale files as
 // "already in the pool", leaving the bad path in place.
-const POOL_DIRS = ["expeditionary-gear", "tools", "trinkets", "weapons", "armor", "market-goods", "background-items"];
+// "The pool" is exactly what the resolver searches: CANONICAL_GEAR_PACKS
+// (module/gear-data.js), as directory names. This was a hand-kept copy of that
+// list, which nothing checked, until 2026-12-15.
+const POOL_DIRS = CANONICAL_GEAR_PACKS.map((p) => p.replace(/^air-bladder\./, ""));
 const foreignNames = new Set();
 for (const p of POOL_DIRS) {
   const dir = path.join(ROOT, "src", "packs", p);
@@ -409,7 +413,7 @@ for (const it of NEW_ITEMS) {
 }
 
 /* the Shield spellbook — in background-items beside the set's other one-off
-   grants (gear.js SPELL_PACKS names that pack for it) */
+   grants (gear-data.js SPELL_PACKS names that pack for it) */
 const spellDir = path.join(ROOT, "src", "packs", "background-items");
 // Same own-vs-foreign rule as the items: a FOREIGN Shield is respected, ours
 // is overwritten so a rerun can correct itself.

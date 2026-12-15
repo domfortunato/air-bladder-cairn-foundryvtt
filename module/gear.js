@@ -13,82 +13,28 @@ import { warmPackDocuments } from "./compendium.js";
  *
  * This is the resolve-time half. The author-time half (turning an inline
  * {name, tags, uses, ...} record into an item's type/system fields) is
- * `buildGearItem`, kept here too so the two halves stay in one place; the
- * tools/import/marketplace.mjs authoring script carries a byte-identical copy of
- * it and of the aliases (Node can't import this browser module across the
- * ESM/CJS boundary, so the copies are kept in sync by hand — see the note
- * there).
+ * `buildGearItem`, and it lives in gear-data.js, apart from resolveGearItem,
+ * with the pack lists, the aliases and the two spell-grant parsers. That file
+ * has no Foundry in it, so the importers and audits under tools/ import it
+ * directly rather than keeping copies. This file re-exports all six names, so
+ * nothing that imports them from here had to change.
  *
- * Nothing here touches Foundry globals at module load; `game`/`foundry` are read
- * only inside resolveGearItem's body.
+ * This file can't be imported in Node itself. Nothing in it reads a Foundry
+ * global at load (they're read inside function bodies), but glog.js and
+ * utils.js import settings.js, which loads config.js (it writes CONFIG) and
+ * settings-menus.js (it reads `foundry` at load).
  */
 
-import { iconForItem, SPELLSCROLL_ICON, SPELLBOOK_ICON } from "./icons.js";
+import { SPELLSCROLL_ICON, SPELLBOOK_ICON } from "./icons.js";
+import { CANONICAL_GEAR_PACKS, SPELL_PACKS, GEAR_ALIASES, spellNameFromGrant, isScrollGrant } from "./gear-data.js";
 import { glogEnabled, grimoiresEnabled, GLOG_PACK, GLOG_SPELL_PACKS, GLOG_NAME_ALIASES } from "./glog.js";
 import { isBulky, isShield, handsFullHack, concealmentWhisper } from "./utils.js";
 import { lightSource, lightSourceKey } from "./light-sources.js";
 import { t, speakerDisplayName, MONSTER_ITEM_NAMESPACES, ITEM_NAMESPACES } from "./i18n-content.js";
 
-// Packs searched to resolve a gear name, in precedence order — an earlier pack
-// wins a name collision. Spellbook packs are separate (spell grants route there).
-//
-// `market-goods` is last and is still a full member: it holds real gear that only
-// the shop happened to stock (a Sedative, a Sewing Kit), and a background that
-// grants one must resolve it. Leaving it out silently split the pool in two — the
-// importer saw those items and skipped authoring them, while this list could not
-// reach them, so the grant resolved to nothing. Any pack an importer counts as
-// "already in the pool" MUST be listed here.
-export const CANONICAL_GEAR_PACKS = [
-  "air-bladder.expeditionary-gear",
-  "air-bladder.tools",
-  // Holds Lodestone, moved here 2026-07-29 when the one-item `extra` pack was
-  // retired -- so the three backgrounds that grant it by name still resolve.
-  "air-bladder.trinkets",
-  "air-bladder.weapons",
-  "air-bladder.armor",
-  "air-bladder.market-goods",
-  // The distinctive one-off items each background grants (Alchemical Sigils,
-  // Catring, …), consolidated out of the type packs by tools/import/background-items.mjs.
-  // Last in precedence: every name here is unique, so ordering is belt-and-braces.
-  "air-bladder.background-items",
-];
-
-/**
- * Where a by-NAME spell grant ("Spellbook (Shield)") resolves: the canon
- * spellbooks, then the background-items pack, which holds the ONE granted
- * spell Cairn lacks — the class backgrounds' Shield (BECMI). It lived in the
- * More Spellbooks pack until 2026-09-14, when that pack was REMOVED from the
- * repo (user ruling: "including it was a mistake" — 217 non-SRD spells from
- * cairnrpg.com's extended list, none of them GLOG-worded, and two thirds of
- * the GLOG random pool by accident). The spell branch of resolveGearItem
- * filters the index by TYPE, so a background-items ITEM sharing a spell's
- * name can never answer a spellbook grant.
- */
-export const SPELL_PACKS = ["air-bladder.spellbooks", "air-bladder.background-items"];
-
-// Genuine spelling variants — NOT mere casing (the resolver is already
-// case-insensitive). Key: lowercased grant spelling → canonical pack item name.
-export const GEAR_ALIASES = new Map([
-  ["lockpick", "Lockpicks"],
-  ["hand drill", "Hand-Drill"],
-  ["torches", "Torch"],
-  ["rope (25ft)", "Rope"],
-  ["chain (10ft)", "Chain, 10ft"],
-  ["chains (10ft)", "Chain, 10ft"],
-  ["chains", "Chain, 10ft"],
-  ["chain", "Chain, 10ft"],
-  ["pole (10ft)", "Pole, 10ft"],
-  ["pole", "Pole, 10ft"],
-  ["plate", "Plate Mail"],
-  // The pack item carries the SRD shop's plural spelling, pairing it with
-  // "Complex Instruments (Bagpipes, Fiddle, etc.)"; Jongleur grants the singular.
-  ["simple instrument (pipes, lute, etc.)", "Simple Instruments (Pipes, Lute, etc.)"],
-  ["boltcutters", "Bolt Cutters"],
-  // The shop's tent IS the pool's tent: the barebones item is already bulky
-  // with "fits 2" as its description. Without this the shop cannot see it and
-  // authors a second, identical tent as a market-only good.
-  ["tent (fits 2)", "Tent"],
-]);
+export {
+  CANONICAL_GEAR_PACKS, SPELL_PACKS, GEAR_ALIASES, spellNameFromGrant, isScrollGrant, buildGearItem,
+} from "./gear-data.js";
 
 /* -------------------------------------------------------------------------- */
 /*  What a granted item IS, for ordering it                                     */
@@ -660,28 +606,6 @@ export const orderGrantedItems = (items) => {
 };
 
 /**
- * A grant may name a spell as "Spellbook (X)", "Scroll (X)", or "X Spellbook".
- * Return the bare spell name X (to resolve against SPELL_PACKS), else null.
- */
-export const spellNameFromGrant = (name) => {
-  const s = String(name).trim();
-  const m =
-    s.match(/^spellbook\s*\((.+)\)$/i) ||
-    s.match(/^scroll\s*\((.+)\)$/i) ||
-    s.match(/^(.+?)\s+spellbook$/i);
-  return m ? m[1].trim() : null;
-};
-
-/**
- * True when a grant names a SCROLL specifically ("Scroll (X)") rather than a book
- * ("Spellbook (X)", "X Spellbook"). Both route to the same spell in the spellbook
- * packs, but a scroll must resolve to a single-use petty item, a book to the
- * slot-taking spellbook — spellNameFromGrant deliberately erases that difference,
- * so resolveGearItem consults this to decide which to build.
- */
-export const isScrollGrant = (name) => /^scroll\s*\(.+\)$/i.test(String(name).trim());
-
-/**
  * A single-use petty scroll built from a resolved spellbook document: the SAME
  * spellbook type with `scroll` ticked, the spell's own text as its description, and
  * stored under the bare spell name — the inventory row adds the "Spellscroll — "
@@ -713,55 +637,6 @@ export const spellScrollItem = (book, { quantity = 1, uses } = {}) => ({
     uses: { value: uses ?? 1, max: 1 },
   },
 });
-
-/**
- * Author-time inference: map an inline {name, tags, uses/charges, description,
- * cost} record to an item's {type, system}. The one place tag→field inference
- * lives. Rules:
- *   - a whole-string dice tag (d6, d8, d6+d6, 2d6) → weapon + damageFormula
- *   - an "N Armor" tag                             → armor + system.armor = N
- *   - "petty" → weightless, "bulky" → bulky, "blast" → blast (weapons)
- *   - uses / charges / maxCharges → uses{value,max}; else lift "N use(s)" from prose
- * Weapon wins over armor when a record carries both (e.g. a bow tagged 1 Armor).
- */
-export const buildGearItem = (g) => {
-  const tags = g.tags ?? [];
-  const lower = tags.map((t) => String(t).toLowerCase());
-  const damageTag = tags.find((t) => /^\s*\d*d\d+(\s*\+\s*\d*d\d+)*\s*$/i.test(String(t)));
-  const armorTag = tags.find((t) => /armor/i.test(String(t)));
-
-  // "charges" is the relabelled "uses" field (relic-style items); fold either
-  // spelling into uses. A structured count always beats a prose one.
-  let usesMax = g.uses ?? g.maxCharges ?? g.charges ?? 0;
-  let usesValue = g.uses ?? g.charges ?? usesMax;
-  if (!usesMax) {
-    const m = String(g.description ?? "").match(/\b(\d+)\s+uses?\b/i);
-    if (m) { usesMax = Number(m[1]); usesValue = usesMax; }
-  }
-
-  const system = {
-    description: g.description ?? "",
-    weightless: lower.includes("petty"),
-    bulky: lower.includes("bulky"),
-    equipped: false,
-    cost: g.cost ?? 0,
-    quantity: 1,
-    uses: { value: usesValue, max: usesMax },
-  };
-
-  let type = "item";
-  if (damageTag) {
-    type = "weapon";
-    system.damageFormula = String(damageTag).trim();
-    system.criticalDamage = "";
-    system.blast = lower.includes("blast");
-  } else if (armorTag) {
-    type = "armor";
-    const n = parseInt(String(armorTag), 10);
-    system.armor = Number.isNaN(n) ? 1 : n;
-  }
-  return { name: g.name, type, img: iconForItem(type, g.name), system };
-};
 
 /**
  * Resolve-time: find a gear item by name across the canonical packs
