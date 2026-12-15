@@ -87,7 +87,7 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
 - **Every item action is on the change log** (2026-11-21, user ask: "All actions on
   inventory items, including breaking and unbreaking them, should show in the chat log";
   the user's pick, all but a drag-reorder and a description save). REVERSES review #13's
-  exclusion of equipped and renames. `AUDIT_ITEM_FLAGS` (actor.js): broken, equipped
+  exclusion of equipped and renames. `AUDIT_ITEM_FLAGS` (change-log.js): broken, equipped
   (the hand and the three Equip badges: shield, light, book), bound (Transmute), bulky,
   weightless (the Petty box), shield; plus
   `rename` lines. ONE `itemAuditOf` / `itemAuditEntries` pair serves both item seams

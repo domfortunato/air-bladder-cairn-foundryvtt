@@ -29,7 +29,7 @@ git grep -n "_prepareContext" -- module/
 
 `system.json` names exactly one JavaScript file, `module/cairn.js`. Everything
 that runs in the browser is reachable from that file's imports; nothing else in
-the repository executes at all. It imports 33 of the system's 49 JavaScript
+the repository executes at all. It imports 34 of the system's 50 JavaScript
 files statically (one more, `weather-log.js`, through `import()`),
 registers the document classes, sheets and settings, subscribes to 21 named
 hooks (20 of Foundry's and one of its own) and one socket channel, and then
@@ -46,7 +46,7 @@ and a set of feature files that mostly do not know about each other.
 | `module/`, physical lines | **~45,000** |
 | `module/`, code lines | **~18,900** |
 | Comment and blank share | **~58%** |
-| JavaScript files | 49 |
+| JavaScript files | 50 |
 | Handlebars templates | 34 files, ~3,900 lines |
 | Stylesheet | 1 file, ~6,000 lines |
 | Compendium source documents | ~1,140 YAML files across 29 packs |
@@ -117,7 +117,7 @@ Two traps recorded in the code and worth carrying into any new work:
 
 ## The import graph, in tiers
 
-Sorting the 49 files by the longest chain of internal imports beneath each one
+Sorting the 50 files by the longest chain of internal imports beneath each one
 gives this. Tier says **how much has to exist before a file can load** — not how
 complicated it is. `table-banner.js` sits at tier 9 and is 116 lines of code.
 
@@ -125,7 +125,7 @@ complicated it is. `table-banner.js` sits at tier 9 and is 116 lines of code.
 |---|---|
 | **0** — no internal imports at all | `actor/tab-rail.js`, `art-paths.js`, `compendium.js`, `config.js`, `i18n-content.js`, `icons.js`, `light-sources.js`, `settings-menus.js`, `welcome-data.js` |
 | **1** | `settings.js`, `data-models.js`, `gear-data.js` |
-| **2** | `utils.js`, `connections.js`, `portraits.js`, `welcome.js` |
+| **2** | `utils.js`, `connections.js`, `portraits.js`, `welcome.js`, `change-log.js` |
 | **3** | `art-picker.js`, `combat.js`, `game-time.js`, `glog.js` |
 | **4** | `calendar-events.js`, `gear.js` |
 | **5** | `grimoire.js`, `item/item.js`, `macros.js`, `marketplace.js`, `party-pile.js`, `vald-calendar.js`, `weather-log.js` |
@@ -147,8 +147,8 @@ learning:
 
 | Imported by | File | What it is |
 |---|---|---|
-| 27 | `i18n-content.js` | the content-translation overlay; every displayed name goes through it |
-| 25 | `settings.js` | every behavioural switch, the scope every document flag is filed under (`FLAG_SCOPE`), and the Omen and traits gates the sheet and its printed page share (`omenVisible`, `traitsVisible`) |
+| 28 | `i18n-content.js` | the content-translation overlay; every displayed name goes through it |
+| 26 | `settings.js` | every behavioural switch, the scope every document flag is filed under (`FLAG_SCOPE`), and the Omen and traits gates the sheet and its printed page share (`omenVisible`, `traitsVisible`) |
 | 22 | `utils.js` | dice formulas, damage helpers, the Attack window and the "which one?" picker |
 | 14 | `gear.js` | gear resolution, loadout order, capacity verdicts, and what's in hand: held shields, lights and books, Hands full, lighting and its chat card; and what a Grimoire is (`isGrimoireBook`) |
 | 13 | `compendium.js` | every lookup into a compendium pack |
@@ -186,7 +186,7 @@ Six things carry roughly half the logic, and nothing routes around them.
 
 2. **`module/settings.js` — the switches.** 59 setting registrations, grouped
    into four submenus by one declaration (`SETTING_GROUPS`) that both the
-   registration code and the tests read. Twenty-five files import it. If a
+   registration code and the tests read. Twenty-six files import it. If a
    behaviour has an "unless the Warden turned it off" clause, it is here.
 
 3. **`module/data-models.js` — what a document *is*.** Nine schema classes over
@@ -198,7 +198,11 @@ Six things carry roughly half the logic, and nothing routes around them.
    derived data, the rename that follows an actor onto its placed tokens, and
    the role switchboard that replaces Foundry's Create Actor dialog. This is
    where Foundry's document model has to be understood properly rather than
-   worked around.
+   worked around. The change log is the Actor's too: since 2026-12-15 its
+   tables, card and posters sit in `change-log.js`, and the Actor's update
+   and descendant-document overrides call them, in the order they always
+   have. The only other file that imports it is the boot file, for its chat
+   hook.
 
 5. **`module/actor/actor-sheet.js` — the actor sheet.** 2,580 code lines,
    about 14% of all the logic in the system, in one class, and since

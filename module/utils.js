@@ -1604,8 +1604,8 @@ export const localizeD20Card = (message, html) => {
  * the chat-mode dropdown like any roll: a Spanish player pressing it put
  * "Dado del destino" in every English log. This docblock then called it "the
  * last stored card neither rebuilt per viewer nor read by exactly one person"
- * — and the change-log ledger (actor.js), whispered to the owners AND every
- * Warden, was exactly that for another day (review #30; rebuilt now via
+ * — and the change-log ledger (change-log.js), whispered to the owners AND
+ * every Warden, was exactly that for another day (review #30; rebuilt now via
  * `localizeChangeLogCard`). A sweep's closing claim is a copy that drifts.
  */
 export const ROLL_FLAVOR_KEYS = { dieOfFate: "CAIRN.DieOfFate" };

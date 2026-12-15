@@ -4286,7 +4286,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    * derived here, not trusted from the row: only a type that carries `broken`,
    * never a Fatigue (canBreak). owned(), as Delete is. Since 2026-11-21 (user
    * ask) it asks first (`confirmBroken`, item.js, the item sheet's box too),
-   * and the write lands on the change log (actor.js) with its own line.
+   * and the write lands on the change log (change-log.js) with its own line.
    * @this {CairnActorSheet}
    */
   static async #onItemToggleBroken(event, target) {
@@ -5021,8 +5021,8 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     if (actor.system.deprived) return;
     if (!(await this._confirmAction("CAIRN.Rest", "CAIRN.RestTip", "CAIRN.RestConfirm"))) return;
     // abChangeLogAction names the button on the ledger card (whitelisted in
-    // actor.js AUDIT_ACTIONS) — otherwise a Rest reads exactly like a hand
-    // edit of HP.
+    // change-log.js AUDIT_ACTIONS) — otherwise a Rest reads exactly like a
+    // hand edit of HP.
     await actor.update({ "system.hp.value": actor.system.hp.max }, { abChangeLogAction: "CAIRN.Rest" });
   }
 

@@ -832,7 +832,7 @@ export class CairnItem extends Item {
    * The diff that spends ONE use of this item — the row's − control's own
    * arithmetic, in one copy. It RETURNS the diff rather than writing it, so a
    * caller can also fold it into a parent's `items: [...]` write as one ledger
-   * card (the parent-update measurement recorded at `CairnActor._preUpdate`).
+   * card (the parent-update measurement recorded at `stashAudit`, change-log.js).
    * The ration-eating Rest did that until 2026-11-06; the − control writes it.
    *
    * Decrement; when the last use of a unit goes and another unit is to hand,

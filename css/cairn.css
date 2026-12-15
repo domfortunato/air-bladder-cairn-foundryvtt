@@ -2583,7 +2583,7 @@ textarea.omen-input {
     box-shadow: inset 3px 0 0 var(--ab-whisper-stripe);
 }
 
-/* The manual-change ledger card (whispered; CairnActor#postChangeLog). Colours
+/* The manual-change ledger card (whispered; change-log.js). Colours
    are inherited on purpose — the whisper surface above is the system's own in
    both schemes, and the ledger should read as chat, not as a status banner. */
 .chat-message .change-log .change-log-user {

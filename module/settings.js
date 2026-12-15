@@ -916,7 +916,7 @@ export const registerSettings = () => {
 
   // The manual-change log: whisper a ledger card (to the actor's
   // owners/observers plus the Warden) whenever someone HAND-changes a tracked
-  // field or adds/removes an item — see CairnActor#postChangeLog for what
+  // field or adds/removes an item — see `ledgerOn` in change-log.js for what
   // counts as manual. Default ON (user ruling 2026-08-08: existing worlds
   // start logging on upgrade). No reload and no onChange: the posting sites
   // read it live, so the shipped "Toggle Change Log" macro takes effect on the

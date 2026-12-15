@@ -1,5 +1,6 @@
 // Import Modules
-import { CairnActor, localizeStatusCard, localizeChangeLogCard } from "./actor/actor.js";
+import { CairnActor, localizeStatusCard } from "./actor/actor.js";
+import { localizeChangeLogCard } from "./change-log.js";
 import { CairnActorSheet } from "./actor/actor-sheet.js";
 import { CairnItem, registerSpellscrollTypeOption } from "./item/item.js";
 import { CairnItemSheet } from "./item/item-sheet.js";
@@ -2677,7 +2678,7 @@ Hooks.on("renderChatMessageHTML", (message, html, data) => {
   // (review #27; the class review #26 fixed on the Dashboard's cards).
   localizeStatusCard(message, html);
   localizeEncounterQty(message, html);
-  // The change-log ledger (module/actor/actor.js): whispered to owners AND
+  // The change-log ledger (module/change-log.js): whispered to owners AND
   // Wardens, so it has readers in every language at the table (review #30).
   localizeChangeLogCard(message, html);
   // The light card (module/gear.js): the same class, the sentence rebuilt
