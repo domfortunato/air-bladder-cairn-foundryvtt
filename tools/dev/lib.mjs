@@ -644,6 +644,122 @@ export function watchErrors(page) {
 }
 
 /**
+ * One reporter for a probe's checks, so a probe stops defining its own: `ok`,
+ * `fail` and `check`, a report of the console errors watchErrors collected,
+ * and the exit code.
+ *
+ *   const report = createReport();
+ *   const { ok, fail, check } = report;
+ *   check(rows.length === 3, "the table shows three rows", `got ${rows.length}`);
+ *   ...
+ *   report.consoleErrors(errors);
+ *   await browser.close();
+ *   process.exit(report.done());
+ *
+ * THE PREFIXES ARE THE FLEET'S CONTRACT. readCounts in foundry-ops'
+ * scripts/fleet/fleet.mjs counts a line that starts with two spaces, `ok` and
+ * four spaces as a pass, and one that starts with two spaces, `FAIL` and two
+ * spaces as a fail. A probe that exits red without printing a FAIL line is
+ * classed a crash, as if it had died before it checked anything.
+ * tools/dev/report-self-test.mjs holds these lines to a copy of readCounts on
+ * every check:probes.
+ *
+ * Each shape is the one most probes already printed (measured 2026-12-15 over
+ * the 114 tools/dev/e2e-*.mjs). `ok` writes to stdout and `fail` to stderr.
+ * The label comes straight after the prefix, unpadded: 56 probes printed it
+ * that way, and the padded ones used seventeen widths between them. A detail
+ * goes two spaces after the label, the commonest shape that prints one (8
+ * probes), and an empty one prints nothing, so there's no trailing space.
+ * Unlike those 8, a detail of 0, false or null is printed: it's usually the
+ * value that was wrong.
+ *
+ * `check(cond, label, detail)` takes the condition FIRST, and refuses a label
+ * that isn't a string: it prints a FAIL line saying so, then throws a
+ * TypeError. Ten probes wrote their check condition first and ten wrote it
+ * label first, so a call in the other order is easy to write, and
+ * `check("label", cond)` would always pass, because the label is truthy. The
+ * FAIL line comes first so a probe that catches the throw (most legs sit in a
+ * try) still exits red. check returns whether it passed, and counts() gives
+ * the running totals, so a probe's own compare helper can wrap it.
+ *
+ * `consoleErrors(errors, where)` prints a FAIL line for each error, or one ok
+ * line when there are none; `where` names the client ("on Alice's client")
+ * when a probe drives two. 70 probes printed their console errors with no FAIL
+ * line, so a run that was red only for console errors was classed a crash. Of
+ * the 44 that printed one, 20 joined every error into one FAIL line with
+ * " | " (in several wordings) and 18 printed a line per error. The commonest
+ * single wording is the line per error, `console error: ` and then the error
+ * as watchErrors gave it (17 probes), and that's the one taken, so each error
+ * is counted and a pageerror's stack stays on the lines under it, the way it
+ * always printed.
+ * And 24 of the 44 printed an ok line when the console was clean, most often
+ * "zero console errors".
+ *
+ * Moving a probe onto it: the prefixes already match, but its padding, detail
+ * separator and failure counter may not, and a probe whose check took the
+ * label first needs every call turned round. A call that's missed throws,
+ * unless its condition happens to be a string.
+ */
+export function createReport() {
+  let passed = 0;
+  let failed = 0;
+  const after = (detail) => (detail === undefined || detail === "" ? "" : `  ${detail}`);
+
+  const ok = (label, detail = "") => {
+    console.log(`  ok    ${label}${after(detail)}`);
+    passed++;
+  };
+  const fail = (label, detail = "") => {
+    console.error(`  FAIL  ${label}${after(detail)}`);
+    failed++;
+  };
+  const check = (cond, label, detail = "") => {
+    if (typeof label !== "string") {
+      const got = label === undefined ? "none" : label === null ? "null" : `the ${typeof label} ${String(label)}`;
+      const message = `check(cond, label, detail) takes the condition first, and its label has to be a string, but it got ${got}. Is it a check(label, cond) call?`;
+      fail(message);
+      throw new TypeError(message);
+    }
+    if (cond) ok(label, detail);
+    else fail(label, detail);
+    return Boolean(cond);
+  };
+  const consoleErrors = (errors, where = "") => {
+    const on = where ? ` ${where}` : "";
+    if (errors.length === 0) ok(`zero console errors${on}`);
+    for (const e of errors) fail(`console error${on}: ${e}`);
+    return errors.length === 0;
+  };
+  const counts = () => ({ passed, failed });
+
+  /**
+   * The exit code: 1 when any check failed, 0 when none did. Hand it to the
+   * process.exit the probe already calls after browser.close(). It doesn't
+   * exit by itself: every probe ends in a process.exit after browser.close(),
+   * and most close between their last check and that exit (some from a
+   * finally block), so an exit in here would skip the close. Six (kw-import,
+   * kw-guards, kw-traits, npc-split, portrait-categories, enc-damage) close
+   * first and check what they collected afterwards.
+   *
+   * It prints nothing, and that's deliberate. Any of readCounts' three summary
+   * shapes changes how the fleet classes a red: with any of them every red
+   * exit is a fail, and the first two shapes' numbers replace the count of ok
+   * and FAIL lines (the bare `PASS dev:x` line still leaves the count to
+   * them). That classification is foundry-ops' contract, so the summary line
+   * is held for a ruling. If the ruling is yes, it's this line, above the
+   * return, and report-self-test.mjs changes with it (each case's expected
+   * output gains the line, and its judge stops refusing a summary line):
+   *
+   *   console.log(`${failed ? "FAIL" : "PASS"} ${passed}/${passed + failed} checks on ${FOUNDRY_URL}`);
+   */
+  const done = () => {
+    return failed > 0 ? 1 : 0;
+  };
+
+  return { ok, fail, check, consoleErrors, counts, done };
+}
+
+/**
  * Choose the user on the join form, whichever form this build renders.
  *
  * TWO SHAPES (measured 2026-10-04, the 0.1.24 post-publish leg). 14.365 — CT

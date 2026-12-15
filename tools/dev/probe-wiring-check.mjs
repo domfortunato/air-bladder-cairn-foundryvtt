@@ -24,8 +24,9 @@
  * the fleet's own rule, the file-name rule (a dev: probe runs
  * e2e-<script name>.mjs), four rules over the probes' text, the import
  * check (every module export a probe reaches still exists, in
- * probe-imports.mjs, which reads module/ for those exports), and one rule
- * that holds module/'s own code: no stacked docblocks.
+ * probe-imports.mjs, which reads module/ for those exports), the probe
+ * reporter's self-test (report-self-test.mjs, run as a child process), and
+ * one rule that holds module/'s own code: no stacked docblocks.
  *
  * This is deliberately offline so it can never be the slow step.
  */
@@ -33,6 +34,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { spawnSync } from "node:child_process";
+import { execPath } from "node:process";
 import { checkProbeImports, probeImportsSelfTest } from "./probe-imports.mjs";
 
 const require = createRequire(import.meta.url);
@@ -45,6 +48,7 @@ const NOT_PROBES = new Map([
   ["lib.mjs", "shared harness (joinAsGM, watchErrors, VIEWPORT) — imported, never run"],
   ["unpause.mjs", "operational helper, run by hand after a server restart"],
   ["probe-imports.mjs", "this gate's import check (CRIT-5), imported by this file, never run on its own"],
+  ["report-self-test.mjs", "the probe reporter's self-test (PROBE-1), run by this gate as a child process; it drives lib.mjs's createReport offline and isn't a probe"],
 ]);
 
 const dir = path.join(ROOT, "tools", "dev");
@@ -316,6 +320,23 @@ const importSelfTest = probeImportsSelfTest();
 importSelfTest.length === 0
   ? ok("the import check's self-test catches every planted miss, reports a read of each kind it can't follow, and checks exactly what its clean fixture reads")
   : fail(`the import check's self-test failed, so the import check's result above can't be trusted:\n         ${importSelfTest.join("\n         ")}`);
+
+// THE PROBE REPORTER KEEPS ITS SHAPE (refactor survey PROBE-1, 2026-12-15).
+// createReport in lib.mjs prints the ok and FAIL lines the fleet counts and
+// hands back the exit code, so a bug in it flips both for every probe that
+// uses it, and a green fleet run can't show that. report-self-test.mjs drives
+// it with planted checks and judges what comes out against a copy of the
+// fleet's own counting (readCounts and runProbe's class rule in foundry-ops'
+// scripts/fleet/fleet.mjs). It runs as a child process because it runs its
+// cases as soon as it's loaded and sets process.exitCode, which would land on
+// this gate's own exit if it were imported. It gives each case a child of its
+// own, for a real exit code and real output streams, and it shows it can fail
+// before it runs them. Anything it prints apart from its ok lines is passed on
+// here, its stderr (the FAIL lines) first.
+const reportSelfTest = spawnSync(execPath, [path.join(dir, "report-self-test.mjs")], { encoding: "utf8", timeout: 120000 });
+reportSelfTest.status === 0
+  ? ok("the probe reporter's self-test passes: createReport's lines and exit codes match a copy of the fleet's counting, and its planted wrong results are refused")
+  : fail(`the probe reporter's self-test failed (exit ${reportSelfTest.status ?? reportSelfTest.signal ?? reportSelfTest.error?.message}), so a probe on createReport may print lines the fleet miscounts or exit with the wrong code:\n         ${`${reportSelfTest.stderr ?? ""}${reportSelfTest.stdout ?? ""}`.split(/\r?\n/).filter((l) => l.trim() && !/^ {2}ok {4}/.test(l)).join("\n         ")}`);
 
 // A DOCBLOCK SITS ON THE FUNCTION IT DESCRIBES. A `/** … */` with another
 // `/**` on the very next line describes nothing where it is. It's usually
