@@ -1994,6 +1994,113 @@ try {
   status.error = `${e.name}: ${e.message}`;
 }
 
+/* ---------------------------------------------------------------------------
+ * An ABILITY hazard's card is concealed, and attributed, as the HP card is.
+ *
+ * Refactor survey 2026-12-14, RULES-15: `_showDetails` (the HP card) and
+ * `_showAbilityDetails` (a Warden's hazard aimed at STR, DEX or WIL) each post
+ * their card with their own copy of the author, speaker, flags and whisper,
+ * and are about to share one poster. The concealment legs above are all on
+ * the HP pool and the damageSource leg reads an HP card, so nothing read the
+ * ability card's whisper or its source flag.
+ *
+ * WIL, and 2 off 10, so the pool doesn't reach 0: a zeroed pool also posts a
+ * status bar, and that has its own concealment, read elsewhere. The hidden
+ * token then takes an HP hit too, and the two cards' whispers must match:
+ * that is "the same rule", read off the HP card rather than restated. The
+ * VISIBLE token is the control: whispering every card would pass the hidden
+ * legs, and it must not be whispered. Every card is the leg's own by id
+ * difference; the fixtures are stamped and removed from the finally.
+ * ------------------------------------------------------------------------- */
+const abilityCard = { ran: false };
+try {
+  Object.assign(abilityCard, await page.evaluate(async () => {
+    const ActorImpl = CONFIG.Actor.documentClass;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const { Damage } = await import("/systems/air-bladder/module/damage.js");
+    const r = { ran: true };
+    const stamp = { "air-bladder": { probeFixture: "e2e-encumbered-damage" } };
+    const made = { actors: [], sceneId: null, tokenIds: [] };
+    const before = new Set(game.messages.map((m) => m.id));
+    try {
+      // concealmentWhisper answers null (public) when every user may be told
+      // the name, so a world of Wardens alone would make the hidden legs fail
+      // for a reason that isn't the code.
+      r.hasPlayer = game.users.some((u) => !u.isGM);
+      r.gmIds = game.users.filter((u) => u.isGM).map((u) => u.id).sort();
+      const scene = await Scene.create({ name: "ZZ Ability Conceal Scene", width: 1000, height: 1000, flags: stamp });
+      made.sceneId = scene.id;
+      const mk = async (name, hidden, x) => {
+        const a = await ActorImpl.create({
+          name, type: "npc", flags: stamp,
+          system: {
+            role: "monster", hp: { value: 4, max: 4 }, armor: 0,
+            abilities: { STR: { value: 10, max: 10 }, WIL: { value: 10, max: 10 } },
+          },
+        });
+        made.actors.push(a.id);
+        const [t] = await scene.createEmbeddedDocuments("Token", [{ name, actorId: a.id, x, y: 100, hidden }]);
+        made.tokenIds.push(t.id);
+        return t;
+      };
+      const hid = await mk("ZZ Hidden Ability Foe", true, 100);
+      const vis = await mk("ZZ Open Ability Foe", false, 300);
+      r.preHidden = hid.hidden === true;
+      r.preVisible = vis.hidden === false;
+      // The shape the Apply control builds for a named Warden hazard
+      // (applyDamageCard), so the per-viewer rebuild renders it as in play.
+      const source = (tag) => ({
+        sourceMessage: null, token: null, actor: null, alias: "", weapon: "", unarmed: false,
+        isHazard: true, hazard: `ZZ Ability Probe ${tag} ${foundry.utils.randomID(6)}`,
+      });
+      const hidSrc = source("hidden");
+      const visSrc = source("open");
+      r.hidSrc = hidSrc.hazard;
+      r.visSrc = visSrc.hazard;
+      const fresh = async (fn) => {
+        const seen = new Set(game.messages.map((m) => m.id));
+        await fn();
+        await sleep(600);
+        return game.messages.contents.filter((m) => !seen.has(m.id));
+      };
+      // Everything new that this token spoke (a status bar would be one), and
+      // of those the detail cards.
+      const read = (cards, tok) => {
+        const spoken = cards.filter((m) => m.speaker?.token === tok.id);
+        const own = spoken.filter((m) => m.getFlag("air-bladder", "damageCard"));
+        const card = own[0];
+        const parts = card?.getFlag("air-bladder", "damageCard") ?? null;
+        const src = card?.getFlag("air-bladder", "damageSource") ?? null;
+        return {
+          newCards: spoken.length, ownCards: own.length,
+          kind: parts?.kind ?? null, pool: parts?.pool ?? null, abl: parts?.abl ?? null, newAbl: parts?.newAbl ?? null,
+          whisper: Array.from(card?.whisper ?? []).sort(),
+          aliasIsToken: !!card && card.speaker?.alias === tok.name,
+          srcHazard: src?.hazard ?? null, srcIsHazard: src?.isHazard ?? null,
+        };
+      };
+      r.hidden = read(await fresh(() => Damage.applyToTargets([hid.id], 2, scene, hidSrc, "WIL")), hid);
+      r.hiddenWil = hid.actor?.system.abilities.WIL.value ?? null;
+      r.visible = read(await fresh(() => Damage.applyToTargets([vis.id], 2, scene, visSrc, "WIL")), vis);
+      r.visibleWil = vis.actor?.system.abilities.WIL.value ?? null;
+      r.hp = read(await fresh(() => Damage.applyToTargets([hid.id], 1, scene, hidSrc, "hp")), hid);
+    } catch (e) {
+      r.error = `${e.name}: ${e.message}`;
+    } finally {
+      const tokens = new Set(made.tokenIds);
+      const leftovers = game.messages.contents.filter((m) => !before.has(m.id) && tokens.has(m.speaker?.token));
+      // One failed delete must not skip the rest.
+      const drop = async (doc) => { try { await doc?.delete(); } catch { /* already gone */ } };
+      for (const card of leftovers) await drop(card);
+      await drop(game.scenes.get(made.sceneId));
+      for (const id of made.actors) await drop(game.actors.get(id));
+    }
+    return r;
+  }));
+} catch (e) {
+  abilityCard.error = `${e.name}: ${e.message}`;
+}
+
 const rebuilt = await (async () => {
   const alicePage = await browser.newPage({ viewport: VIEWPORT });
   await joinAs(alicePage, "Alice");
@@ -3074,6 +3181,34 @@ check("an unconcealed creature's cards stay public",
   `${status.visibleCardCount} card(s), none whispered=${status.visibleNoneWhispered}`);
 check("and Alice sees all of them", status.aliceSeesVisible === status.visibleCardCount,
   `${status.aliceSeesVisible}/${status.visibleCardCount} — knowing what happened to a creature on the board is not Warden-only`);
+
+/* An ABILITY hazard's card (refactor survey 2026-12-14, RULES-15): the same
+ * concealment and the same source flag as the HP card, read off its own poster. */
+console.log("\nan ability hazard's card is concealed and attributed like the HP card");
+const ab = abilityCard;
+check("the ability-card leg ran", ab.ran && !ab.error, ab.error ?? "");
+check("precondition: a player exists, one token hidden, one not", ab.hasPlayer && ab.preHidden && ab.preVisible,
+  `player=${ab.hasPlayer} hidden=${ab.preHidden} visible=${ab.preVisible} — with Wardens alone, concealmentWhisper posts publicly by design`);
+check("the hit lands on WIL, as ONE ability card",
+  ab.hidden?.newCards === 1 && ab.hidden.ownCards === 1 && ab.hidden.kind === "ability" && ab.hidden.pool === "WIL"
+  && ab.hidden.abl === 10 && ab.hidden.newAbl === 8 && ab.hiddenWil === 8,
+  `${JSON.stringify({ ...ab.hidden, whisper: undefined })} WIL now ${ab.hiddenWil} — not the HP card, and no status bar (the pool never reached 0)`);
+check("a hidden token's ability card is whispered to the GMs only",
+  ab.hidden?.whisper.length > 0 && JSON.stringify(ab.hidden.whisper) === JSON.stringify(ab.gmIds),
+  `whisper ${JSON.stringify(ab.hidden?.whisper)} vs GM ids ${JSON.stringify(ab.gmIds)}`);
+check("the same whisper as the HP card on that token",
+  ab.hp?.kind === "hp" && JSON.stringify(ab.hp.whisper) === JSON.stringify(ab.hidden?.whisper),
+  `HP card ${JSON.stringify(ab.hp?.whisper)} vs ability card ${JSON.stringify(ab.hidden?.whisper)} — one rule, concealmentWhisper`);
+check("the ability card is spoken as the hidden token", ab.hidden?.aliasIsToken === true,
+  "its header carries the token's name, so the whisper is the only thing keeping that name from every reader");
+check("the ability card carries the source it was handed",
+  ab.hidden?.srcIsHazard === true && ab.hidden.srcHazard === ab.hidSrc,
+  `damageSource.hazard "${ab.hidden?.srcHazard}" vs passed "${ab.hidSrc}"`);
+// THE CONTROL. Whispering every card would satisfy every hidden leg above.
+check("a visible token's ability card stays public, source and all",
+  ab.visible?.ownCards === 1 && ab.visible.kind === "ability" && ab.visibleWil === 8
+  && ab.visible.whisper.length === 0 && ab.visible.srcIsHazard === true && ab.visible.srcHazard === ab.visSrc,
+  `whisper ${JSON.stringify(ab.visible?.whisper)}, damageSource.hazard "${ab.visible?.srcHazard}" vs passed "${ab.visSrc}", WIL now ${ab.visibleWil}`);
 
 /* ---------------------------------------------------------------------------
  * FOUR MORE STORED CARDS REBUILT PER VIEWER — AND THE ONE THAT MUST NOT BE.

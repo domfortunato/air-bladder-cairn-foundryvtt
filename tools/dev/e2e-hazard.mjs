@@ -464,6 +464,84 @@ check("the dialect is read from the setting", builder.uiKhOff === "{1d6,1d6}kh"
   `shadowed off → "${builder.uiKhOff}", shadow deleted → true — no world write`);
 
 /* ---------------------------------------------------------------------------
+ * 3c. With the notation OFF, `+` is a SUM to the evaluator and the shield pool.
+ *
+ * Refactor survey 2026-12-14, RULES-4: the keep-highest rewrite ("dice notation
+ * overloads +") is spelled twice in utils.js, in `evaluateFormula` and in
+ * `shieldPoolFormula`, and is about to become one helper. Every probe leg
+ * that reaches them reads it with the notation ON; none read the OFF side,
+ * where both must leave a die-plus-die formula as written. So this calls the
+ * two functions directly, under the notation shadowed OFF and then ON.
+ *
+ * THE ON HALF IS THE CONTROL. A shadow that never reaches the code, or an
+ * assertion that can't tell a sum from keep-highest, gives the same answer
+ * both ways, and the dialect check below needs the two answers to differ.
+ * `d6 + d6` tells them apart on every roll: two dice of 1 or more always sum
+ * to more than the higher of them, so a total equal to the sum is never the
+ * keep-highest roll.
+ *
+ * The shadow forwards every argument and passes a document request through,
+ * as 3b's does, and writes nothing to the world. It is taken off in the
+ * finally, and the instance's own `get`, if it had one, is put back.
+ * ------------------------------------------------------------------------- */
+console.log("\nCairn's + is read only under the notation");
+const dialect = await page.evaluate(async () => {
+  const r = {};
+  const { evaluateFormula, shieldPoolFormula } = await import("/systems/air-bladder/module/utils.js");
+  const settings = game.settings;
+  const own = Object.getOwnPropertyDescriptor(settings, "get");
+  const origGet = settings.get.bind(settings);
+  r.worldValue = origGet("air-bladder", "use-cairn-dice-notation");
+  const read = async (value) => {
+    settings.get = (ns, key, ...rest) => rest[0]?.document
+      ? foundry.helpers.ClientSettings.prototype.get.call(game.settings, ns, key, ...rest)
+      : (ns === "air-bladder" && key === "use-cairn-dice-notation" ? value : origGet(ns, key, ...rest));
+    const roll = await evaluateFormula("d6 + d6", {});
+    const dice = roll.dice.map((d) => d.total);
+    return {
+      seen: settings.get("air-bladder", "use-cairn-dice-notation"),
+      formula: roll.formula,
+      pooled: roll.terms.some((t) => t instanceof foundry.dice.terms.PoolTerm),
+      dice, total: roll.total,
+      sum: dice.reduce((a, b) => a + b, 0),
+      high: Math.max(...dice),
+      shield: shieldPoolFormula("d6 + d8"),
+    };
+  };
+  try {
+    r.off = await read(false);
+    r.on = await read(true);
+  } catch (e) {
+    r.error = `${e.name}: ${e.message}`;
+  } finally {
+    if (own) Object.defineProperty(settings, "get", own);
+    else delete settings.get;
+  }
+  r.restored = Object.prototype.hasOwnProperty.call(settings, "get") === !!own
+    && settings.get("air-bladder", "use-cairn-dice-notation") === r.worldValue;
+  return r;
+});
+if (dialect.error) check("the notation-off leg ran", false, dialect.error);
+check("notation OFF: d6 + d6 is a sum to evaluateFormula",
+  dialect.off?.seen === false && !/kh/i.test(dialect.off.formula) && !dialect.off.pooled
+  && dialect.off.dice.length === 2 && dialect.off.total === dialect.off.sum,
+  `rolls "${dialect.off?.formula}", dice ${JSON.stringify(dialect.off?.dice)} → ${dialect.off?.total} (sum ${dialect.off?.sum}) — no kh, no pool`);
+check("notation OFF: the shield pool takes d6 + d8 as written",
+  dialect.off?.shield === "{d6 + d8,1d4}kh",
+  `"${dialect.off?.shield}" — the weapon's sum is one member beside the shield's d4`);
+check("notation ON: the same calls rewrite to keep-highest",
+  dialect.on?.seen === true && /kh/.test(dialect.on.formula) && dialect.on.pooled
+  && dialect.on.dice.length === 2 && dialect.on.total === dialect.on.high
+  && dialect.on.shield === "{d6,d8,1d4}kh",
+  `rolls "${dialect.on?.formula}", dice ${JSON.stringify(dialect.on?.dice)} → ${dialect.on?.total} (high ${dialect.on?.high}); shield "${dialect.on?.shield}"`);
+check("the shadow reaches both functions, and the leg can tell",
+  !!dialect.off && !!dialect.on && dialect.off.formula !== dialect.on.formula
+  && dialect.off.shield !== dialect.on.shield && dialect.off.total !== dialect.off.high,
+  "the OFF and ON answers differ for both functions, and the OFF total is not the higher die — a shadow that missed, or a check that can't tell a sum from keep-highest, would give one answer twice");
+check("the setting read is put back", dialect.restored === true,
+  `world value ${dialect.worldValue}, read again after the finally — no world write`);
+
+/* ---------------------------------------------------------------------------
  * 4. Where the damage LANDS.
  *
  * Each pool is driven by clicking the REAL Apply control on a real card, so the
