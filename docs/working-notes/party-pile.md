@@ -42,7 +42,9 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   copies only what the canonical pile lacks and deletes the extra only when all its
   ids are there. No drop from a compendium actor (`!actor.pack`). Pile is LINKED.
 - Unlimited capacity is `calcCurrentMaxSlots` returning Infinity; sheet prints
-  `slotsMaxLabel`. `party-pile.js` declares its own `FLAG_SCOPE` to avoid a cycle.
+  `slotsMaxLabel`. `party-pile.js` imports `FLAG_SCOPE` from `settings.js`, never
+  through `character-generator.js`'s re-export: that file imports `actor.js`,
+  which imports the pile, so it would close a cycle.
 - Explicit folder wins; only characters default to Party. **There is no
   `FOLDER_CREATE` permission** — use `Folder.canUserCreate(game.user)`. Verify a
   permission or key by grepping the client, never by guessing the name.

@@ -16,6 +16,28 @@ import { DEFAULT_RAIL_SIDE, placeEveryRail } from "./actor/tab-rail.js";
 export const SETTINGS_NS = "air-bladder";
 
 /**
+ * The scope every document flag this system writes is filed under.
+ *
+ * Foundry checks it: `getFlag`, `setFlag` and `unsetFlag` throw unless the
+ * scope is "core", "world", the system's id or an active module's
+ * (`getFlagScopes` in client/data/client-backend.mjs lists them; the throw is
+ * in common/abstract/document.mjs). So it's the system id, the same string as
+ * SETTINGS_NS. It's still a name of its own, because a flag call and a
+ * settings call are reaching into two different namespaces that happen to
+ * agree, and each should say which one it means.
+ *
+ * Import it rather than spelling the string out again: a flag written under
+ * one spelling and read under another is invisible until it's missing. Older
+ * code still writes "air-bladder" out in places. It lives here, beside
+ * SETTINGS_NS, because this file's only imports are config.js,
+ * settings-menus.js and actor/tab-rail.js, which import nothing, so any other
+ * file can import it without closing a cycle. character-generator.js
+ * re-exports it for the files that have always imported it from there, and for
+ * game.cairn.characterGenerator.
+ */
+export const FLAG_SCOPE = "air-bladder";
+
+/**
  * Is a switch on? The setting's value as a Boolean, and FALSE while it can't be
  * read yet.
  *

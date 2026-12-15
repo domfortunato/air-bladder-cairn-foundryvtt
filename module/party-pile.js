@@ -35,24 +35,12 @@ import { t } from "./i18n-content.js";
 import { itemSlotCost, formatCount, handOverData } from "./utils.js";
 import { isWardenJournal } from "./calendar-events.js";
 import { isGrimoireBook } from "./gear.js";
-
-/**
- * The flag scope, DECLARED HERE rather than imported, and that is the one piece
- * of duplication in this file.
- *
- * `actor.js` has to call `isDroppedPile` from `calcCurrentMaxSlots`, so this
- * module must sit BELOW it in the import graph. The usual home for `FLAG_SCOPE`
- * is `character-generator.js`, which imports `actor.js` at its first line — so
- * importing it from there would close a real cycle around a string. A cycle
- * whose only uses are inside function bodies very probably works; "very probably
- * works" is not a reason to add one.
- *
- * Safe to restate, because the value is settled: the system id is `air-bladder`,
- * the flag scope IS the id (`getFlagScopes()` returns it), and changing the id
- * was measured and CLOSED — it is not a rename, it is publishing a different
- * system.
- */
-const FLAG_SCOPE = "air-bladder";
+// From settings.js, never through character-generator.js's re-export:
+// actor.js calls `isDroppedPile` from `calcCurrentMaxSlots`, so this file has
+// to sit below actor.js in the import graph, and character-generator.js
+// imports actor.js. settings.js's own imports are three files that import
+// nothing, so there's no cycle.
+import { FLAG_SCOPE } from "./settings.js";
 
 /** The folder this system made for player characters. */
 const PARTY_FOLDER_FLAG = "partyFolder";

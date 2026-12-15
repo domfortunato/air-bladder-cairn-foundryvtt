@@ -1,6 +1,6 @@
 import { SETTINGS_NS } from "../settings.js";
 import { iconForItem, iconForTransport, containerClass, containerClassRole, containerClassSlots, CONTAINER_CLASSES, ICON_DIR } from "../icons.js";
-import { THING_ROLES, PERSON_ROLES, CONTAINER_LINE_ROLES, roleLabelKey } from "../data-models.js";
+import { THING_ROLES, PERSON_ROLES, NPC_ACTOR_TYPES, CONTAINER_LINE_ROLES, roleLabelKey } from "../data-models.js";
 import {
   atConnectionLimit, maxConnections, connectionsUiEnabled,
   connectedOwnershipShape, brokenOwnershipShape, keepOthersOwners, ownersGivenBy, OWNERSHIP_SYNC_FLAG,
@@ -931,7 +931,7 @@ export class CairnActor extends Actor {
     // all. Spreading into a new object replaces the REFERENCE instead, which is
     // the only one of the four that leaves the initial at `{default: 0}`.
     // The server still adds the creating user's OWNER entry after this.
-    if (["npc", "hireling"].includes(data.type)
+    if (NPC_ACTOR_TYPES.includes(data.type)
       && data.system?.role !== "monster"
       && data.ownership === undefined) {
       this._source.ownership = {
@@ -949,7 +949,7 @@ export class CairnActor extends Actor {
     // CONTAINER_LINE_ROLES role) — a hand-made npc is as often a monster,
     // and monsters keep mystery-man.
     const artRole = data.system?.role;
-    const isContainerish = ["npc", "hireling"].includes(data.type) && (data.system?.containerClass
+    const isContainerish = NPC_ACTOR_TYPES.includes(data.type) && (data.system?.containerClass
       || CONTAINER_LINE_ROLES.includes(artRole));
     // A Kind the table does not know (blank, or a Warden's own word) falls
     // back to NAME inference, whose last resort is the chest — "a bare
@@ -1524,7 +1524,7 @@ export class CairnActor extends Actor {
    * @returns {string|null}
    */
   get npcRole() {
-    if (["npc", "hireling"].includes(this.type)) return this.system?.role || "hireling";
+    if (NPC_ACTOR_TYPES.includes(this.type)) return this.system?.role || "hireling";
     return null;
   }
 
@@ -1859,7 +1859,7 @@ export class CairnActor extends Actor {
     // worse: the sheet would read "47 / 9999", which is not what unlimited means.
     if (isDroppedPile(this)) return Infinity;
     const override = this.system.slots ?? 0;
-    if (["npc", "hireling"].includes(this.type) && override > 0) return override;
+    if (NPC_ACTOR_TYPES.includes(this.type) && override > 0) return override;
     if (game.settings.get(SETTINGS_NS, "character-inventory-limit") && override > 0) return override;
     // Guarded like `_coinsPerSlot` (review #34 finding 77): a cleared box saves
     // null and a typed 0 saves 0, and either made `slotsUsed >= slotsMax` true
@@ -1999,7 +1999,7 @@ export class CairnActor extends Actor {
     // npc/hireling token defaults and the retired `container` type's re-art.)
     // So every concern dispatches from here, by type where it needs to, rather
     // than owning a hook of its own.
-    if (["npc", "hireling"].includes(this.type)) {
+    if (NPC_ACTOR_TYPES.includes(this.type)) {
       this.#applyNpcTokenDefaults(changed);
 
       // Typing a KNOWN Kind brings its defaults, exactly as picking its

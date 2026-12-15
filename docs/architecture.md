@@ -62,7 +62,7 @@ at least one token outside a comment, by a JavaScript tokenizer (acorn), so a
 `//` inside a string or a regex is not taken for a comment.
 
 **Do not size a job here with `wc -l`.** More than half of `module/` is prose.
-`connections.js` is 291 physical lines of which 76 are code; `compendium.js` is
+`connections.js` is 292 physical lines of which 77 are code; `compendium.js` is
 341 of which 88; `art-picker.js` is 617 of which 309. The ratio is not uniform,
 either, so scaling a page count by half is also wrong.
 
@@ -130,11 +130,10 @@ complicated it is. `art-picker.js` sits at tier 8 and is 309 lines of code.
 | **4** | `calendar-events.js`, `gear.js` |
 | **5** | `grimoire.js`, `item/item.js`, `macros.js`, `marketplace.js`, `party-pile.js`, `vald-calendar.js`, `weather-log.js` |
 | **6** | `actor/actor.js`, `item-offer.js`, `party-sheet.js`, `watch-clock.js` |
-| **7** | `character-generator.js` |
-| **8** | `art-picker.js`, `damage.js`, `encounters.js`, `faction-generator.js`, `kettlewright-import.js`, `monster-generator.js`, `take-over.js` |
-| **9** | `actor/actor-sheet.js`, `item/item-sheet.js`, `table-banner.js`, `warden-damage.js` |
-| **10** | `warden-dashboard.js` |
-| **11** | `cairn.js` |
+| **7** | `character-generator.js`, `damage.js` |
+| **8** | `art-picker.js`, `encounters.js`, `faction-generator.js`, `kettlewright-import.js`, `monster-generator.js`, `take-over.js`, `warden-damage.js` |
+| **9** | `actor/actor-sheet.js`, `item/item-sheet.js`, `table-banner.js`, `warden-dashboard.js` |
+| **10** | `cairn.js` |
 
 Measured over static `import` and `export … from`, in BOTH quote styles.
 Dynamic `import()` is left out, because it does not have to exist before a file
@@ -149,15 +148,15 @@ learning:
 | Imported by | File | What it is |
 |---|---|---|
 | 24 | `i18n-content.js` | the content-translation overlay; every displayed name goes through it |
+| 22 | `settings.js` | every behavioural switch, and the scope every document flag is filed under (`FLAG_SCOPE`) |
 | 20 | `utils.js` | dice formulas, damage helpers, the Attack window and the "which one?" picker |
-| 19 | `settings.js` | every behavioural switch |
 | 13 | `compendium.js` | every lookup into a compendium pack |
 | 13 | `gear.js` | gear resolution, loadout order, capacity verdicts, and what's in hand: held shields, lights and books, Hands full, lighting and its chat card; and what a Grimoire is (`isGrimoireBook`) |
-| 10 | `character-generator.js` | generation, and the helpers other features borrow from it |
+| 9 | `character-generator.js` | generation, and the helpers other features borrow from it |
+| 8 | `data-models.js` | the schemas, the named role lists (`NPC_ROLES` and its three subsets), each role's label key (`ROLE_LABEL_KEYS`) and the npc/hireling type pair (`NPC_ACTOR_TYPES`) |
 | 8 | `glog.js` | the GLoG hack's two switches (`glogEnabled`, `grimoiresEnabled`) and its conversion |
 | 8 | `icons.js` | the class-art table, and the Kind and role vocabulary the shop, generation and `mounts.mjs` share (`TRANSPORT_KINDS`, `ROLE_OF_KIND`, `KIND_OF_ROLE`) |
 | 7 | `config.js` | `CONFIG.Cairn`: the declared tables and dice tiers |
-| 7 | `data-models.js` | the schemas, the named role lists (`NPC_ROLES` and its three subsets) and each role's label key (`ROLE_LABEL_KEYS`) |
 | 7 | `item/item.js` | the Item document class |
 | 6 | `game-time.js` | watches and the calendar |
 
@@ -186,7 +185,7 @@ Six things carry roughly half the logic, and nothing routes around them.
 
 2. **`module/settings.js` — the switches.** 59 setting registrations, grouped
    into four submenus by one declaration (`SETTING_GROUPS`) that both the
-   registration code and the tests read. Nineteen files import it. If a
+   registration code and the tests read. Twenty-two files import it. If a
    behaviour has an "unless the Warden turned it off" clause, it is here.
 
 3. **`module/data-models.js` — what a document *is*.** Nine schema classes over

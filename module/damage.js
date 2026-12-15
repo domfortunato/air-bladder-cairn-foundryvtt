@@ -1,14 +1,7 @@
 import { findDeclaredTable, findCompendiumItem, resultText } from './compendium.js'
-import { SETTINGS_NS } from './settings.js'
+import { SETTINGS_NS, FLAG_SCOPE } from './settings.js'
 import { evaluateFormula, askDamageTargets, concealmentWhisper, d20CardBody, d20CardFlavor, combatOption, cairnSavePasses, windowIdOf } from './utils.js'
 import { postStatusCard } from './actor/actor.js'
-
-// The system's flag namespace, imported rather than re-declared: a second
-// "air-bladder" literal is a second thing that can drift, and a flag written
-// under one namespace and read under another is invisible until it is missing.
-// FLAG_SCOPE's home in character-generator.js is historical; nothing there
-// imports this file, so there is no cycle.
-import { FLAG_SCOPE } from './character-generator.js'
 
 /** Flag recording that a damage card's Apply control has already been used. */
 export const DAMAGE_APPLIED_FLAG = "damageApplied";

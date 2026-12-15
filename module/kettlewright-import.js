@@ -1,10 +1,10 @@
 import { resolveGearItem, buildGearItem, warmGearItems } from "./gear.js";
 import { resultText, findCompendiumItem, compendiumInfoFromString } from "./compendium.js";
-import { getBackgroundsFor, withGrantSource, randomPortraitPair, kettlewrightPortraitPath, backgroundGearSource, grantContainers, BAREBONES_KIT_SOURCE, FLAG_SCOPE } from "./character-generator.js";
+import { getBackgroundsFor, withGrantSource, randomPortraitPair, kettlewrightPortraitPath, backgroundGearSource, grantContainers, BAREBONES_KIT_SOURCE } from "./character-generator.js";
 import { CairnActor } from "./actor/actor.js";
 import { FATIGUE_NAME } from "./item/item.js";
 import { Cairn } from "./config.js";
-import { SETTINGS_NS } from "./settings.js";
+import { SETTINGS_NS, FLAG_SCOPE } from "./settings.js";
 import { t } from "./i18n-content.js";
 
 /**

@@ -10,17 +10,15 @@ import {
 import { containerClass, containerClassRole, iconForTransport, KIND_OF_ROLE, ROLE_OF_KIND, kindFromName } from "./icons.js";
 import { connectionHeadroom, maxConnections, connectedOwnershipShape, brokenOwnershipShape, keepOthersOwners,
   ownersGivenBy, OWNERSHIP_SYNC_FLAG } from "./connections.js";
-import { SETTINGS_NS } from "./settings.js";
+import { SETTINGS_NS, FLAG_SCOPE } from "./settings.js";
 import { glogEnabled, grimoiresEnabled, GLOG_SPELL_PACKS } from "./glog.js";
-import { PERSON_ROLES } from "./data-models.js";
+import { PERSON_ROLES, NPC_ACTOR_TYPES } from "./data-models.js";
 import { t, ORPHAN_PREFIX } from "./i18n-content.js";
 
-// Foundry validates a document flag's scope against real package ids, so flags
-// use the system id "air-bladder" (NOT the internal "cairn" JS/settings namespace,
-// which is fine for game.settings but is rejected by Document#getFlag/setFlag).
-/** Flag scope for grant provenance. Exported so other modules (the Kettlewright
- *  importer) tag and read the same namespace rather than hardcoding a copy. */
-export const FLAG_SCOPE = "air-bladder";
+// FLAG_SCOPE is declared in settings.js. It's re-exported from here because
+// the actor sheet and cairn.js import it from this file, and
+// game.cairn.characterGenerator is this file's namespace.
+export { FLAG_SCOPE };
 
 /**
  * HAND-BUILT: this actor was created as an EMPTY SHEET and its owner is filling
@@ -383,7 +381,7 @@ export const portraitCategoryFor = (actor) => {
   if (!actor) return null;
   if (actor.type === "character") return "pc";
   const role = actor.npcRole
-    ?? (["npc", "hireling"].includes(actor.type) ? (actor.system?.role || "npc") : null);
+    ?? (NPC_ACTOR_TYPES.includes(actor.type) ? (actor.system?.role || "npc") : null);
   if (role === "monster" || role === "companion") return role;
   return PERSON_ROLES.includes(role) ? "npc" : null;
 };

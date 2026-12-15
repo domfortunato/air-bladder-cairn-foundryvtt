@@ -57,12 +57,12 @@ import {
   SEASON_ICONS, seasonIconFor, currentSeason, setTodayWeather, requireWarden, displayYear, currentWatch,
 } from "./game-time.js";
 import { openValdCalendar, valdCalendarAvailable, promptSetWeather } from "./vald-calendar.js";
+import { FLAG_SCOPE } from "./settings.js";
 
-/** Flag namespace and the three card flags, all rebuilt per viewer — see
+/** The three card flags (under FLAG_SCOPE), all rebuilt per viewer — see
  *  `localizeDashboardCard` — plus the RECORD two of them carry beside their
  *  uuid (review #34 findings 232, 241): what was shown, and the name the table
  *  was drawn under, as they stood then. */
-const SCOPE = "air-bladder";
 const SET_CARD_FLAG = "dashboardSet";
 const SHOWN_CARD_FLAG = "dashboardShown";
 const SHOWN_RECORD_FLAG = "dashboardShownRecord";
@@ -429,7 +429,7 @@ const postTableDraw = async (name, messageMode) => {
       // rename does not relabel every past card for every viewer: the card is
       // a record of this draw. The combined-draw card snapshots its tables'
       // names the same way.
-      flags: { [SCOPE]: { [DRAW_CARD_FLAG]: table.uuid, [DRAW_NAME_FLAG]: table.name } },
+      flags: { [FLAG_SCOPE]: { [DRAW_CARD_FLAG]: table.uuid, [DRAW_NAME_FLAG]: table.name } },
     },
     messageOptions: { messageMode },
   });
@@ -551,7 +551,7 @@ const postSetDraw = async (labelKey, names, messageMode) => {
     // server sanitized on write; the title is a UI key. Nothing here is
     // player-authored, and every field is re-escaped on rebuild anyway.
     flags: {
-      [SCOPE]: {
+      [FLAG_SCOPE]: {
         [SET_CARD_FLAG]: {
           labelKey,
           rows: rows.map((r) => ({ tableName: r.tableName, source: r.source })),
@@ -776,7 +776,7 @@ export const localizeDashboardCard = (message, html) => {
     if (sender) sender.textContent = game.i18n.localize("CAIRN.Dashboard.Title");
   };
 
-  const set = message.getFlag(SCOPE, SET_CARD_FLAG);
+  const set = message.getFlag(FLAG_SCOPE, SET_CARD_FLAG);
   if (set?.rows?.length) {
     relabelSender();
     (async () => {
@@ -804,7 +804,7 @@ export const localizeDashboardCard = (message, html) => {
   // beneath were already swept by localizeTableResults; this is the header
   // and the one line under it. The count is read off the rendered rows, never
   // stored: the card's own `.table-results` is what was drawn.
-  const drawUuid = message.getFlag(SCOPE, DRAW_CARD_FLAG);
+  const drawUuid = message.getFlag(FLAG_SCOPE, DRAW_CARD_FLAG);
   if (drawUuid) {
     const relabel = (name) => {
       const label = labelForTable(name);
@@ -818,7 +818,7 @@ export const localizeDashboardCard = (message, html) => {
     };
     // The name it was DRAWN under (review #34 finding 241). Only a card
     // posted before the record existed reads the table as it is now.
-    const drawnName = message.getFlag(SCOPE, DRAW_NAME_FLAG);
+    const drawnName = message.getFlag(FLAG_SCOPE, DRAW_NAME_FLAG);
     if (typeof drawnName === "string") {
       relabel(drawnName);
       return;
@@ -831,7 +831,7 @@ export const localizeDashboardCard = (message, html) => {
     return;
   }
 
-  const uuid = message.getFlag(SCOPE, SHOWN_CARD_FLAG);
+  const uuid = message.getFlag(FLAG_SCOPE, SHOWN_CARD_FLAG);
   if (!uuid) return;
   relabelSender();
   (async () => {
@@ -839,7 +839,7 @@ export const localizeDashboardCard = (message, html) => {
     // so rows the Warden adds or rewrites afterwards stay off the copy in the
     // chat log. Only a card posted before the record existed reads the table
     // as it is now.
-    const record = message.getFlag(SCOPE, SHOWN_RECORD_FLAG);
+    const record = message.getFlag(FLAG_SCOPE, SHOWN_RECORD_FLAG);
     let shown = Array.isArray(record?.rows) ? record : null;
     if (!shown) {
       const table = await fromUuid(uuid);
@@ -908,7 +908,7 @@ const showTableToPlayers = async (name) => {
     // ...and the RECORD of what was shown (review #34 finding 232): the card
     // is "a copy in the chat log", so it is rebuilt from the rows as they
     // stood, not from the table as it is when someone scrolls back.
-    flags: { [SCOPE]: { [SHOWN_CARD_FLAG]: table.uuid, [SHOWN_RECORD_FLAG]: shown } },
+    flags: { [FLAG_SCOPE]: { [SHOWN_CARD_FLAG]: table.uuid, [SHOWN_RECORD_FLAG]: shown } },
   });
   ui.notifications.info("CAIRN.Notify.DashboardShown", { format: { name: labelForTable(table.name) } });
   return card;

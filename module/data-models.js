@@ -129,6 +129,25 @@ export const CONTAINER_LINE_ROLES = ["companion", ...THING_ROLES];
  */
 export const PERSON_ROLES = ["npc", "hireling"];
 
+/**
+ * The two Actor TYPES that share the npc model and sheet: a document whose
+ * `type` is npc or hireling. Not a role list. The `hireling` type is an alias
+ * of npc (see ACTOR_DATA_MODELS), and both carry a `system.role`.
+ *
+ * It holds the same two words as PERSON_ROLES today, and that's a coincidence
+ * of spelling, not one fact stated twice. PERSON_ROLES answers "is this
+ * somebody" about a role, and an npc-typed actor can be a monster or a cart;
+ * this answers "does it have the npc model" about a type. Either can change
+ * without the other, so a test on `.type` uses this and a test on a role uses
+ * PERSON_ROLES. Frozen, because it's a fact about what's registered, not a
+ * list anything should push to.
+ *
+ * The world migrations in cairn.js keep their own literal pair: a migration
+ * reads history, and a type added here later must not widen what an old one
+ * selects.
+ */
+export const NPC_ACTOR_TYPES = Object.freeze(["npc", "hireling"]);
+
 /* `KEEPER_ROLES` stood here and is GONE (2026-08-01, the flat graph). It listed
    the roles allowed to keep connections, and the flat rule leaves none: keeping
    is decided by TYPE — only a character keeps — so `CairnActor#canKeepConnected`

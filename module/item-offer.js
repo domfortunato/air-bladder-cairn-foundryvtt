@@ -50,8 +50,8 @@ import { FATIGUE_NAME } from "./item/item.js";
 import { findMatchingStack, capacityVerdict, slotsNeeded, landingNeed, isGrimoireBook } from "./gear.js";
 import { windowIdOf, isBulky, handOverData, serialBy } from "./utils.js";
 import { PERSON_ROLES, ITEM_DATA_MODELS } from "./data-models.js";
+import { FLAG_SCOPE } from "./settings.js";
 
-const SCOPE = "air-bladder";
 const FLAG = "itemOffer";
 // The item types this system registers, read once as this file loads, before
 // any init hook runs. cairn.js hands this same object to CONFIG.Item.dataModels,
@@ -488,7 +488,7 @@ export const createItemOffer = async (giver, item, target) => {
   const message = await foundry.documents.ChatMessage.implementation.create({
     speaker: foundry.documents.ChatMessage.implementation.getSpeaker({ actor: giver }),
     content: `<div class="cairn-offer-card">${esc(fallback)}</div>`,
-    flags: { [SCOPE]: { [FLAG]: flag } },
+    flags: { [FLAG_SCOPE]: { [FLAG]: flag } },
   });
   ui.notifications.info("CAIRN.Notify.OfferPosted", {
     format: { item: t(itemNamespaces(item.parent).nameNs, item.name), target: actorDisplayName(target) },
@@ -598,7 +598,7 @@ const offerNames = (message, offer) => {
  * @param {HTMLElement} html
  */
 export const bindOfferCard = (message, html) => {
-  const offer = message.getFlag(SCOPE, FLAG);
+  const offer = message.getFlag(FLAG_SCOPE, FLAG);
   if (!offer) return;
   const card = html.querySelector(".cairn-offer-card");
   if (!card) return;
@@ -682,7 +682,7 @@ const authorGives = (message, offer) => {
 };
 
 const onAcceptClick = async (message, { windowId } = {}) => {
-  const offer = message.getFlag(SCOPE, FLAG);
+  const offer = message.getFlag(FLAG_SCOPE, FLAG);
   if (!offer || offer.state !== "open") {
     ui.notifications.warn("CAIRN.Notify.OfferAnswered", { localize: true });
     return;
@@ -769,7 +769,7 @@ const onAcceptClick = async (message, { windowId } = {}) => {
 };
 
 const onDeclineClick = async (message) => {
-  const offer = message.getFlag(SCOPE, FLAG);
+  const offer = message.getFlag(FLAG_SCOPE, FLAG);
   if (!offer || offer.state !== "open") {
     ui.notifications.warn("CAIRN.Notify.OfferAnswered", { localize: true });
     return;
@@ -789,7 +789,7 @@ const onDeclineClick = async (message) => {
     // the card lies "stays with giver". The cross-client replication window
     // remains and is recorded with Cancel's as an accepted residual.
     if (offersInFlight.has(message.id)) return;
-    await message.setFlag(SCOPE, FLAG, { state: "declined" });
+    await message.setFlag(FLAG_SCOPE, FLAG, { state: "declined" });
     return;
   }
   if (!message.author?.active) {
@@ -802,11 +802,11 @@ const onDeclineClick = async (message) => {
 };
 
 const onCancelClick = async (message) => {
-  const offer = message.getFlag(SCOPE, FLAG);
+  const offer = message.getFlag(FLAG_SCOPE, FLAG);
   if (!offer || offer.state !== "open") return;
   if (!(game.user.isGM || message.isAuthor)) return;
   if (offersInFlight.has(message.id)) return;
-  await message.setFlag(SCOPE, FLAG, { state: "cancelled" });
+  await message.setFlag(FLAG_SCOPE, FLAG, { state: "cancelled" });
 };
 
 /* -------------------------------------------- */
@@ -903,7 +903,7 @@ const warnUnsettled = (message, names) =>
 const runLocalTransfer = async (message, consent) => {
   if (offersInFlight.has(message.id)) return;
   offersInFlight.set(message.id, game.user.id);
-  const offer = message.getFlag(SCOPE, FLAG);
+  const offer = message.getFlag(FLAG_SCOPE, FLAG);
   try {
     if (offer?.state !== "open") return;
     // The enforcement, beside the affordance in bindOfferCard (`authorGives`).
@@ -913,7 +913,7 @@ const runLocalTransfer = async (message, consent) => {
     const item = giver?.items.get(offer.itemId);
     const names = offerNames(message, offer);
     if (!item || (item.system.quantity ?? 1) < 1) {
-      await message.setFlag(SCOPE, FLAG, { state: "lapsed" });
+      await message.setFlag(FLAG_SCOPE, FLAG, { state: "lapsed" });
       ui.notifications.warn("CAIRN.Notify.OfferLapsed", { format: { item: names.item, giver: names.giver } });
       return;
     }
@@ -923,14 +923,14 @@ const runLocalTransfer = async (message, consent) => {
       ui.notifications.warn(REFUSAL_TOASTS.busy, { format: names });
       return;
     }
-    await message.setFlag(SCOPE, FLAG, { state: "accepted", acceptorUserId: game.user.id });
+    await message.setFlag(FLAG_SCOPE, FLAG, { state: "accepted", acceptorUserId: game.user.id });
     const created = await deliverItem(target, buildOfferItemData(item), consent);
     if (!created) {
-      await message.setFlag(SCOPE, FLAG, { state: "open", acceptorUserId: null });
+      await message.setFlag(FLAG_SCOPE, FLAG, { state: "open", acceptorUserId: null });
       ui.notifications.warn("CAIRN.Notify.OfferFailed", { localize: true });
       return;
     }
-    if (await removeGiverHalf(giver, offer.itemId)) await message.setFlag(SCOPE, FLAG, { settled: true });
+    if (await removeGiverHalf(giver, offer.itemId)) await message.setFlag(FLAG_SCOPE, FLAG, { settled: true });
     else warnUnsettled(message, names);
     ui.notifications.info("CAIRN.Notify.OfferTaken", { format: { item: names.item, target: names.target } });
   } finally {
@@ -959,7 +959,7 @@ export const handleOfferSocket = async (msg, senderId) => {
   if (msg.action === "offerAccept" || msg.action === "offerDecline") {
     // Requests land on the author's client — the one that can write the flag.
     if (!message?.isAuthor) return;
-    const offer = message.getFlag(SCOPE, FLAG);
+    const offer = message.getFlag(FLAG_SCOPE, FLAG);
     const sender = game.users.get(senderId);
     if (!offer || offer.state !== "open") {
       // Their OWN accept already landed — a duplicate, not a late rival.
@@ -977,7 +977,7 @@ export const handleOfferSocket = async (msg, senderId) => {
       return answer("offerRefused", msg.messageId, { reason: "notYours" }, senderId);
     }
     if (msg.action === "offerDecline") {
-      await message.setFlag(SCOPE, FLAG, { state: "declined" });
+      await message.setFlag(FLAG_SCOPE, FLAG, { state: "declined" });
       // The item on this line already went through the overlay and the actor
       // did not, which is how one sentence carried a translated item and an
       // untranslated owner (review #26). This runs on the GIVER's client, who
@@ -995,7 +995,7 @@ export const handleOfferSocket = async (msg, senderId) => {
       const giver = foundry.utils.fromUuidSync(offer.giverActorUuid);
       const item = giver?.items.get(offer.itemId);
       if (!item || (item.system.quantity ?? 1) < 1) {
-        await message.setFlag(SCOPE, FLAG, { state: "lapsed" });
+        await message.setFlag(FLAG_SCOPE, FLAG, { state: "lapsed" });
         return answer("offerRefused", msg.messageId, { reason: "lapsed" }, senderId);
       }
       // The row is there, but every unit of it is mid-hand-off on ANOTHER
@@ -1006,7 +1006,7 @@ export const handleOfferSocket = async (msg, senderId) => {
       if (!holdGiverUnit(message, offer, item)) {
         return answer("offerRefused", msg.messageId, { reason: "busy" }, senderId);
       }
-      await message.setFlag(SCOPE, FLAG, { state: "accepted", acceptorUserId: senderId });
+      await message.setFlag(FLAG_SCOPE, FLAG, { state: "accepted", acceptorUserId: senderId });
       answer("offerRelease", msg.messageId, { itemData: buildOfferItemData(item) }, senderId);
       released = true;
     } finally {
@@ -1023,7 +1023,7 @@ export const handleOfferSocket = async (msg, senderId) => {
     if (!message || message.author?.id !== senderId) return;
     const consent = pendingAccepts.get(msg.messageId);
     pendingAccepts.delete(msg.messageId);
-    const offer = message.getFlag(SCOPE, FLAG);
+    const offer = message.getFlag(FLAG_SCOPE, FLAG);
     const target = foundry.utils.fromUuidSync(offer?.targetActorUuid ?? "");
     const names = offerNames(message, offer ?? {});
     // A REFUSAL IS NOT AN ERROR. The delivery door refuses by design — a
@@ -1047,7 +1047,7 @@ export const handleOfferSocket = async (msg, senderId) => {
 
   if (msg.action === "offerDone" || msg.action === "offerFail") {
     if (!message?.isAuthor) return;
-    const offer = message.getFlag(SCOPE, FLAG);
+    const offer = message.getFlag(FLAG_SCOPE, FLAG);
     // `settled` is TERMINAL (review #23 finding 2): once the transaction has
     // completed, a replayed offerDone must not decrement the giver's stack
     // again and a replayed offerFail must not reopen the offer — without
@@ -1057,7 +1057,7 @@ export const handleOfferSocket = async (msg, senderId) => {
     const names = offerNames(message, offer);
     if (msg.action === "offerFail") {
       try {
-        await message.setFlag(SCOPE, FLAG, { state: "open", acceptorUserId: null });
+        await message.setFlag(FLAG_SCOPE, FLAG, { state: "open", acceptorUserId: null });
       } finally {
         releaseGiverUnit(message, offer);
       }
@@ -1068,7 +1068,7 @@ export const handleOfferSocket = async (msg, senderId) => {
     // accept of this row counts stock that is true.
     try {
       if (await removeGiverHalf(foundry.utils.fromUuidSync(offer.giverActorUuid), offer.itemId)) {
-        await message.setFlag(SCOPE, FLAG, { settled: true });
+        await message.setFlag(FLAG_SCOPE, FLAG, { settled: true });
       } else warnUnsettled(message, names);
     } finally {
       releaseGiverUnit(message, offer);
@@ -1088,7 +1088,7 @@ export const handleOfferSocket = async (msg, senderId) => {
     pendingAccepts.delete(msg.messageId);
     const key = REFUSAL_TOASTS[msg.reason];
     if (!key) return;
-    const offer = message?.getFlag(SCOPE, FLAG);
+    const offer = message?.getFlag(FLAG_SCOPE, FLAG);
     const names = message ? offerNames(message, offer ?? {}) : { item: "?", giver: "?", target: "?" };
     ui.notifications.warn(key, { format: names });
   }

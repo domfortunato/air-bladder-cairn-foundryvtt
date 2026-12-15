@@ -9,7 +9,7 @@ import { lightIcon, lightRadiusText, LIGHT_ICON_NEUTRAL, bookIcon, BOOK_ICON_NEU
 import { resultText, resultPlainText, compendiumInfoFromString } from "../compendium.js";
 import { SETTINGS_NS } from "../settings.js";
 import { CONTAINER_ART_CHOICES, CONTAINER_CLASSES } from "../icons.js";
-import { NPC_ROLES, PERSON_ROLES, CONTAINER_LINE_ROLES, ROLE_LABEL_KEYS, roleLabelKey } from "../data-models.js";
+import { NPC_ROLES, PERSON_ROLES, NPC_ACTOR_TYPES, CONTAINER_LINE_ROLES, ROLE_LABEL_KEYS, roleLabelKey } from "../data-models.js";
 import { atConnectionLimit, maxConnections, connectionsUiEnabled, brokenOwnershipShape, OWNERSHIP_SYNC_FLAG, worldActorByUuid } from "../connections.js";
 import { findMatchingStack, capacityVerdict, landingNeed, isHoldableLight, isHeldLight, isHoldableBook, isHeldBook, isHeldShield, handsFull, handsBlock, lightingRefusal, castRefusal, isGrimoireBook } from "../gear.js";
 import {
@@ -550,7 +550,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // line, Day Rate) hang off this class. Both non-player types share one
     // sheet. PREFIXED deliberately: the old name was `hireling`, which stopped
     // describing anything once npc used the same template.
-    if (["npc", "hireling"].includes(options.document?.type)) {
+    if (NPC_ACTOR_TYPES.includes(options.document?.type)) {
       applied.classes.push("cairn-npc-sheet");
     }
     return applied;
@@ -859,7 +859,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   #generates() {
     // npc and hireling are one thing, so both get the NPC generation controls.
     return this.actor.type === "character"
-      || (["hireling", "npc"].includes(this.actor.type) && GENERATING_ROLES.includes(this.actor.npcRole));
+      || (NPC_ACTOR_TYPES.includes(this.actor.type) && GENERATING_ROLES.includes(this.actor.npcRole));
   }
 
   /**
@@ -874,7 +874,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     if (this.actor.npcRole === "monster") return { icon: "fas fa-dragon", label: "CAIRN.RollMonster" };
     return {
       icon: "fas fa-dice-d6",
-      label: ["hireling", "npc"].includes(this.actor.type) ? "CAIRN.RollNpc" : "CAIRN.RegenerateCharacter",
+      label: NPC_ACTOR_TYPES.includes(this.actor.type) ? "CAIRN.RollNpc" : "CAIRN.RegenerateCharacter",
     };
   }
 
@@ -1013,7 +1013,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // player who owns a hireling must never see its dice, whatever the
     // allow-player-randomization switch says. That switch keeps meaning what
     // it always meant, but only for player CHARACTERS.
-    if (["npc", "hireling"].includes(this.actor.type)) return false;
+    if (NPC_ACTOR_TYPES.includes(this.actor.type)) return false;
     return game.settings.get(SETTINGS_NS, "allow-player-randomization");
   }
 
@@ -1247,7 +1247,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // so the connection line can't name a different keeper than the detach
     // gate asked about.
     if (this.actor.type === "character") await this._prepareCharacterContext(context);
-    if (["hireling", "npc"].includes(this.actor.type)) await this._prepareNpcContext(context, { keeperDoc, keeperLink });
+    if (NPC_ACTOR_TYPES.includes(this.actor.type)) await this._prepareNpcContext(context, { keeperDoc, keeperLink });
 
     // Tooltips that have an NPC wording must resolve through `_wording` like the
     // dialogs do. npc-sheet.html used to hardcode `CAIRN.DeprivedTipNpc`, which
@@ -3744,7 +3744,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         await regenerateMonster(this.actor, tier);
         return;
       }
-      const isNpc = ["hireling", "npc"].includes(this.actor.type);
+      const isNpc = NPC_ACTOR_TYPES.includes(this.actor.type);
       // A CHARACTER gets the choose-what-to-re-roll checklist (2026-09-02,
       // user ask) instead of a yes/no in front of a wipe-and-rebuild. The
       // dialog itself is the interrupt — Cancel and ✕ touch nothing, and an
@@ -4299,7 +4299,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    */
   static async #onRollName(event) {
     event.preventDefault();
-    if (["hireling", "npc"].includes(this.actor.type)) {
+    if (NPC_ACTOR_TYPES.includes(this.actor.type)) {
       await rerollNpcName(this.actor);
       return;
     }
@@ -4322,7 +4322,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    */
   static async #onPickName(event) {
     event.preventDefault();
-    if (["hireling", "npc"].includes(this.actor.type)) return;
+    if (NPC_ACTOR_TYPES.includes(this.actor.type)) return;
     const picked = await promptPickName(this.actor, { windowId: this.window?.windowId });
     if (!picked) return;                      // cancelled, or no source at all
     if (picked.random) return CairnActorSheet.#onRollName.call(this, event);
@@ -6866,7 +6866,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // refuses one anyway, and accepting the drop only to bounce it would
     // toast a refusal at a gesture better ignored. Already-connected stays
     // refused — re-homing goes through unlink first, exactly as it always has.
-    if (!["npc", "hireling"].includes(actor.type)) return null;
+    if (!NPC_ACTOR_TYPES.includes(actor.type)) return null;
     if (actor.system.connectedTo) {
       ui.notifications.warn(game.i18n.localize("CAIRN.AlreadyConnected"));
       return null;

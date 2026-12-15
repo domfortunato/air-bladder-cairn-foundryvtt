@@ -15,6 +15,7 @@
  */
 
 import { SETTINGS_NS } from "./settings.js";
+import { NPC_ACTOR_TYPES } from "./data-models.js";
 
 /**
  * Whether the Connections UI renders at all. PARKED since 2026-08-09 (user
@@ -262,7 +263,7 @@ export const syncPendingOwnership = async (child, { requester = null } = {}) => 
   const changes = {
     [`flags.air-bladder.${OWNERSHIP_SYNC_FLAG}`]: new ops.ForcedDeletion(),
   };
-  if (["npc", "hireling"].includes(child.type) && child.npcRole !== "monster") {
+  if (NPC_ACTOR_TYPES.includes(child.type) && child.npcRole !== "monster") {
     const keeper = worldActorByUuid(child.system?.connectedTo);
     // Both branches take Owner only from those the edge gave it to
     // (`keepOthersOwners`, review #34 findings 107 and 121). A CONNECT used to

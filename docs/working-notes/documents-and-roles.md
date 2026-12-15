@@ -5,7 +5,10 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
 - `CairnActor` (`module/actor/actor.js`) — types `character`, `npc`, `hireling`.
   `hireling` is an ALIAS of npc (same model and sheet), hidden from Create Actor by
   `CairnActor.createDialog` (the role switchboard). `container` as a TYPE is gone —
-  a container is an npc with `role: container`.
+  a container is an npc with `role: container`. A test on the type pair reads
+  `NPC_ACTOR_TYPES` (data-models.js), not `PERSON_ROLES`: the same two words, but
+  one is a type and the other a role, and either can change alone. The world
+  migrations in `cairn.js` keep their own literal pair.
 - `CairnItem` (`module/item/item.js`) — `item`, `weapon`, `armor`, `spellbook`,
   `object`, `background`, `transport`.
 - Data models in `module/data-models.js` (TypeDataModel; sub-types declared in

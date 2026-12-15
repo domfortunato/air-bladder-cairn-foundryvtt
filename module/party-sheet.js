@@ -21,7 +21,7 @@
  * refuses a player — the missing button is the affordance, the refusal the
  * enforcement.
  */
-import { SETTINGS_NS } from "./settings.js";
+import { SETTINGS_NS, FLAG_SCOPE } from "./settings.js";
 import { findPartyFolder, isDroppedPile } from "./party-pile.js";
 import { isHoldableLight, isHeldLight, RATIONS_RE } from "./gear.js";
 import { isShield, confirmYesNo } from "./utils.js";
@@ -238,7 +238,7 @@ export const rowFor = (actor, index) => {
     rations, rationsTone: rations === 0 ? "alert" : "",
     connections,
     conditions,
-    note: String(actor.getFlag(SETTINGS_NS, WARDEN_NOTE_FLAG) ?? ""),
+    note: String(actor.getFlag(FLAG_SCOPE, WARDEN_NOTE_FLAG) ?? ""),
   };
 };
 
@@ -488,8 +488,8 @@ export class PartyPage {
     const actor = game.actors.get(input.closest("[data-actor-id]")?.dataset.actorId);
     if (!actor || !game.user.isGM) return;
     const value = String(input.value ?? "").trim().slice(0, WARDEN_NOTE_MAX);
-    if (value) await actor.setFlag(SETTINGS_NS, WARDEN_NOTE_FLAG, value);
-    else if (actor.getFlag(SETTINGS_NS, WARDEN_NOTE_FLAG) !== undefined) await actor.unsetFlag(SETTINGS_NS, WARDEN_NOTE_FLAG);
+    if (value) await actor.setFlag(FLAG_SCOPE, WARDEN_NOTE_FLAG, value);
+    else if (actor.getFlag(FLAG_SCOPE, WARDEN_NOTE_FLAG) !== undefined) await actor.unsetFlag(FLAG_SCOPE, WARDEN_NOTE_FLAG);
   }
 
   #onDragStart(event) {
