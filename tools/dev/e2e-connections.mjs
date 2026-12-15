@@ -32,9 +32,17 @@
  *   8. the PARKED UI (2026-08-09): the tab, the attach affordance and
  *      drag-to-connect are gone by default; the in-page settings shadow
  *      brings them back; a stale sheet's control is refused by the handler;
- *      the vanished-tab reset lands a re-parked sheet on Items. Every other
- *      leg in this probe drives DOCUMENT METHODS, which is itself the
- *      witness that parking hid the UI without touching the plumbing.
+ *      the vanished-tab reset lands a re-parked sheet on its Character page.
+ *      Every other leg but 9 drives DOCUMENT METHODS, which is itself the
+ *      witness that parking hid the UI without touching the plumbing; 9
+ *      presses a sheet control under the same shadow.
+ *   9. the DANGLING-keeper detach (refactor survey 2026-12-14, DOCS-2),
+ *      pressed on Alice's own sheet: her write stores the cleared link and
+ *      the sync flag together, her emit leaves after it, and the Warden's
+ *      client lands brokenOwnershipShape and clears the flag. (Its
+ *      keepOthersOwners pass keeps nobody else's Owner here: Alice is the
+ *      child's only non-GM owner and its default is NONE.) The in-page
+ *      control drops her emit, and the Warden never answers.
  *
  * MUST run with a live GM client for the relay legs, and deliberately WITHOUT
  * one for the sweep leg — the GM context is closed and reopened mid-probe.
@@ -42,7 +50,7 @@
  * Usage: npm run dev:connections   (establishes Alice itself)
  */
 import { chromium } from "playwright";
-import { VIEWPORT, dismissChrome, joinAsGM, joinAs, watchErrors, watchdog } from "./lib.mjs";
+import { VIEWPORT, dismissChrome, joinAsGM, joinAs, watchErrors, watchdog, writeInPage } from "./lib.mjs";
 
 const ok = (label, detail = "") => console.log(`  ok    ${label.padEnd(46)} ${detail}`);
 const fail = (label, detail = "") => { console.log(`  FAIL  ${label.padEnd(46)} ${detail}`); failures++; };
@@ -522,6 +530,291 @@ others.keeperDeleted?.unlinked && others.keeperDeleted.formerly === "ZZ Conn F12
   && !others.keeperDeleted.aliceOwns && others.keeperDeleted.bobOwns && others.keeperDeleted.dflt === 1
   ? ok("a dead PC's mule: its player loses it, the Warden's own grant to Bob survives", JSON.stringify(others.keeperDeleted))
   : fail("a dead PC's mule after the PC is deleted", JSON.stringify(others.keeperDeleted));
+
+/* ---- 9. the DANGLING-keeper detach, as Alice ------------------------------ */
+
+// #onConnectionDetach's dangling branch (actor-sheet.js): the child's
+// `connectedTo` names a keeper that no longer exists, so there's no other end
+// to own, and the child's owner may break the link alone. Alice's client
+// can't write the broken shape (the server refuses a player's ownership
+// write), so her detach stores the cleared link and the sync flag in one
+// write and then emits `ownershipSync`, and the Warden's client answers with
+// keepOthersOwners(brokenOwnershipShape) and clears the flag
+// (syncPendingOwnership). For these children that's brokenOwnershipShape
+// itself: Alice, who asked, is their only non-GM owner and their default is
+// NONE, so there's no other Owner to keep. Give a bystander Owner and the
+// expected shape has to go through keepOthersOwners too. It's
+// pressed on her rendered sheet, the control a player uses, under the
+// parked-UI shadow the legs above use.
+//
+// The keeper dies BEFORE its children are made. Deleting a keeper with a live
+// child leaves nothing dangling: CairnActor._onDeleteOperation, on the
+// deleting client, unlinks every child that named it. A child made afterwards
+// pointing at the dead uuid is exactly what the sheet and the handler call
+// dangling: a `connectedTo` that worldActorByUuid can't resolve.
+//
+// (a) is read in Alice's own updateActor hook for her write. Core fires that
+// hook before her update() resolves (client-backend.mjs: #handleUpdateDocuments
+// calls it, and _updateDocuments awaits that), and the handler only emits once
+// the update has resolved, so the Warden can't have answered when it's read.
+// A fast broker can't red it. The emit lands in the same log, which shows it
+// left after the write was stored.
+//
+// THE CONTROL, in-page: a second dangling child, the same press, with Alice's
+// `ownershipSync` emits dropped by a wrapper on game.socket.emit. Her write
+// must still store the flag, and the Warden mustn't answer within the same
+// wait, so (b) and (c) are seen to hang on her emit. Left alone, that child
+// would keep its flag until the next GM load, whose ready sweep would sign it
+// the same way (its requester is `_stats.lastModifiedBy`, Alice, who owns it,
+// and no keeper is left to check), so the cleanup deletes both children
+// before the sweep leg below reopens the Warden's client.
+console.log("\nthe dangling-keeper detach: Alice presses it, the Warden answers");
+const DANGLING = "connections-dangling";   // the probeFixture stamp on this leg's actors
+const SYNC_WAIT_MS = 10000;
+const sameShape = (a, b) => !!a && !!b && Object.keys(a).length === Object.keys(b).length
+  && Object.entries(b).every(([id, level]) => a[id] === level);
+// Playwright's own polling, which lib.mjs's joins wait with too. Running out
+// of time is an answer here (false); any other error is thrown.
+const waitFor = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: SYNC_WAIT_MS, polling: 100 })
+  .then(() => true, (err) => {
+    if (err?.name === "TimeoutError") return false;
+    throw err;
+  });
+
+/**
+ * Press the detach control on one planted child's sheet, on Alice's page, and
+ * wait for her write, then for the Warden's answer. In mode "drop" (the
+ * control) her `ownershipSync` emits never leave the page. Every shadow comes
+ * off in the finally, and the log comes back with them.
+ */
+const pressDanglingDetach = async (child, mode, flagKey) => {
+  const run = { mode };
+  try {
+    // Made on the Warden's page a moment ago: wait for it to reach hers.
+    run.seen = await waitFor(alicePage, (id) => !!game.actors.get(id), child.id);
+    if (!run.seen) return run;
+    run.armed = await alicePage.evaluate(async ({ childId, mode, flagKey }) => {
+      const child = game.actors.get(childId);
+      if (!child) return { error: "the planted child isn't on Alice's client" };
+      const rec = { log: [], asked: 0, undo: [] };
+      globalThis.__abDangling = rec;
+      // (a)'s reading: her client's stored copy, by id, in the hook core
+      // fires for every write to it, hers and the Warden's.
+      const hookId = Hooks.on("updateActor", (doc, _change, _options, userId) => {
+        if (doc.id !== childId) return;
+        const src = game.actors.get(childId)?._source;
+        rec.log.push({
+          kind: "update", userId,
+          flag: src?.flags?.["air-bladder"]?.[flagKey] ?? null,
+          link: src?.system?.connectedTo ?? null,
+          formerly: src?.system?.formerlyBelongedTo ?? null,
+        });
+      });
+      rec.undo.push(() => Hooks.off("updateActor", hookId));
+      // The emit tap. Every `ownershipSync` this page sends is logged, and in
+      // "drop" mode none of them leaves; everything else goes straight through.
+      const sock = game.socket;
+      const ownEmit = Object.hasOwn(sock, "emit");
+      const origEmit = sock.emit;
+      sock.emit = function (event, ...args) {
+        if (event === `system.${game.system.id}` && args[0]?.action === "ownershipSync") {
+          rec.log.push({ kind: "emit", childUuid: args[0].childUuid, dropped: mode === "drop" });
+          if (mode === "drop") return this;
+        }
+        return origEmit.call(this, event, ...args);
+      };
+      rec.undo.push(() => {
+        if (ownEmit) sock.emit = origEmit;
+        else delete sock.emit;
+      });
+      // The parked UI comes back on this page only, as in the legs above.
+      const origGet = game.settings.get;
+      game.settings.get = function (ns, key, ...rest) {
+        // A DOCUMENT request is never shadowed (review #27): core's #setWorld asks
+        // get(ns, key, {document: true}) for the Setting document it will update by
+        // id, and a value handed back here makes it CREATE a duplicate instead.
+        if (rest[0]?.document) return foundry.helpers.ClientSettings.prototype.get.call(this, ns, key, ...rest);
+        if (key === "connections-ui-enabled") return true;
+        return origGet.call(this, ns, key, ...rest);
+      };
+      rec.undo.push(() => { game.settings.get = origGet; });
+      // Yes to the unlink question, stubbed as the verb leg's break is: a
+      // settled DialogV2 outlives its promise in the DOM, so a poll for the
+      // live one can find the dead one (dev:container-unlink's note).
+      const DialogV2 = foundry.applications.api.DialogV2;
+      const origConfirm = DialogV2.confirm;
+      DialogV2.confirm = async () => {
+        rec.asked++;
+        return true;
+      };
+      rec.undo.push(() => { DialogV2.confirm = origConfirm; });
+      rec.undo.push(() => child.sheet.close());
+      await child.sheet.render(true);
+      return { link: child.system.connectedTo, owner: child.isOwner, flag: child.getFlag("air-bladder", flagKey) ?? null };
+    }, { childId: child.id, mode, flagKey });
+    if (run.armed.error) return run;
+    run.rendered = await waitFor(alicePage, (id) =>
+      !!game.actors.get(id)?.sheet?.element?.querySelector(".connection-line .connection-detach"), child.id);
+    if (!run.rendered) return run;
+    run.pressed = await alicePage.evaluate((id) => {
+      const el = game.actors.get(id).sheet.element;
+      const label = el.querySelector(".connection-line .connection-label")?.textContent?.trim() ?? "";
+      const missing = game.i18n.localize("CAIRN.ConnectedToMissing");
+      const control = el.querySelector(".connection-line .connection-detach");
+      // Pressed only on the dangling line: on a live keeper's line the same
+      // control goes through unlinkOwnedContainer instead.
+      if (label === missing && control) control.click();
+      return { label, missing, control: !!control };
+    }, child.id);
+    if (run.pressed.label !== run.pressed.missing || !run.pressed.control) return run;
+    run.wrote = await waitFor(alicePage, (aliceId) => {
+      const log = globalThis.__abDangling?.log ?? [];
+      return log.some((e) => e.kind === "update" && e.userId === aliceId && e.link === "")
+        && log.some((e) => e.kind === "emit");
+    }, scene.aliceId);
+    run.settled = await waitFor(gmPage, ({ id, flagKey, expected }) => {
+      const c = game.actors.get(id);
+      const own = c?._source.ownership;
+      return !!own && Object.keys(own).length === Object.keys(expected).length
+        && Object.entries(expected).every(([uid, level]) => own[uid] === level)
+        && c.getFlag("air-bladder", flagKey) === undefined;
+    }, { id: child.id, flagKey, expected: child.expected });
+    run.warden = await gmPage.evaluate(({ id, flagKey }) => {
+      const c = game.actors.get(id);
+      return {
+        exists: !!c,
+        ownership: { ...(c?._source.ownership ?? {}) },
+        flag: c?.getFlag("air-bladder", flagKey) ?? null,
+        link: c?._source.system?.connectedTo ?? null,
+      };
+    }, { id: child.id, flagKey });
+  } finally {
+    run.after = await alicePage.evaluate(async () => {
+      const rec = globalThis.__abDangling;
+      delete globalThis.__abDangling;
+      if (!rec) return null;
+      const stuck = [];
+      for (const undo of rec.undo.reverse()) {
+        try {
+          await undo();
+        } catch (err) {
+          stuck.push(err?.message ?? String(err));
+        }
+      }
+      return { log: rec.log, asked: rec.asked, stuck };
+    }).catch((err) => ({ log: [], asked: 0, stuck: [err.message] }));
+  }
+  return run;
+};
+
+try {
+  const dangling = await writeInPage(gmPage, async ({ aliceId, fixture }) => {
+    const Cls = CONFIG.Actor.documentClass;
+    const L = CONST.DOCUMENT_OWNERSHIP_LEVELS;
+    // An aborted run's leftovers go first, by their stamp.
+    for (const a of game.actors.filter((x) => x.getFlag("air-bladder", "probeFixture") === fixture)) await a.delete();
+    let bob = game.users.getName("Bob");
+    if (!bob) bob = await User.create({ name: "Bob", role: CONST.USER_ROLES.PLAYER });
+    const flags = { "air-bladder": { probeFixture: fixture } };
+    const keeper = await Cls.create({ name: "ZZ Conn Dangling Keeper", type: "character",
+      ownership: { default: 0, [aliceId]: L.OWNER }, flags });
+    const deadUuid = keeper.uuid;
+    await keeper.delete();
+    // Alice owns each child. Bob's OBSERVER stands for a Warden's own grant,
+    // which the broken shape keeps, so the shape the Warden has to land is
+    // more than a bare default.
+    const sackSys = { role: "container", containerClass: "sack", hp: { value: 0, max: 0 }, generationEnabled: false };
+    const plant = async (name) => {
+      const c = await Cls.create({ name, type: "npc", flags,
+        ownership: { default: 0, [aliceId]: L.OWNER, [bob.id]: L.OBSERVER },
+        system: { ...sackSys, connectedTo: deadUuid } });
+      return { id: c.id, uuid: c.uuid };
+    };
+    return {
+      deadUuid, keeperGone: !game.actors.get(keeper.id),
+      leg: await plant("ZZ Conn Dangling Sack"),
+      control: await plant("ZZ Conn Dangling Control Sack"),
+    };
+  }, { aliceId: scene.aliceId, fixture: DANGLING }, { label: "planting the dangling children" });
+  // Read on the Warden's client, by id, off the code itself: the flag's key,
+  // each child's ownership as planted, and brokenOwnershipShape for it, from
+  // the ownership the broker will read (Alice's write doesn't touch it).
+  const shapes = await gmPage.evaluate(async ({ ids }) => {
+    // eslint-disable-next-line import/no-unresolved -- a path the page serves, not one Node resolves
+    const { brokenOwnershipShape, OWNERSHIP_SYNC_FLAG } = await import("/systems/air-bladder/module/connections.js");
+    const read = (id) => {
+      const c = game.actors.get(id);
+      return c ? { planted: { ...c._source.ownership }, expected: brokenOwnershipShape(c) } : {};
+    };
+    return { flagKey: OWNERSHIP_SYNC_FLAG, leg: read(ids[0]), control: read(ids[1]) };
+  }, { ids: [dangling.leg.id, dangling.control.id] });
+  dangling.flagKey = shapes.flagKey;
+  Object.assign(dangling.leg, shapes.leg);
+  Object.assign(dangling.control, shapes.control);
+  const changes = (c) => !!c.expected && !sameShape(c.planted, c.expected);
+  dangling.keeperGone && changes(dangling.leg) && changes(dangling.control)
+    ? ok("precondition: the keeper's gone, the broken shape is a change", JSON.stringify(dangling.leg.expected))
+    : fail("precondition: the keeper's gone, the broken shape is a change", JSON.stringify(dangling));
+
+  // Pressed on the dangling branch: her client holds the child with the dead
+  // link, she owns it, there's no flag yet, and her sheet says the keeper's gone.
+  const dangles = (run) => !!run.armed && !run.armed.error && run.armed.link === dangling.deadUuid
+    && run.armed.owner && run.armed.flag === null && run.rendered
+    && !!run.pressed?.control && run.pressed.label === run.pressed.missing;
+  // Her own write as her client stored it: the one that cleared the link.
+  const herWrite = (run) => run.after?.log.find((e) => e.kind === "update" && e.userId === scene.aliceId && e.link === "");
+  const emitsAfterHerWrite = (run, uuid) => {
+    const log = run.after?.log ?? [];
+    const at = log.indexOf(herWrite(run));
+    return at >= 0 && log.findIndex((e) => e.kind === "emit" && e.childUuid === uuid) > at;
+  };
+
+  const leg = await pressDanglingDetach(dangling.leg, "pass", dangling.flagKey);
+  dangles(leg)
+    ? ok("precondition: on Alice's client the child dangles", `"${leg.pressed.label}", her detach offered`)
+    : fail("precondition: on Alice's client the child dangles",
+      JSON.stringify({ armed: leg.armed, rendered: leg.rendered, pressed: leg.pressed }));
+  const legWrite = herWrite(leg);
+  legWrite?.flag === true && legWrite.formerly === "" && leg.after?.asked === 1
+    ? ok("(a) her detach writes the cleared link and the flag together", "read in her own update hook, by id")
+    : fail("(a) her detach writes the cleared link and the flag together", JSON.stringify(leg.after));
+  emitsAfterHerWrite(leg, dangling.leg.uuid)
+    ? ok("   her ownershipSync leaves after that write is stored")
+    : fail("   her ownershipSync leaves after that write is stored", JSON.stringify(leg.after?.log));
+  leg.settled && leg.warden?.link === "" && sameShape(leg.warden.ownership, dangling.leg.expected)
+    ? ok("(b) the Warden's client lands brokenOwnershipShape", JSON.stringify(leg.warden.ownership))
+    : fail("(b) the Warden's client lands brokenOwnershipShape",
+      JSON.stringify({ warden: leg.warden, expected: dangling.leg.expected }));
+  legWrite?.flag === true && leg.warden?.exists && leg.warden.flag === null
+    ? ok("(c) and clears the flag she set", "set in her write, gone on the Warden's client")
+    : fail("(c) and clears the flag she set", JSON.stringify({ hers: legWrite, warden: leg.warden }));
+
+  const ctl = await pressDanglingDetach(dangling.control, "drop", dangling.flagKey);
+  const ctlWrite = herWrite(ctl);
+  const dropped = !!ctl.after?.log.some((e) => e.kind === "emit" && e.childUuid === dangling.control.uuid && e.dropped);
+  dangles(ctl) && ctlWrite?.flag === true && ctlWrite.formerly === "" && dropped
+    ? ok("   control: her write still stores the flag", "her ownershipSync dropped on her own page")
+    : fail("   control: her write still stores the flag",
+      JSON.stringify({ armed: ctl.armed, pressed: ctl.pressed, after: ctl.after }));
+  leg.settled && !ctl.settled && ctl.warden?.flag === true && sameShape(ctl.warden.ownership, dangling.control.planted)
+    ? ok(`   control: then the Warden doesn't answer in ${SYNC_WAIT_MS / 1000} s`, "(b) and (c) hang on her emit")
+    : fail(`   control: then the Warden doesn't answer in ${SYNC_WAIT_MS / 1000} s`,
+      JSON.stringify({ legSettled: leg.settled, settled: ctl.settled, warden: ctl.warden, planted: dangling.control.planted }));
+  const stuck = [leg, ctl].flatMap((run) => run.after?.stuck ?? []);
+  stuck.length === 0
+    ? ok("   Alice's page is put back", "the hook, the emit, the settings read and the confirm")
+    : fail("   Alice's page is put back", JSON.stringify(stuck));
+} catch (err) {
+  fail("the dangling-keeper detach leg ran to its end", err?.message ?? String(err));
+} finally {
+  // Both children go, flagged or not, before the sweep leg's GM load could
+  // sign one.
+  const left = await writeInPage(gmPage, async (fixture) => {
+    for (const a of game.actors.filter((x) => x.getFlag("air-bladder", "probeFixture") === fixture)) await a.delete();
+    return game.actors.filter((x) => x.getFlag("air-bladder", "probeFixture") === fixture).length;
+  }, DANGLING, { label: "removing the dangling children" }).catch((err) => err.message);
+  if (left !== 0) fail("the dangling children are removed", `${left}`);
+}
 
 /* ---- 4. the GM-ready sweep -------------------------------------------------- */
 
