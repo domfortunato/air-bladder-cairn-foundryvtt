@@ -687,9 +687,9 @@ export const shieldWeaponHack = () => settingOn("shield-weapon");
 
 /**
  * Is this item a shield, armor ticked Shield? Takes a live Item, type and all:
- * the shield test the hand rules share (`shieldDamage` here; gear.js and the
- * sheets import it). gear.js imports this file, so it lives here and not
- * there. Not `isBulky`: that reads `sys.shield` off a bare `system`, live or
+ * the shield test the hand rules share (`shieldDamage` here; in-hand.js and
+ * the sheets import it). in-hand.js imports this file, so it lives here and
+ * not there. Not `isBulky`: that reads `sys.shield` off a bare `system`, live or
  * source-shaped, with no type to test (`system.shield` exists only on armor).
  * @param {Item} item
  * @return {Boolean}

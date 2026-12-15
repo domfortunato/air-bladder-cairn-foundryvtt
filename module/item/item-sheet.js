@@ -1,4 +1,5 @@
-import { resolveGearItem, isGrimoireBook } from "../gear.js";
+import { resolveGearItem } from "../gear.js";
+import { isGrimoireBook } from "../in-hand.js";
 import { previewBackground, duplicateBackgroundToWorld } from "../character-generator.js";
 import { t, itemNamespaces } from "../i18n-content.js";
 import { TRANSPORT_KINDS } from "../icons.js";

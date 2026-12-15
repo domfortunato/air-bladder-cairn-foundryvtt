@@ -7,7 +7,7 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
 - GLoG sheet flags render only while `enable-glog-magic` is on: `showGrimoire` =
   Grimoires on AND already a Grimoire (no item offers to become one). One test says
   what a Grimoire is, everywhere but the key migration and `bookKind`:
-  `isGrimoireBook` (gear.js, beside `isHoldableBook`). Spellbook GLoG box
+  `isGrimoireBook` (in-hand.js, beside `isHoldableBook`). Spellbook GLoG box
   only while on; Scroll always. `rerenderItemSheets` rides the onChange.
   `spellbookCompact` / `.plain-item` grid variants. Gate `dev:glog-flags`.
 - The GLoG hack is one-way for a campaign.
@@ -173,7 +173,7 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   shield's Bulky box on the armor sheet is ticked and DISABLED with its reason, so
   it is never submitted. Reloads, like every slot-arithmetic setting. Gate
   `dev:shield` leg 5.
-- **Hold light** (2026-11-20, user asks): `isHoldableLight` (gear.js) = a plain `item`
+- **Hold light** (2026-11-20, user asks): `isHoldableLight` (in-hand.js) = a plain `item`
   whose name passes `isLightName` (the keyword rule OR a name in `LIGHT_SOURCES`, so the
   Glowsnail and Sun Stick count), never its fuel; `isEquipable` gains it, so a light gets
   the hand and held = equipped. The Armor row was Hold shield | Armor (a 48px circle since 2026-11-20) | the
@@ -189,10 +189,10 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   muted, accent + glow when held; its url goes through `foundry.utils.getRoute` — a
   relative url() in a custom property resolves against the STYLESHEET and 404ed. Radius
   text (`lightRadiusText`) from `module/light-sources.js`, the Torch file's numbers ruled
-  the maintainer's; `check:refs` holds the two copies identical. `holdLight` (gear.js) is
+  the maintainer's; `check:refs` holds the two copies identical. `holdLight` (in-hand.js) is
   the ONE Torch call: Torch active + a token on the viewed scene, else nothing; a throw is
   swallowed and the hold stands. **Since review #35 the sheet never calls it**:
-  `registerHeldLightSync` (gear.js, init) calls it on the client that made the change
+  `registerHeldLightSync` (in-hand.js, init) calls it on the client that made the change
   whenever a light's HELD state (`isHeldLight`: equipped, not broken) moves, by any route
   (switch, row hand, Broken, delete, gift, drop), queued per actor. It selects only a light
   in `LIGHT_SOURCES` (Torch does not throw on an unknown name; it lit another source) and
@@ -206,8 +206,8 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   notwithstanding (user ruling).
 - **Hands full** (hack `hands-full`) and **Shields are d4 weapons** (hack
   `shield-weapon`), 2026-11-20, user asks: both read through the sheet's ONE attack
-  gate `#attackWeapon` (`handsFull` / `handsBlock` in gear.js since review #35, which the
-  hotbar macro reads too; `attackFormula` / `shieldDamage` in utils.js, a player
+  gate `#attackWeapon` (`handsFull` / `handsBlock` in in-hand.js, the one test the hotbar
+  macro has shared since review #35; `attackFormula` / `shieldDamage` in utils.js, a player
   character's shield only). The row annotations (`rollBlocked`, a shield's derived `damageFormula`)
   are on the context COPIES only; `#onRollDamage` refuses a blocked forced click rather
   than quick-rolling it, and `#openAttack` re-derives "Add the shield". Gate
@@ -344,7 +344,7 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   on "Shield equipped" under Shield Bash, none "No Shield" greyed under Shield
   Disabled; the light shows the equipped light's icon, else the FIRST carried
   light's (`lightIcon`), the neutral lantern with none ("No Light"); the book
-  badge counts `isHoldableBook` (gear.js: spellbook or scroll not bound, or
+  badge counts `isHoldableBook` (in-hand.js: spellbook or scroll not bound, or
   the Grimoire), one at a time like a light, picker `askWhichHeld` (utils.js,
   the light picker generalised, prompt "Which one?"), icons by `bookIcon`
   (light-sources.js). ONE wording for every kind (user, 2026-11-21): "Equip
@@ -368,18 +368,18 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   `dev:spellscroll`.
 - **Both hands** (2026-11-21, user ruling; Cairn 2e as written). A spellbook,
   scroll or Grimoire casts only while EQUIPPED, and never with a shield or
-  light equipped: `castRefusal` (gear.js), asked by all three casts in
+  light equipped: `castRefusal` (in-hand.js), asked by all three casts in
   grimoire.js after their own refusals and again once the dice window is
   answered (`stillInHand`), and by the sheet, which greys the row's Cast
   (`castBlocked`, `.cast-blocked`, "Equip it first to cast.") but keeps its
-  press so a click gives the refusal in full. `registerBothHands` (gear.js, on
+  press so a click gives the refusal in full. `registerBothHands` (in-hand.js, on
   `init` in cairn.js) puts away the shield and light when a book becomes equipped, and
   the book when either does, on the changing client, by every route (user
   pick: put away, never refuse). A light put away so goes out through
   `registerHeldLightSync`. Casting is character-only, so the refusals have no
   NPC wording. Gate `dev:glog-books` leg 9.
 - **Lighting spends a use** (2026-11-21, user ask). On the item hooks
-  (`registerHeldLightSync`, gear.js), so every route agrees: `preUpdateItem`
+  (`registerHeldLightSync`, in-hand.js), so every route agrees: `preUpdateItem`
   REFUSES lighting a spent light or the Lantern with no fuel (`lightingRefusal`,
   a warning), `updateItem` spends (`lightIt`: the light's own use, or the
   Lantern's fuel via `lanternFuel`, Oil Can first then Candle) and posts the

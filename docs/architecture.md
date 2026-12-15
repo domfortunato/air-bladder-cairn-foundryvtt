@@ -29,7 +29,7 @@ git grep -n "_prepareContext" -- module/
 
 `system.json` names exactly one JavaScript file, `module/cairn.js`. Everything
 that runs in the browser is reachable from that file's imports; nothing else in
-the repository executes at all. It imports 35 of the system's 52 JavaScript
+the repository executes at all. It imports 35 of the system's 53 JavaScript
 files statically (one more, `weather-log.js`, through `import()`),
 registers the document classes, sheets and settings, subscribes to 21 named
 hooks (20 of Foundry's and one of its own) and one socket channel, and then
@@ -43,10 +43,10 @@ and a set of feature files that mostly do not know about each other.
 
 | | |
 |---|---|
-| `module/`, physical lines | **~45,000** |
+| `module/`, physical lines | **~47,400** |
 | `module/`, code lines | **~18,900** |
-| Comment and blank share | **~58%** |
-| JavaScript files | 52 |
+| Comment and blank share | **~60%** |
+| JavaScript files | 53 |
 | Handlebars templates | 34 files, ~3,900 lines |
 | Stylesheet | 1 file, ~6,000 lines |
 | Compendium source documents | ~1,140 YAML files across 29 packs |
@@ -120,7 +120,7 @@ Two traps recorded in the code and worth carrying into any new work:
 
 ## The import graph, in tiers
 
-Sorting the 52 files by the longest chain of internal imports beneath each one
+Sorting the 53 files by the longest chain of internal imports beneath each one
 gives this. Tier says **how much has to exist before a file can load** — not how
 complicated it is. `table-banner.js` sits at tier 9 and is 116 lines of code.
 
@@ -129,10 +129,10 @@ complicated it is. `table-banner.js` sits at tier 9 and is 116 lines of code.
 | **0** — no internal imports at all | `actor/tab-rail.js`, `art-paths.js`, `compendium.js`, `config.js`, `i18n-content.js`, `icons.js`, `light-sources.js`, `settings-menus.js`, `welcome-data.js` |
 | **1** | `settings.js`, `data-models.js`, `gear-data.js` |
 | **2** | `utils.js`, `connections.js`, `portraits.js`, `welcome.js`, `change-log.js` |
-| **3** | `art-picker.js`, `combat.js`, `game-time.js`, `glog.js` |
-| **4** | `calendar-events.js`, `gear.js`, `migrations.js` |
-| **5** | `grimoire.js`, `item/item.js`, `macros.js`, `marketplace.js`, `party-pile.js`, `vald-calendar.js`, `weather-log.js` |
-| **6** | `actor/actor.js`, `item-offer.js`, `party-sheet.js`, `watch-clock.js` |
+| **3** | `art-picker.js`, `combat.js`, `game-time.js`, `glog.js`, `in-hand.js` |
+| **4** | `calendar-events.js`, `gear.js`, `grimoire.js`, `item/item.js`, `macros.js`, `migrations.js` |
+| **5** | `item-offer.js`, `marketplace.js`, `party-pile.js`, `vald-calendar.js`, `weather-log.js` |
+| **6** | `actor/actor.js`, `party-sheet.js`, `watch-clock.js` |
 | **7** | `character-generator.js`, `damage.js` |
 | **8** | `actor/print-page.js`, `damage-card.js`, `encounters.js`, `faction-generator.js`, `item/item-sheet.js`, `kettlewright-import.js`, `monster-generator.js`, `take-over.js`, `warden-damage.js` |
 | **9** | `actor/actor-sheet.js`, `content-display.js`, `player-relay.js`, `table-banner.js`, `warden-dashboard.js` |
@@ -152,12 +152,13 @@ learning:
 |---|---|---|
 | 28 | `i18n-content.js` | the content-translation overlay; every displayed name goes through it |
 | 28 | `settings.js` | every behavioural switch, the scope every document flag is filed under (`FLAG_SCOPE`), and the Omen and traits gates the sheet and its printed page share (`omenVisible`, `traitsVisible`) |
-| 23 | `utils.js` | dice formulas, damage helpers, the Attack window and the "which one?" picker |
+| 24 | `utils.js` | dice formulas, damage helpers, the Attack window and the "which one?" picker |
 | 15 | `compendium.js` | every lookup into a compendium pack, and the unlock and relock around a write into a locked one (`withUnlockedPack`) |
-| 14 | `gear.js` | gear resolution, loadout order, capacity verdicts, and what's in hand: held shields, lights and books, Hands full, lighting and its chat card; and what a Grimoire is (`isGrimoireBook`) |
+| 12 | `in-hand.js` | what's in hand: held shields, lights and books, Hands full, Both hands, lighting and its chat card; the light vocabulary the loadout's light band reads too (`isLightGear`, `LIGHT_FUEL`); and what a Grimoire is (`isGrimoireBook`) |
 | 10 | `character-generator.js` | generation, and the helpers other features borrow from it |
 | 10 | `data-models.js` | the schemas, the named role lists (`NPC_ROLES` and its three subsets), each role's label key (`ROLE_LABEL_KEYS`) and the npc/hireling type pair (`NPC_ACTOR_TYPES`) |
 | 9 | `icons.js` | the class-art table, and the Kind and role vocabulary the shop, generation and `mounts.mjs` share (`TRANSPORT_KINDS`, `ROLE_OF_KIND`, `KIND_OF_ROLE`) |
+| 8 | `gear.js` | gear resolution, loadout order and capacity verdicts |
 | 8 | `glog.js` | the GLoG hack's two switches (`glogEnabled`, `grimoiresEnabled`) and its conversion |
 | 8 | `item/item.js` | the Item document class, and the Spellscroll option in core's Create Item dialog |
 | 7 | `config.js` | `CONFIG.Cairn`: the declared tables and dice tiers |
@@ -212,7 +213,7 @@ Six things carry roughly half the logic, and nothing routes around them.
    have. The only other file that imports it is the boot file, for its chat
    hook.
 
-5. **`module/actor/actor-sheet.js` — the actor sheet.** 2,572 code lines,
+5. **`module/actor/actor-sheet.js` — the actor sheet.** 2,573 code lines,
    about 14% of all the logic in the system, in one class, and since
    2026-11-20 the one sheet every actor type and role opens in. It is the
    largest single thing to learn and the one most changes touch.
@@ -279,9 +280,13 @@ re-exports all six names, which is how the rest of the system and the probes
 still reach them. `party-pile.js` is NOT a
 leaf: the Actor class, its sheet, the Party sheet and the damage card import it as well as the boot file, because
 the pile's identity test (`isDroppedPile`) and the drop sit under every actor.
-`light-sources.js` isn't one either: it has no imports of its own, and `gear.js`,
+`light-sources.js` isn't one either: it has no imports of its own, and `in-hand.js`,
 `utils.js`, the actor sheet and the Party sheet all read the light table and the
-badge icons from it.
+badge icons from it. `in-hand.js` came out of `gear.js` on 2026-12-15 (207 code
+lines; `gear.js` kept 153). It holds the light vocabulary as well as what's in
+hand, because loadout order reads that vocabulary too: `gear.js` imports it from
+`in-hand.js`, never the other way round, and doesn't re-export any of it, so
+every other importer names `in-hand.js` itself.
 `marketplace.js` and `take-over.js` left this list on 2026-09-15, when
 `table-banner.js` began importing both: the aisle helper, the alphabetical
 predicate and the re-sort from the first, the button-to-table lookup from the
@@ -312,7 +317,7 @@ them line by line wastes days.
   four Create buttons), and `VALD_CALENDAR_CONFIG` in
   `game-time.js` is a calendar written out as data.
 
-The inverse also holds. `item-offer.js` is only 542 code lines and is one of
+The inverse also holds. `item-offer.js` is only 543 code lines and is one of
 the hardest things here.
 
 ---
@@ -435,7 +440,7 @@ Not file order, and deliberately not size order:
 5. `item/item-sheet.js` — a small sheet is a gentler introduction to Foundry's
    object model than the document lifecycle is.
 6. `item/item.js` and `actor/actor.js` — the documents themselves.
-7. `damage.js` and `gear.js` — the rules in play.
+7. `damage.js`, `gear.js` and `in-hand.js` — the rules in play.
 8. `actor/actor-sheet.js` — the big one, last of the spine.
 
 Then the leaf features in any order, and the migrations in `migrations.js` last,

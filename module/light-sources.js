@@ -10,8 +10,8 @@
  * (tools/dev/ref-audit.mjs): this one ships with the system, that one is
  * downloaded from the docs. Change one, change both.
  *
- * No imports, so anything may read it (gear.js, utils.js, the sheet, and the
- * check from node).
+ * No imports, so anything may read it (in-hand.js, utils.js, the sheet, and
+ * the check from node).
  */
 
 /** The light sources, by their stored English names: bright and dim radius in
@@ -63,7 +63,7 @@ const KEY_BY_NAME = new Map([
 
 /**
  * A name's source by its table key ("Lantern" for "lantern" or "Linterna"),
- * or null. The Lantern's fuel rule (gear.js) asks this, so the Wisp Lantern
+ * or null. The Lantern's fuel rule (in-hand.js) asks this, so the Wisp Lantern
  * and other background lanterns are never taken for THE Lantern.
  * @param {String} name
  * @returns {String|null}

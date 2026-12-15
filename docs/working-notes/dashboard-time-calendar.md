@@ -82,7 +82,7 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
     Dropped Item Pile is filtered by `isDroppedPile`.
   - It computes NO rule of its own. Every cell reads what the sheet derives
     (`slotsUsed`, `slotsMax`, `armor`, `encumbered`, the DERIVED HP) or what
-    gear.js classifies (`isHoldableLight`, `isHeldLight`, `RATIONS_RE`). If a
+    in-hand.js and gear.js classify (`isHoldableLight`, `isHeldLight`; `RATIONS_RE`). If a
     cell looks wrong, the sheet is wrong too.
   - Rations count USES left, not items (user ruling), a stack's unopened units
     included, as `CairnItem#spendUse` spends them (review #36). The player is

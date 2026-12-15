@@ -6,9 +6,10 @@
  *
  * A LEAF. It reads what the character sheet already derives (`slotsUsed`,
  * `slotsMax`, `armor`, `encumbered` from `_prepareCharacterData`) and the
- * classifiers `gear.js` owns (`isHoldableLight`, `isHeldLight`, `RATIONS_RE`),
- * so a column can never disagree with the sheet it summarises. Nothing here
- * computes a rule of its own; if a cell looks wrong, the sheet is wrong too.
+ * classifiers in-hand.js and gear.js own (`isHoldableLight`, `isHeldLight`;
+ * `RATIONS_RE`), so a column can never disagree with the sheet it summarises.
+ * Nothing here computes a rule of its own; if a cell looks wrong, the sheet
+ * is wrong too.
  *
  * A PAGE OF THE WARDEN'S DASHBOARD since 2026-11-21 (user ask: the Party
  * sheet, Warden's Damage and the Dashboard in one window). This file holds the
@@ -23,7 +24,8 @@
  */
 import { SETTINGS_NS, FLAG_SCOPE } from "./settings.js";
 import { findPartyFolder, isDroppedPile } from "./party-pile.js";
-import { isHoldableLight, isHeldLight, RATIONS_RE } from "./gear.js";
+import { RATIONS_RE } from "./gear.js";
+import { isHoldableLight, isHeldLight } from "./in-hand.js";
 import { isShield, confirmYesNo } from "./utils.js";
 import { FATIGUE_NAME } from "./item/item.js";
 import { t, itemNamespaces } from "./i18n-content.js";

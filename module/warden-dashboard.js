@@ -49,7 +49,7 @@ import { cleanDescription, wireDiceBuilder, damageTargetGroups, appendDamageTarg
 import { t } from "./i18n-content.js";
 import { buildForm as buildDamageForm, rollWardenDamage } from "./warden-damage.js";
 import { PartyPage, partyContext, isPartyKind } from "./party-sheet.js";
-import { isHeldLight } from "./gear.js";
+import { isHeldLight } from "./in-hand.js";
 import { placeRail, placeRailSoon, isPrimaryDetached, fitDetached, preferredRailSide, RAIL_ROOM } from "./actor/tab-rail.js";
 import {
   valdEnabled, describeTime, weatherTableForToday, monthChoices, WATCH_KEYS,
@@ -1656,7 +1656,7 @@ class WardenDashboard extends foundry.applications.api.HandlebarsApplicationMixi
    * warden should be able to put someone's lamp out and the notice in chat
    * should notify everyone"). The lit cell's click unequips every lit light
    * that actor holds: the Equip light badge's own write, so
-   * registerHeldLightSync (gear.js) posts the Warden's public card and Torch
+   * registerHeldLightSync (in-hand.js) posts the Warden's public card and Torch
    * follows.
    */
   static async _onPutOutLight(event, target) {

@@ -34,7 +34,7 @@
 import { t } from "./i18n-content.js";
 import { itemSlotCost, formatCount, handOverData } from "./utils.js";
 import { isWardenJournal } from "./calendar-events.js";
-import { isGrimoireBook } from "./gear.js";
+import { isGrimoireBook } from "./in-hand.js";
 // From settings.js, never through character-generator.js's re-export:
 // actor.js calls `isDroppedPile` from `calcCurrentMaxSlots`, so this file has
 // to sit below actor.js in the import graph, and character-generator.js

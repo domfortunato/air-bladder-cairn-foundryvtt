@@ -25,10 +25,10 @@ import { t, speakerDisplayName } from "./i18n-content.js";
 import { cleanDescription, concealSecrets, formatCount } from "./utils.js";
 import { SETTINGS_NS } from "./settings.js";
 import { grimoiresEnabled } from "./glog.js";
-import { castRefusal, isGrimoireBook } from "./gear.js";
+import { castRefusal, isGrimoireBook } from "./in-hand.js";
 
 /**
- * Both hands (2026-11-21, user ruling, gear.js `castRefusal`): the book,
+ * Both hands (2026-11-21, user ruling, in-hand.js `castRefusal`): the book,
  * scroll or Grimoire must be equipped, and no shield or light. Warns and
  * answers true when the cast is refused. Every cast asks it after its own
  * refusals, and again once its dice window is answered (`stillInHand`): the

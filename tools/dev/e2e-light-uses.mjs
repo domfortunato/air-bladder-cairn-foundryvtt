@@ -7,7 +7,7 @@
  * user's pick: a public notice both when a light is lit and when it goes out.
  *
  * Lit = equipped (the Equip light badge, a row's hand, any write). The rule
- * lives on the item hooks (registerHeldLightSync, gear.js), so these legs
+ * lives on the item hooks (registerHeldLightSync, in-hand.js), so these legs
  * drive it through plain item writes and once through the real badge.
  *
  * Asserts:

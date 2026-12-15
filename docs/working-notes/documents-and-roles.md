@@ -94,7 +94,7 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   (`_preUpdateDescendantDocuments` and a parent update's `changed.items`). Breaking an
   equipped item posts the broken line alone (the forced unequip folded in). Machinery
   writes stay silent through `abNoStatusCard` as before (the use a light spends when it's
-  lit is one: `lightIt` in gear.js, whose own card says it). Gate `dev:changelog`.
+  lit is one: `lightIt` in in-hand.js, whose own card says it). Gate `dev:changelog`.
 - **What can be equipped** (`system.isEquipable`, derived in item.js): a weapon, an
   armor, a spellbook or scroll, a light (`isHoldableLight`) and, since 2026-11-21, the
   Grimoire. Never a bound Grimoire page, a broken item, or anything on a thing. One

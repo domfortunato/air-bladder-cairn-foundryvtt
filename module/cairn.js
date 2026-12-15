@@ -21,7 +21,7 @@ import { localizeDamageCard } from "./damage.js";
 import { CHOICE_QUERY, handleChoiceQuery, decorateDamageRollCard, nameDamageSource, bindSaveCardButtons, bindApplyDamage } from "./damage-card.js";
 import { registerWardenDashboardControl, refreshDashboardTime, localizeDashboardCard, openShownTable, SHOW_TABLE_ACTION } from "./warden-dashboard.js";
 import { handlePileQuery, localizePileCard, PILE_DROP_QUERY, stripPlantedPileFlags } from "./party-pile.js";
-import { registerHeldLightSync, registerBothHands, localizeLightCard } from "./gear.js";
+import { registerHeldLightSync, registerBothHands, localizeLightCard } from "./in-hand.js";
 import { installWorldCalendar, checkWorldCalendar } from "./game-time.js";
 import { renderWatchClock, refreshWatchClock, pullCalendarBar } from "./watch-clock.js";
 import { refreshValdCalendar } from "./vald-calendar.js";
@@ -887,7 +887,7 @@ Hooks.on("renderChatMessageHTML", (message, html, data) => {
   // The change-log ledger (module/change-log.js): whispered to owners AND
   // Wardens, so it has readers in every language at the table (review #30).
   localizeChangeLogCard(message, html);
-  // The light card (module/gear.js): the same class, the sentence rebuilt
+  // The light card (module/in-hand.js): the same class, the sentence rebuilt
   // from a kind and the stored English names (review #36).
   localizeLightCard(message, html);
 
@@ -1122,13 +1122,13 @@ const configureHandleBar = () => {
 /**
  * Torch follows a light into and out of the hand by every route (review
  * #35): the switch, a row's hand, Broken, a delete, a gift, a drop to the
- * pile. gear.js `registerHeldLightSync`.
+ * pile. in-hand.js `registerHeldLightSync`.
  */
 Hooks.once("init", registerHeldLightSync);
 
 /**
  * Casting takes both hands (2026-11-21, user ruling): a book equipped puts
  * the shield and light away, and either of those puts the book away, by
- * every route. gear.js `registerBothHands`.
+ * every route. in-hand.js `registerBothHands`.
  */
 Hooks.once("init", registerBothHands);

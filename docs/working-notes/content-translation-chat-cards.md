@@ -14,7 +14,7 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   (`localizeDamageCard`, values sanitized, runs before `nameDamageSource`),
   `localizeD20Card`, `localizeStatusCard`, `localizeEncounterQty`,
   `localizeChangeLogCard` (its `itemFlag` lines whitelist `f` against
-  `AUDIT_ITEM_FLAGS`), `localizeLightCard` (gear.js, review #36:
+  `AUDIT_ITEM_FLAGS`), `localizeLightCard` (in-hand.js, review #36:
   `flags.air-bladder.lightCard` carries the kind, `k`, and the English names of
   the light and its fuel; the stored body is the acting client's sentence and
   stays as the fallback for a card with no record or a bad one; names go through

@@ -11,7 +11,8 @@ import { SETTINGS_NS, omenVisible, traitsVisible } from "../settings.js";
 import { CONTAINER_ART_CHOICES, CONTAINER_CLASSES } from "../icons.js";
 import { NPC_ROLES, PERSON_ROLES, NPC_ACTOR_TYPES, CONTAINER_LINE_ROLES, ROLE_LABEL_KEYS, roleLabelKey } from "../data-models.js";
 import { atConnectionLimit, maxConnections, connectionsUiEnabled, brokenOwnershipShape, ownershipFields, askWardenToSync, worldActorByUuid } from "../connections.js";
-import { findMatchingStack, capacityVerdict, landingNeed, isHoldableLight, isHeldLight, isHoldableBook, isHeldBook, isHeldShield, handsFull, handsBlock, lightingRefusal, castRefusal, isGrimoireBook } from "../gear.js";
+import { findMatchingStack, capacityVerdict, landingNeed } from "../gear.js";
+import { isHoldableLight, isHeldLight, isHoldableBook, isHeldBook, isHeldShield, handsFull, handsBlock, lightingRefusal, castRefusal, isGrimoireBook } from "../in-hand.js";
 import {
   canOfferItem, promptOfferTarget, createItemOffer, offerFromDrop,
   canReceiveOffer, settleOwnOffer,
@@ -1379,7 +1380,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       if (row.type === "spellbook" && !system.bound) system.canTransmute = hasRoom && !system.broken;
       else if (row._id === grimoire.id) system.canCast = castable && !system.broken;
     }
-    // BOTH HANDS (2026-11-21, user ruling; gear.js castRefusal): a Cast the
+    // BOTH HANDS (2026-11-21, user ruling; in-hand.js castRefusal): a Cast the
     // rule would refuse (the book not equipped, or a shield or light
     // equipped) is drawn greyed with why. Its press still runs, so the
     // refusal says it in full ("Equip the … to cast from it").
@@ -4268,7 +4269,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     }
     // One light is held at once (as Hold light's own press): holding one by
     // its hand puts any other held light away in the same write (review
-    // #35). Torch follows through registerHeldLightSync (gear.js), whatever
+    // #35). Torch follows through registerHeldLightSync (in-hand.js), whatever
     // route moved the light.
     // A book likewise (2026-11-21): one spellbook, scroll or Grimoire at once.
     const sameKind = isHoldableLight(item) ? isHeldLight : isHoldableBook(item) ? isHeldBook : null;
@@ -4515,9 +4516,9 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   /** Which items each Equip badge counts, by kind (read by #carried). */
   static #CARRIES = new Map([
     ["shield", isShield],               // armor ticked Shield (utils.js)
-    ["light", isHoldableLight],         // what "Hold light" holds (gear.js)
+    ["light", isHoldableLight],         // what "Hold light" holds (in-hand.js)
     // A spellbook or scroll that is not a bound page, or the Grimoire: what
-    // the book badge equips (2026-11-21; gear.js).
+    // the book badge equips (2026-11-21; in-hand.js).
     ["book", isHoldableBook],
   ]);
 
@@ -4549,7 +4550,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    * puts EVERY one away (the badge reads on for any of them, so off must mean
    * none); otherwise it equips the first, in inventory order, that can be
    * equipped. A light is lit (a use spent, a card posted) or put out by
-   * registerHeldLightSync (gear.js), as a row's hand is.
+   * registerHeldLightSync (in-hand.js), as a row's hand is.
    * @this {CairnActorSheet}
    */
   static async #onToggleHold(event, target) {
@@ -4575,7 +4576,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       ? held.map((i) => ({ _id: i.id, "system.equipped": false }))
       : first ? [{ _id: first.id, "system.equipped": true }] : [];
     if (!updates.length) return;
-    // Torch follows through registerHeldLightSync (gear.js, review #35).
+    // Torch follows through registerHeldLightSync (in-hand.js, review #35).
     await this.actor.updateEmbeddedDocuments("Item", updates);
   }
 
@@ -5090,14 +5091,14 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // under "Shields are d4 weapons" (2026-11-20; attackFormula, utils.js).
     if (!(item.system?.equipped && attackFormula(item) && !item.system?.broken)) return false;
     // "Hands full" (2026-11-20): a character holding a shield AND a light
-    // attacks only with one of those (or improvised). handsBlock is gear.js's,
-    // the test the hotbar macro reads too.
+    // attacks only with one of those (or improvised). handsBlock is
+    // in-hand.js's, the test the hotbar macro reads too.
     return !handsBlock(item);
   }
 
   /**
    * The shield a character holds under "Shields are d4 weapons", or null: the
-   * first equipped, unbroken armor ticked Shield (`isHeldShield`, gear.js).
+   * first equipped, unbroken armor ticked Shield (`isHeldShield`, in-hand.js).
    * @param {Actor} actor
    */
   static #heldShield(actor) {

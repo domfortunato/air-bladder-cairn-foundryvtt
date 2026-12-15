@@ -1,7 +1,7 @@
 import { askDamageQuality, damageFormulaFor, damageQualityLabel, damageQualityKind, damageLineText, userTargetIds, postDamageCard } from "./utils.js";
 import { SETTINGS_NS } from "./settings.js";
 import { t, actorDisplayName, itemNamespaces } from "./i18n-content.js";
-import { handsBlock } from "./gear.js";
+import { handsBlock } from "./in-hand.js";
 
 /**
  * @param {Object} data

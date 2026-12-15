@@ -47,7 +47,8 @@
 
 import { t, actorDisplayName, itemNamespaces } from "./i18n-content.js";
 import { FATIGUE_NAME } from "./item/item.js";
-import { findMatchingStack, capacityVerdict, slotsNeeded, landingNeed, isGrimoireBook } from "./gear.js";
+import { findMatchingStack, capacityVerdict, slotsNeeded, landingNeed } from "./gear.js";
+import { isGrimoireBook } from "./in-hand.js";
 import { windowIdOf, isBulky, handOverData, serialBy } from "./utils.js";
 import { PERSON_ROLES, ITEM_DATA_MODELS } from "./data-models.js";
 import { FLAG_SCOPE } from "./settings.js";

@@ -1,7 +1,7 @@
 import { SETTINGS_NS } from "../settings.js";
 import { grantSourceLabel, isBulky, confirmYesNo } from "../utils.js";
 import { iconForItem, SPELLBOOK_ICON, SPELLSCROLL_ICON } from "../icons.js";
-import { isHoldableLight, isGrimoireBook } from "../gear.js";
+import { isHoldableLight, isGrimoireBook } from "../in-hand.js";
 import { glogEnabled, grimoiresEnabled, glogConversionDiff, glogTextCached } from "../glog.js";
 import { repointWholeWrite } from "../art-paths.js";
 import { t, itemNamespaces } from "../i18n-content.js";

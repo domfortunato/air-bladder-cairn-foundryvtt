@@ -4,9 +4,10 @@ import { Cairn } from "./config.js";
 import { evaluateFormula, formatCount, concealSecrets, cleanDescription } from "./utils.js";
 import {
   resolveGearItem, warmGearItems, itemDataFromDocument, GEAR_ALIASES, spellScrollItem, spellbookItem,
-  orderGrantedItems, isLightGear, RATIONS_RE,
+  orderGrantedItems, RATIONS_RE,
   CANONICAL_GEAR_PACKS, SPELL_PACKS,
 } from "./gear.js";
+import { isLightGear } from "./in-hand.js";
 import { containerClass, containerClassRole, iconForTransport, KIND_OF_ROLE, ROLE_OF_KIND, kindFromName } from "./icons.js";
 import { connectionHeadroom, maxConnections, connectedOwnershipShape, brokenOwnershipShape, keepOthersOwners,
   ownersGivenBy, ownershipFields, askWardenToSync } from "./connections.js";
@@ -425,13 +426,14 @@ export const equipIfArms = (item) => (item?.type === "weapon" || item?.type === 
  * Mundane background gear that needs no "Background" source chip — light and
  * food whose provenance nobody tracks.
  *
- * Asked of the SHARED classification in gear.js rather than of a second regex
- * of its own, so "what counts as a light" is decided in one place: the ordering
- * rules and this rule were two overlapping lists, and a third copy of a list is
- * a third thing to drift. One consequence, intended rather than incidental —
- * the old regex named only rations, torches and lanterns, so a granted CANDLE
- * wore a Background chip until now and no longer does. That is exactly what the
- * sentence above says should happen to it.
+ * Asked of the SHARED classification (`RATIONS_RE` in gear.js, `isLightGear` in
+ * in-hand.js) rather than of a second regex of its own, so "what counts as a
+ * light" is decided in one place: the ordering rules and this rule were two
+ * overlapping lists, and a third copy of a list is a third thing to drift. One
+ * consequence, intended rather than incidental — the old regex named only
+ * rations, torches and lanterns, so a granted CANDLE wore a Background chip
+ * until now and no longer does. That is exactly what the sentence above says
+ * should happen to it.
  */
 const isMundaneGear = (name) =>
   RATIONS_RE.test(String(name ?? "")) || isLightGear(name);
