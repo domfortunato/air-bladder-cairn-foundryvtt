@@ -2055,6 +2055,208 @@ try {
       ? ok("a player emitting showTable is ignored", "senderId is the guard")
       : fail("a player emitting showTable is ignored", `${before2} popups became ${after2}`);
 
+    /* ---- 11b. a message that comes in while the world loads is answered once
+     * The system's one socket listener (registered in cairn.js's init hook)
+     * answered a message that arrived while the world was still loading
+     * TWICE. Core buffers every inbound event from Game.connect with an
+     * any-listener that only records it, and activateSocketListeners replays
+     * the buffer through `game.socket.emitEvent` once `game.ready` is true.
+     * socket.io's emitEvent calls the any-listeners and then the ordinary
+     * ones, so a listener registered at init met each early message live and
+     * again in the replay: on the active GM's client, a second PC or grant if
+     * the first had already finished. A doubled showTable only brings its
+     * popup up again (openShownTable reuses the window), but it still shows
+     * the listener answering before ready, which is what this leg catches.
+     * The fix is
+     * a guard at the top of the listener that returns while `game.ready` is
+     * false, so the live copy is skipped and the replay, which core runs with
+     * ready already true, is the one answered.
+     *
+     * The leg replays a message the way core does, through emitEvent on the
+     * Warden's own client, so nothing goes on the wire and nothing's written.
+     * A NOT-READY replay turns `game.ready` off for that one synchronous call
+     * and back on in its finally, which is zero ticks: socket.io calls the
+     * listener synchronously, an async function runs synchronously up to its
+     * first await, and the guard is the listener's first line, so it reads
+     * the flag inside the call, and no timer, promise, render or socket
+     * message can run before the finally puts it back. Each NOT-READY replay
+     * has a READY twin as its control, so "nothing happened" can't pass on a
+     * replay that never reached the listener. showTable is the listener's own
+     * branch and kwImported goes through the relay dispatch (player-relay.js,
+     * RELAY_ACTIONS), so the pair shows the guard sits above both.
+     * -------------------------------------------------------------------- */
+
+    // THE SHAPE OF A REAL DELIVERY, measured rather than assumed: Alice emits
+    // a message no branch answers, and an any-listener on the Warden's page
+    // reads what arrives, which is what core's buffer would have held and
+    // replayed. The replays below copy it. The any-listener comes off in the
+    // finally, which a throw reaches too.
+    let shape = null;
+    try {
+      const heardToken = await page.evaluate(() => {
+        const token = foundry.utils.randomID(8);
+        window.__abHeard = [];
+        window.__abHear = (...args) => { if (args[1]?.token === token) window.__abHeard.push(args); };
+        game.socket.onAny(window.__abHear);
+        return token;
+      });
+      const sent = { action: "wardenDashboardProbeShape", token: heardToken };
+      const aliceId = await alice.evaluate((m) => {
+        game.socket.emit(`system.${game.system.id}`, m);
+        return game.user.id;
+      }, sent);
+      shape = await page.evaluate(async ({ sent, aliceId }) => {
+        for (let i = 0; i < 50 && !window.__abHeard.length; i++) await new Promise((r) => setTimeout(r, 100));
+        // A moment more, in case a second copy follows. Once the world's
+        // ready there's no buffer left to replay, so none should.
+        await new Promise((r) => setTimeout(r, 300));
+        const [args] = window.__abHeard;
+        return {
+          copies: window.__abHeard.length,
+          length: args?.length ?? 0,
+          event: args?.[0] === `system.${game.system.id}`,
+          msg: JSON.stringify(args?.[1]) === JSON.stringify(sent),
+          sender: typeof args?.[2] === "string" && args[2] === aliceId,
+        };
+      }, { sent, aliceId });
+    } finally {
+      await page.evaluate(() => {
+        if (window.__abHear) game.socket.offAny(window.__abHear);
+        delete window.__abHear;
+        delete window.__abHeard;
+      });
+    }
+    const shapeOk = shape?.copies === 1 && shape.length === 3 && shape.event && shape.msg && shape.sender;
+    shapeOk
+      ? ok("a real delivery reaches the Warden's client once, as [event, message, sender id]", "the shape the replays copy")
+      : fail("a real delivery's shape on the Warden's client",
+        `${JSON.stringify(shape)}: the replays below would be guessing, so they don't run`);
+
+    if (shapeOk) {
+      const replayed = await page.evaluate(async () => {
+        const event = `system.${game.system.id}`;
+        const me = game.user.id;
+        const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+        const entry = (await game.packs.get("air-bladder.warden-travel").getIndex())
+          .find((e) => e.name === "Warden: Weather - Winter");
+        if (!entry) return { error: "Warden: Weather - Winter isn't in warden-travel" };
+        // The popup is read BY ITS OWN ID, never "the first popup".
+        const id = `cairn-shown-table-${entry._id}`;
+        const popup = () => !!foundry.applications.instances.get(id) || !!document.getElementById(id);
+        const closePopup = async () => {
+          await foundry.applications.instances.get(id)?.close();
+          for (let i = 0; i < 40 && popup(); i++) await pause(50);
+        };
+        const showTable = { action: "showTable", uuid: `Compendium.air-bladder.warden-travel.RollTable.${entry._id}` };
+        // A busy answer to an import: its branch warns CAIRN.KWImport.Busy and
+        // returns. No uuid, so nothing's fetched, and it emits nothing back.
+        const busyAnswer = { action: "kwImported", userId: me, uuid: null, refused: "busy" };
+        const busy = game.i18n.localize("CAIRN.KWImport.Busy");
+        const warns = [];
+        let stage = null;
+        const realWarn = ui.notifications.warn;
+        const out = { gm: game.user.isGM, ready: {} };
+        try {
+          // The recorder turns a key into the words the Warden would see, the
+          // way core's notify does for {format} and for {localize}, and then
+          // hands the call on.
+          ui.notifications.warn = function (m, o, ...rest) {
+            const text = o?.format ? game.i18n.format(String(m), o.format)
+              : o?.localize ? game.i18n.localize(String(m)) : String(m);
+            warns.push({ stage, text });
+            return realWarn.call(this, m, o, ...rest);
+          };
+          await closePopup();
+          out.cleanStart = !popup();
+
+          // showTable, READY first: the control, and the time a popup takes
+          // to open, which sizes the NOT-READY wait.
+          out.ready.beforeShow = game.ready === true;
+          const t0 = performance.now();
+          game.socket.emitEvent([event, showTable, me]);
+          out.ready.afterShow = game.ready === true;
+          for (let i = 0; i < 200 && !foundry.applications.instances.get(id)?.rendered; i++) await pause(25);
+          out.readyOpened = !!foundry.applications.instances.get(id)?.rendered;
+          out.latency = Math.round(performance.now() - t0);
+          await closePopup();
+          out.closed = !popup();
+          out.wait = Math.max(1500, 3 * out.latency);
+
+          // showTable, NOT READY: off for this one synchronous call alone.
+          out.ready.beforeShowNotReady = game.ready === true;
+          game.ready = false;
+          try {
+            game.socket.emitEvent([event, showTable, me]);
+          } finally {
+            game.ready = true;
+          }
+          out.ready.afterShowNotReady = game.ready === true;
+          await pause(out.wait);
+          out.notReadyOpened = popup();
+
+          // kwImported, the same pair.
+          stage = "ready";
+          out.ready.beforeBusy = game.ready === true;
+          game.socket.emitEvent([event, busyAnswer, me]);
+          out.ready.afterBusy = game.ready === true;
+          await pause(out.wait);
+          stage = "notReady";
+          out.ready.beforeBusyNotReady = game.ready === true;
+          game.ready = false;
+          try {
+            game.socket.emitEvent([event, busyAnswer, me]);
+          } finally {
+            game.ready = true;
+          }
+          out.ready.afterBusyNotReady = game.ready === true;
+          await pause(out.wait);
+          stage = null;
+        } finally {
+          ui.notifications.warn = realWarn;
+          await closePopup();
+          out.ready.atEnd = game.ready === true;
+        }
+        out.busyReady = warns.filter((w) => w.stage === "ready" && w.text === busy).length;
+        out.busyNotReady = warns.filter((w) => w.stage === "notReady" && w.text === busy).length;
+        out.otherWarns = warns.filter((w) => w.text !== busy).map((w) => w.text);
+        return out;
+      });
+
+      if (replayed.error) {
+        fail("the replays before ready", replayed.error);
+      } else {
+        replayed.gm && replayed.cleanStart
+          ? ok("precondition: the Warden replays as a GM sender, with no Winter popup open")
+          : fail("precondition: the Warden replays as a GM sender, with no Winter popup open",
+            JSON.stringify({ gm: replayed.gm, cleanStart: replayed.cleanStart }));
+        replayed.readyOpened && replayed.closed
+          ? ok("a showTable replayed with the world ready opens its popup (the control)", `${replayed.latency}ms`)
+          : fail("a showTable replayed with the world ready opens its popup (the control)",
+            JSON.stringify({ opened: replayed.readyOpened, closed: replayed.closed, latency: replayed.latency }));
+        replayed.readyOpened && !replayed.notReadyOpened
+          ? ok("a showTable replayed before the world is ready opens nothing", `watched ${replayed.wait}ms`)
+          : fail("a showTable replayed before the world is ready opens nothing",
+            replayed.readyOpened
+              ? `its popup opened within ${replayed.wait}ms, so the listener answers before the world is ready, and a message that arrives while it loads is handled live and again in core's replay`
+              : "the control opened nothing, so this proves nothing");
+        replayed.busyReady === 1
+          ? ok("a busy kwImported answer replayed with the world ready warns once (the control)")
+          : fail("a busy kwImported answer replayed with the world ready warns once (the control)",
+            `${replayed.busyReady} Busy warning(s); others: ${JSON.stringify(replayed.otherWarns)}`);
+        replayed.busyReady === 1 && replayed.busyNotReady === 0
+          ? ok("a busy kwImported answer replayed before the world is ready warns nothing, so the guard sits above the relay dispatch too",
+            `watched ${replayed.wait}ms`)
+          : fail("a busy kwImported answer replayed before the world is ready warns nothing",
+            replayed.busyReady === 1
+              ? `${replayed.busyNotReady} Busy warning(s), so the relay dispatch answers before the world is ready`
+              : "the control didn't warn once, so this proves nothing");
+        // Nine reads: before and after each of the four replays, and the finally's.
+        Object.values(replayed.ready).length === 9 && Object.values(replayed.ready).every((v) => v === true)
+          ? ok("game.ready is true again after every replay and at the end")
+          : fail("game.ready is true again after every replay and at the end", JSON.stringify(replayed.ready));
+      }
+    }
+
     aliceErrors.length === 0
       ? ok("zero console errors on the player's client")
       : fail("player console errors", JSON.stringify(aliceErrors).slice(0, 300));
