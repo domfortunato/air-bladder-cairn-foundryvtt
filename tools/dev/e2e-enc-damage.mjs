@@ -1998,16 +1998,16 @@ try {
  * An ABILITY hazard's card is concealed, and attributed, as the HP card is.
  *
  * Refactor survey 2026-12-14, RULES-15: `_showDetails` (the HP card) and
- * `_showAbilityDetails` (a Warden's hazard aimed at STR, DEX or WIL) each post
- * their card with their own copy of the author, speaker, flags and whisper,
- * and are about to share one poster. The concealment legs above are all on
- * the HP pool and the damageSource leg reads an HP card, so nothing read the
- * ability card's whisper or its source flag.
+ * `_showAbilityDetails` (a Warden's hazard aimed at STR, DEX or WIL) each
+ * posted their card with their own copy of the author, speaker, flags and
+ * whisper; both now go through `Damage.#postDetailCard`. The concealment legs
+ * above are all on the HP pool and the damageSource leg reads an HP card, so
+ * nothing read the ability card's whisper or its source flag.
  *
  * WIL, and 2 off 10, so the pool doesn't reach 0: a zeroed pool also posts a
  * status bar, and that has its own concealment, read elsewhere. The hidden
  * token then takes an HP hit too, and the two cards' whispers must match:
- * that is "the same rule", read off the HP card rather than restated. The
+ * that is the one poster's rule, read off the HP card rather than restated. The
  * VISIBLE token is the control: whispering every card would pass the hidden
  * legs, and it must not be whispered. Every card is the leg's own by id
  * difference; the fixtures are stamped and removed from the finally.
@@ -3183,7 +3183,7 @@ check("and Alice sees all of them", status.aliceSeesVisible === status.visibleCa
   `${status.aliceSeesVisible}/${status.visibleCardCount} — knowing what happened to a creature on the board is not Warden-only`);
 
 /* An ABILITY hazard's card (refactor survey 2026-12-14, RULES-15): the same
- * concealment and the same source flag as the HP card, read off its own poster. */
+ * concealment and the same source flag as the HP card, read off its own card. */
 console.log("\nan ability hazard's card is concealed and attributed like the HP card");
 const ab = abilityCard;
 check("the ability-card leg ran", ab.ran && !ab.error, ab.error ?? "");

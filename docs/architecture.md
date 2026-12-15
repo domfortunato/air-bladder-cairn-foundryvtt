@@ -149,10 +149,10 @@ learning:
 | Imported by | File | What it is |
 |---|---|---|
 | 24 | `i18n-content.js` | the content-translation overlay; every displayed name goes through it |
+| 20 | `utils.js` | dice formulas, damage helpers, the Attack window and the "which one?" picker |
 | 19 | `settings.js` | every behavioural switch |
-| 19 | `utils.js` | dice formulas, damage helpers, the Attack window and the "which one?" picker |
 | 13 | `compendium.js` | every lookup into a compendium pack |
-| 12 | `gear.js` | gear resolution, loadout order, capacity verdicts, and what's in hand: held lights and books, Hands full, lighting and its chat card |
+| 12 | `gear.js` | gear resolution, loadout order, capacity verdicts, and what's in hand: held shields, lights and books, Hands full, lighting and its chat card |
 | 10 | `character-generator.js` | generation, and the helpers other features borrow from it |
 | 8 | `icons.js` | the class-art table |
 | 8 | `item/item.js` | the Item document class |

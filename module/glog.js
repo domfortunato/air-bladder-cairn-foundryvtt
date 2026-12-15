@@ -31,7 +31,7 @@
  * (grimoire.js `castSpellbook`). A world that already had GLOG on when the
  * option arrived keeps Grimoires (`seedGlogGrimoires`).
  */
-import { SETTINGS_NS } from "./settings.js";
+import { SETTINGS_NS, settingOn } from "./settings.js";
 import { formatCount } from "./utils.js";
 
 export const GLOG_PACK = "air-bladder.spellbooks-glog";
@@ -52,13 +52,12 @@ export const GLOG_PACK = "air-bladder.spellbooks-glog";
  */
 export const GLOG_SPELL_PACKS = [GLOG_PACK, "air-bladder.background-items"];
 
-export const glogEnabled = () => {
-  try {
-    return !!game.settings.get(SETTINGS_NS, "enable-glog-magic");
-  } catch {
-    return false;   // settings not registered yet (early init)
-  }
-};
+/**
+ * Is GLOG Magic on? Read through `settingOn`, so it answers off while settings
+ * aren't registered yet (early init).
+ * @returns {Boolean}
+ */
+export const glogEnabled = () => settingOn("enable-glog-magic");
 
 /**
  * Grimoires in force: GLOG on AND its "Use Grimoires" option (2026-11-20). The

@@ -3,14 +3,14 @@ import { drawBond, bondRecordFrom, withGrantSource, bondEntitlement, bondsEnable
 import { promptMonsterTier, regenerateMonster } from "../monster-generator.js";
 import { openMarketplace, TRANSPORTS_CATEGORY } from "../marketplace.js";
 import { evaluateFormula, cairnSavePasses, cleanDescription, concealSecrets, holdsProse, bindEditorClickAwaySave, formatCount, sourceLabel, askDamageQuality, damageFormulaFor, damageQualityLabel, damageQualityKind, d20CardBody, d20CardFlavor, D20_CARD_ABILITIES, combatOption, combatDamageFormula, settleKeptPool, askImprovisedAttack, askAttack, IMPROVISED_FORMULA, IMPROVISED_ID, nameEditorToggles,
-  attackFormula, shieldDamage, handsFullHack, shieldWeaponHack, isTwoHanded, shieldPoolFormula, askWhichHeld } from "../utils.js";
+  attackFormula, shieldDamage, isShield, handsFullHack, shieldWeaponHack, isTwoHanded, shieldPoolFormula, askWhichHeld } from "../utils.js";
 import { lightIcon, lightRadiusText, LIGHT_ICON_NEUTRAL, bookIcon, BOOK_ICON_NEUTRAL } from "../light-sources.js";
 import { resultText, resultPlainText, compendiumInfoFromString } from "../compendium.js";
 import { SETTINGS_NS } from "../settings.js";
 import { CONTAINER_ART_CHOICES, CONTAINER_CLASSES } from "../icons.js";
 import { NPC_ROLES, PERSON_ROLES, CONTAINER_LINE_ROLES } from "../data-models.js";
 import { atConnectionLimit, maxConnections, connectionsUiEnabled, brokenOwnershipShape, OWNERSHIP_SYNC_FLAG } from "../connections.js";
-import { findMatchingStack, capacityVerdict, landingNeed, isHoldableLight, isHeldLight, isHoldableBook, isHeldBook, handsFull, handsBlock, lightingRefusal, castRefusal } from "../gear.js";
+import { findMatchingStack, capacityVerdict, landingNeed, isHoldableLight, isHeldLight, isHoldableBook, isHeldBook, isHeldShield, handsFull, handsBlock, lightingRefusal, castRefusal } from "../gear.js";
 import {
   canOfferItem, promptOfferTarget, createItemOffer, offerFromDrop,
   canReceiveOffer, settleOwnOffer,
@@ -1426,7 +1426,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
           let system = i.system;
           const d4 = !system.damageFormula && shieldDamage(doc);
           if (d4) system = { ...system, damageFormula: d4 };
-          if (system.equipped && system.damageFormula && CairnActorSheet.#handsBlock(doc)) system = { ...system, rollBlocked: true };
+          if (system.equipped && system.damageFormula && handsBlock(doc)) system = { ...system, rollBlocked: true };
           return system === i.system ? i : { ...i, system };
         });
       }
@@ -2276,7 +2276,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     {
       // game-icons: Shield (Sbed) slung, Shield Bash equipped, Shield
       // Disabled (the slashed shield) with none (user picks, 2026-11-21).
-      const shields = this.#shieldsCarried();
+      const shields = this.#carried("shield");
       const sw = holdSwitch(shields);
       const art = sw.none ? "shield-disabled" : sw.held ? "shield-bash" : "shield";
       // "+1 Armor" under an equipped shield (2026-11-21, user ask), in the
@@ -2295,7 +2295,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // user ask: the icon matches the light, lantern or torch); the neutral
     // lantern, greyed, with none. Its tooltip always says what is equipped.
     {
-      const lights = this.#lightsCarried();
+      const lights = this.#carried("light");
       const held = lights.find((i) => i.system.equipped) ?? null;
       const shownLight = held ?? lights[0] ?? null;
       const sw = holdSwitch(lights);
@@ -2315,7 +2315,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // same day (user: "Equip Spell", then yes to "Spell equipped" / "No Spell"
     // for a scroll and the Grimoire too); the tooltip names the item.
     {
-      const books = this.#booksCarried();
+      const books = this.#carried("book");
       const held = books.find((i) => i.system.equipped) ?? null;
       const first = held ?? books[0] ?? null;
       const sw = holdSwitch(books);
@@ -4940,44 +4940,30 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     });
   }
 
-  /**
-   * The armor items ticked Shield that a CREATURE carries, in inventory order:
-   * a character, npc, hireling, monster or companion (the all-sheets plan's
-   * ruling 6, "Hold shield and Hold light on every creature ... Never on a
-   * thing"; review #35). Empty for a thing, which draws no switch.
-   * @returns {Item[]}
-   */
-  #shieldsCarried() {
-    if (this.actor.isThing) return [];
-    return this.actor.items
-      // A broken shield gives no benefit, so no switch (2026-11-20).
-      .filter((i) => i.type === "armor" && i.system?.shield === true && !i.system?.broken)
-      .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
-  }
+  /** Which items each Equip badge counts, by kind (read by #carried). */
+  static #CARRIES = new Map([
+    ["shield", isShield],               // armor ticked Shield (utils.js)
+    ["light", isHoldableLight],         // what "Hold light" holds (gear.js)
+    // A spellbook or scroll that is not a bound page, or the Grimoire: what
+    // the book badge equips (2026-11-21; gear.js).
+    ["book", isHoldableBook],
+  ]);
 
   /**
-   * The light sources a CREATURE carries (`isHoldableLight`, gear.js), in
-   * inventory order: what "Hold light" holds. Empty for a thing, as
-   * #shieldsCarried (review #35).
+   * The shields, lights or books (`kind`, a key of #CARRIES) a CREATURE
+   * carries, in inventory order: a character, npc, hireling, monster or
+   * companion (the all-sheets plan's ruling 6, "Hold shield and Hold light on
+   * every creature ... Never on a thing"; review #35). Empty for a thing,
+   * which draws no switch. A broken one gives no benefit, so no switch
+   * (2026-11-20).
+   * @param {"shield"|"light"|"book"} kind
    * @returns {Item[]}
    */
-  #lightsCarried() {
+  #carried(kind) {
     if (this.actor.isThing) return [];
+    const carries = CairnActorSheet.#CARRIES.get(kind);
     return this.actor.items
-      .filter((i) => isHoldableLight(i) && !i.system?.broken)
-      .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
-  }
-
-  /**
-   * The books a CREATURE carries (`isHoldableBook`, gear.js: a spellbook or
-   * scroll that is not a bound page, or the Grimoire), in inventory order:
-   * what the book badge equips (2026-11-21). Empty for a thing.
-   * @returns {Item[]}
-   */
-  #booksCarried() {
-    if (this.actor.isThing) return [];
-    return this.actor.items
-      .filter((i) => isHoldableBook(i) && !i.system?.broken)
+      .filter((i) => carries(i) && !i.system?.broken)
       .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
   }
 
@@ -4997,8 +4983,8 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   static async #onToggleHold(event, target) {
     event.preventDefault();
     const kind = target?.dataset.hold;
-    const carried = kind === "light" ? this.#lightsCarried()
-      : kind === "book" ? this.#booksCarried() : this.#shieldsCarried();
+    // Any other data-hold reads as the shield badge, as it always has.
+    const carried = this.#carried(kind === "light" || kind === "book" ? kind : "shield");
     if (!carried.length) return;
     const held = carried.filter((i) => i.system.equipped);
     let first = carried.find((i) => i.system.isEquipable !== false);
@@ -5051,7 +5037,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       if (item && CairnActorSheet.#attackWeapon(item)) return this.#openAttack(item.id);
       // "Hands full" (2026-11-20): the roller is drawn disabled; a forced
       // click (a stale sheet) is refused here, not quick-rolled.
-      if (item && CairnActorSheet.#handsBlock(item)) return;
+      if (item && handsBlock(item)) return;
     }
 
     const usePanic = game.settings.get(SETTINGS_NS, "use-panic");
@@ -5559,37 +5545,19 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // under "Shields are d4 weapons" (2026-11-20; attackFormula, utils.js).
     if (!(item.system?.equipped && attackFormula(item) && !item.system?.broken)) return false;
     // "Hands full" (2026-11-20): a character holding a shield AND a light
-    // attacks only with one of those (or improvised).
-    return !CairnActorSheet.#handsBlock(item);
-  }
-
-  /**
-   * Is a character's hands full under the "Hands full" hack (2026-11-20, user
-   * ask)? Holding = EQUIPPED: an armor ticked Shield and a light source
-   * (`isHoldableLight`), neither broken. Characters only.
-   * @param {Actor} actor
-   */
-  static #handsFull(actor) {
-    return handsFull(actor);              // gear.js: the macro reads it too
-  }
-
-  /**
-   * Does "Hands full" keep this item from attacking? True for anything that
-   * is not the held shield or light, on a character whose hands are full.
-   * @param {Item} item
-   */
-  static #handsBlock(item) {
-    return handsBlock(item);              // gear.js
+    // attacks only with one of those (or improvised). handsBlock is gear.js's,
+    // the test the hotbar macro reads too.
+    return !handsBlock(item);
   }
 
   /**
    * The shield a character holds under "Shields are d4 weapons", or null: the
-   * first equipped, unbroken armor ticked Shield.
+   * first equipped, unbroken armor ticked Shield (`isHeldShield`, gear.js).
    * @param {Actor} actor
    */
   static #heldShield(actor) {
     if (actor?.type !== "character" || !shieldWeaponHack()) return null;
-    return actor.items.find((i) => i.type === "armor" && i.system?.shield === true && i.system?.equipped && !i.system?.broken) ?? null;
+    return actor.items.find(isHeldShield) ?? null;
   }
 
   /**
@@ -5608,7 +5576,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     const shield = CairnActorSheet.#heldShield(this.actor);
     const answer = await askAttack({
       actor: this.actor, weapons, panicked, windowId: this.window?.windowId, preselect,
-      handsFull: CairnActorSheet.#handsFull(this.actor), shieldId: shield?.id ?? null,
+      handsFull: handsFull(this.actor), shieldId: shield?.id ?? null,
     });
     if (!answer) return;                    // dismissed: roll nothing
     const targetIds = answer.targetIds.length ? answer.targetIds.join(";") : null;

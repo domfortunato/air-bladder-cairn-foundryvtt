@@ -51,7 +51,8 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   cap four glyphs applied INSIDE the term loop. Trait dice use
   `dieIconOrGeneric(table.formula)` off the resolved table.
 - **Dice notation**: see CLAUDE.md, Rules encoded. `evaluateFormula` rewrites `a + b` to
-  `{a,b}kh` only when every term is a bare die.
+  `{a,b}kh` only when every term is a bare die. That test is `cairnKeepHighestTerms`
+  (utils.js, the dialect passed in), shared with `shieldPoolFormula`.
 - **Saves** — one rule, `cairnSavePasses(natural, passedByTarget)`: a natural 1 always
   saves, even against an attribute of 0, and a 20 always fails (by the book, ruled
   2026-11-01, review #34 F239). DEX 0 is decided in initiative alone (`combat.js`):

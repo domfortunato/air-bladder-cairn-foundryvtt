@@ -1,4 +1,4 @@
-import { SETTINGS_NS, CALENDAR_TUCK_KEY } from "./settings.js";
+import { SETTINGS_NS, CALENDAR_TUCK_KEY, settingOn } from "./settings.js";
 import { describeTime, currentWatch, currentSeason } from "./game-time.js";
 import { openValdCalendar, valdCalendarAvailable } from "./vald-calendar.js";
 
@@ -308,14 +308,8 @@ export const followTuckSetting = () => {
 /** The one instance. */
 let clock = null;
 
-/** Is the Warden showing the bar at all? */
-const clockEnabled = () => {
-  try {
-    return !!game.settings.get(SETTINGS_NS, "show-watch-clock");
-  } catch {
-    return false;
-  }
-};
+/** Is the Warden showing the bar at all? (`settingOn`: off before registration.) */
+const clockEnabled = () => settingOn("show-watch-clock");
 
 /**
  * Show the bar, if the Warden has it switched on.

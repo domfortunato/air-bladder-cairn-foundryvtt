@@ -164,8 +164,9 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   six counter rows. Gate `dev:shield`.
 - **Shields are Bulky** (hack option `bulky-shields`, 2026-11-20, user ask): any armor
   ticked Shield costs two slots. Bulky is read through ONE `isBulky(system)`
-  (utils.js) by all three slot formulas (`itemSlotCost`, `slotsNeeded`, the shop's
-  `slotCost`) and every Bulky tag; items carry a derived `system.isBulky` beside the
+  (utils.js) by both slot formulas (`itemSlotCost`, and `slotsNeeded`, which the shop
+  has priced its rows with since its own `slotCost` went on 2026-12-14) and every
+  Bulky tag; items carry a derived `system.isBulky` beside the
   stored `bulky`, never over it (the item sheet submits its spread model). A hacked
   shield's Bulky box on the armor sheet is ticked and DISABLED with its reason, so
   it is never submitted. Reloads, like every slot-arithmetic setting. Gate
@@ -196,8 +197,8 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   never lights one whose counted uses are spent (since 2026-11-21 a spent light can't be
   equipped at all: `lightingRefusal`, below); a stow with another light still held
   lights that one. A row's hand holds one light at once, like the switch. Hold shield and
-  Hold light work on EVERY creature (`#shieldsCarried` / `#lightsCarried` gate on
-  `isThing`, the all-sheets plan's ruling 6). Torch is
+  Hold light work on EVERY creature (`#carried(kind)` gates on `isThing`, the
+  all-sheets plan's ruling 6). Torch is
   NOT installed on CT 123, so only the stubbed probe (`dev:shield` leg 6) has exercised
   the lighting. Hands full counts EVERY held light, the Lantern's "hands free" text
   notwithstanding (user ruling).

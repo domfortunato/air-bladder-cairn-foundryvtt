@@ -4,7 +4,7 @@ import { iconForTransport, TRANSPORT_KINDS } from "./icons.js";
 import { atConnectionLimit, maxConnections, connectedOwnershipShape, OWNERSHIP_SYNC_FLAG } from "./connections.js";
 import { actorDisplayName, localizeNameDesc, t } from "./i18n-content.js";
 import { formatCount, concealSecrets, isBulky } from "./utils.js";
-import { capacityVerdict } from "./gear.js";
+import { capacityVerdict, slotsNeeded } from "./gear.js";
 import { SETTINGS_NS } from "./settings.js";
 import { THING_ROLES } from "./data-models.js";
 
@@ -295,13 +295,6 @@ export const getMarketplaceCatalog = async () => {
 };
 
 /**
- * Slots an item occupies: bulky = 2, weightless/petty = 0, otherwise 1. Bulky
- * through `isBulky`, the one read the slot count and the drop check share, so
- * the Shields are Bulky hack prices the shop's Shield row the same way.
- */
-const slotCost = (system) => (isBulky(system) ? 2 : system.weightless ? 0 : 1);
-
-/**
  * Does this row buy a thing that CARRIES, rather than a thing you carry?
  *
  * Two shapes qualify, and both are checked because the pack is mid-move: the
@@ -391,7 +384,7 @@ const acquire = async (actor, data, pay) => {
   // below and taking a bulky item to 11/10. Everything arrives unequipped,
   // for every buyer (below).
   if (!actor.livesByPlayerRules) {
-    const need = slotCost(data.system);
+    const need = slotsNeeded(data.system);
     if (capacityVerdict(actor, need) === "full") {
       ui.notifications.warn("CAIRN.Notify.ContainerFull", { format: { name: shown } });
       return false;
@@ -674,7 +667,7 @@ export const openMarketplace = async (actor, opts = {}) => {
         return rowHtml({ idx, cost: data.system.cost ?? 0, name: d.name, tagsHtml: tags, metaHtml, descHtml: descHtmlOf(d.system.description, PAYLOAD_OWNED.get(data) === true) });
       }
       const idx = built.push(data) - 1;
-      const slots = slotCost(data.system);
+      const slots = slotsNeeded(data.system);
       const tags = chips(data).map((c) => `<span class="mkt-chip">${esc(c)}</span>`).join("");
       const metaHtml = `<span class="mkt-slots">${esc(formatCount("CAIRN.NSlot", slots))}</span>`;
       return rowHtml({ idx, cost: data.system.cost ?? 0, name: d.name, tagsHtml: tags, metaHtml, descHtml: descHtmlOf(d.system.description, PAYLOAD_OWNED.get(data) === true) });
@@ -750,7 +743,7 @@ export const openMarketplace = async (actor, opts = {}) => {
       const needsRoom = data && !isCarrier(data) && !data.system?.weightless;
       const noRoom = !!needsRoom && (actor.livesByPlayerRules
         ? personFull
-        : capacityVerdict(actor, slotCost(data.system)) === "full");
+        : capacityVerdict(actor, slotsNeeded(data.system)) === "full");
       buy.disabled = busy || noRoom || gold < cost;
       take.disabled = busy || noRoom;
     });

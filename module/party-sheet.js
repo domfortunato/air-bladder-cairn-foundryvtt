@@ -24,6 +24,7 @@
 import { SETTINGS_NS } from "./settings.js";
 import { findPartyFolder, isDroppedPile } from "./party-pile.js";
 import { isHoldableLight, isHeldLight, RATIONS_RE } from "./gear.js";
+import { isShield } from "./utils.js";
 import { FATIGUE_NAME } from "./item/item.js";
 import { t, itemNamespaces } from "./i18n-content.js";
 import { lightIcon } from "./light-sources.js";
@@ -154,7 +155,7 @@ export const rowFor = (actor, index) => {
 
   // Held is EQUIPPED, as the sheet's Hold-shield switch reads it; a broken
   // shield is not a shield anyone is carrying for its protection.
-  const shields = items.filter((i) => i.type === "armor" && i.system?.shield && !i.system?.broken);
+  const shields = items.filter((i) => isShield(i) && !i.system?.broken);
   const shield = shields.some((i) => i.system.equipped) ? "held" : shields.length ? "slung" : "";
 
   const kids = actor.connectedActors?.() ?? [];

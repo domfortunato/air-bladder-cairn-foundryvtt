@@ -1,7 +1,45 @@
-import { SETTINGS_NS } from "./settings.js";
+import { SETTINGS_NS, settingOn } from "./settings.js";
 import { itemNamespaces, t, tokenDisplayName } from "./i18n-content.js";
 import { lightRadiusText } from "./light-sources.js";
+
+/** A bare die, with or without an explicit count: `d6`, `1d8`, `2d10`. */
+const BARE_DIE = /^(\d*)d(\d+)$/i;
+/** A die carrying only a keep modifier: `2d6k`, `2d8kh`, `3d6kh1`. */
+const KEEP_DIE = /^(\d*)d(\d+)k[hl]?\d*$/i;
+
 /**
+ * The terms of a formula Cairn's `+` reads as keep-highest, or null: the one
+ * copy `evaluateFormula` and `shieldPoolFormula` share (CLAUDE.md, Rules
+ * encoded). `judgedDie` still spells the same gate (notation on, every `+`
+ * term a bare die) before narrowing it to single dice of one size, so a change
+ * to the gate here is owed there too. `evaluateFormula` rewrites
+ * what it returns to `{a,b}kh`; `shieldPoolFormula` puts each term in the
+ * shield's pool as its own member.
+ *
+ * Cairn overloads "+", and the operands disambiguate it, not the operator:
+ *   2d8         roll two d8s and add them            -> 2..16
+ *   d8 + d8     roll two d8s and keep the highest    -> 1..8
+ *   2d20 + 10   roll two d20s, add them, add 10      -> 12..50
+ * Only the die-plus-die form is keep-highest. Rewriting on the presence of a
+ * "+" alone turned the generator's age formula into {2d20,10}kh, i.e.
+ * max(2d20, 10) -> 10..40, so the "+ 10" silently became a floor.
+ *
+ * The dialect is an ARGUMENT, as in `composeDiceFormula`: each caller reads
+ * `use-cairn-dice-notation` itself, so the read happens exactly where and when
+ * it did. With it off, a `+` of dice is a sum and nothing is returned.
+ * @param {String} f  the formula
+ * @param {Boolean} cairnNotation  the `use-cairn-dice-notation` value
+ * @return {String[]|null}  the trimmed terms, every one a bare die
+ */
+const cairnKeepHighestTerms = (f, cairnNotation) => {
+  if (!cairnNotation || !f.includes("+")) return null;
+  const terms = f.split("+").map((t) => t.trim());
+  return terms.length > 1 && terms.every((t) => BARE_DIE.test(t)) ? terms : null;
+};
+
+/**
+ * Roll a formula, with Cairn's keep-highest `+` rewritten to `{a,b}kh` while
+ * the notation setting is on (`cairnKeepHighestTerms` says which formulas).
  * @param {String} formula
  * @param {Object} [data]
  * @return {Promise<Roll>}
@@ -9,19 +47,8 @@ import { lightRadiusText } from "./light-sources.js";
 export const evaluateFormula = async (formula, data) => {
   let f = formula;
   const cairnDice = game.settings.get(SETTINGS_NS, "use-cairn-dice-notation");
-  if (cairnDice && f.includes("+")) {
-    // Cairn overloads "+", and the operands disambiguate it, not the operator:
-    //   2d8         roll two d8s and add them            -> 2..16
-    //   d8 + d8     roll two d8s and keep the highest    -> 1..8
-    //   2d20 + 10   roll two d20s, add them, add 10      -> 12..50
-    // Only the die-plus-die form is keep-highest. Rewriting on the presence of
-    // a "+" alone turned the generator's age formula into {2d20,10}kh, i.e.
-    // max(2d20, 10) -> 10..40, so the "+ 10" silently became a floor.
-    const terms = f.split("+").map((t) => t.trim());
-    if (terms.length > 1 && terms.every((t) => /^\d*d\d+$/i.test(t))) {
-      f = "{" + terms.join(",") + "}kh";
-    }
-  }
+  const terms = cairnKeepHighestTerms(f, cairnDice);
+  if (terms) f = `{${terms.join(",")}}kh`;
   const roll = new Roll(f, data);
   return roll.evaluate();
 };
@@ -130,7 +157,7 @@ export const composeDiceFormula = (sizes, mode, { cairnNotation = true } = {}) =
 export const parseDiceFormula = (formula, { cairnNotation = true } = {}) => {
   const f = String(formula ?? "").trim();
   if (!f) return { sizes: [], mode: null };
-  const single = /^(\d*)d(\d+)$/i.exec(f);
+  const single = BARE_DIE.exec(f);
   if (single) {
     const n = Math.max(1, Number(single[1] || 1));
     return { sizes: Array(n).fill(Number(single[2])), mode: n > 1 ? "sum" : null };
@@ -140,7 +167,7 @@ export const parseDiceFormula = (formula, { cairnNotation = true } = {}) => {
     const mode = pool[2] ? "kh" : "sum";
     const sizes = [];
     for (const raw of pool[1].split(",")) {
-      const m = /^(\d*)d(\d+)$/i.exec(raw.trim());
+      const m = BARE_DIE.exec(raw.trim());
       if (!m) return null;
       const n = Math.max(1, Number(m[1] || 1));
       if (mode === "kh" && n > 1) return null;
@@ -152,7 +179,7 @@ export const parseDiceFormula = (formula, { cairnNotation = true } = {}) => {
     const terms = f.split("+").map((t) => t.trim());
     const sizes = [];
     for (const t of terms) {
-      const m = /^(\d*)d(\d+)$/i.exec(t);
+      const m = BARE_DIE.exec(t);
       if (!m) return null;
       if (cairnNotation && m[1] && m[1] !== "1") return null;
       const n = Math.max(1, Number(m[1] || 1));
@@ -217,23 +244,13 @@ export const damageFormulaFor = (quality, standardFormula) =>
  *
  * A plain read, NO MASTER (2026-10-03, user). For a day this was
  * `crawlerOption`, which ANDed in a "Crawler Combat Mode" master; the master
- * was removed and the three stand alone, off by default and never greyed. The
- * try/catch stays: a card can render before settings are registered.
+ * was removed and the three stand alone, off by default and never greyed. It
+ * reads through `settingOn`, which answers off before settings are registered:
+ * a card can render that early.
  * @param {String} key  one of the three keys above
  * @return {Boolean}
  */
-export const combatOption = (key) => {
-  try {
-    return !!game.settings.get(SETTINGS_NS, key);
-  } catch {
-    return false;
-  }
-};
-
-/** A bare die, with or without an explicit count: `d6`, `1d8`, `2d10`. */
-const BARE_DIE = /^(\d*)d(\d+)$/i;
-/** A die carrying only a keep modifier: `2d6k`, `2d8kh`, `3d6kh1`. */
-const KEEP_DIE = /^(\d*)d(\d+)k[hl]?\d*$/i;
+export const combatOption = (key) => settingOn(key);
 
 /**
  * THE DIE A DAMAGE ROLL IS JUDGED ON — one recogniser for BOTH dice options
@@ -544,23 +561,24 @@ export const combatDamageFormula = (base, { pc = false } = {}) => {
 export const SHIELD_FORMULA = "1d4";
 
 /**
- * Is a world hack setting on? A try/catch for the same reason as
- * `combatOption`: sheets can prepare before settings are registered.
- * @param {String} key  "hands-full" | "shield-weapon"
+ * Is "Hands full: a shield and a light" on? Read through `settingOn`, which
+ * answers off before settings are registered: a sheet can prepare that early.
  */
-const hackOn = (key) => {
-  try {
-    return !!game.settings.get(SETTINGS_NS, key);
-  } catch {
-    return false;
-  }
-};
+export const handsFullHack = () => settingOn("hands-full");
 
-/** Is "Hands full: a shield and a light" on? */
-export const handsFullHack = () => hackOn("hands-full");
+/** Is "Shields are d4 weapons" on? Read through `settingOn`, as above. */
+export const shieldWeaponHack = () => settingOn("shield-weapon");
 
-/** Is "Shields are d4 weapons" on? */
-export const shieldWeaponHack = () => hackOn("shield-weapon");
+/**
+ * Is this item a shield, armor ticked Shield? Takes a live Item, type and all:
+ * the shield test the hand rules share (`shieldDamage` here; gear.js and the
+ * sheets import it). gear.js imports this file, so it lives here and not
+ * there. Not `isBulky`: that reads `sys.shield` off a bare `system`, live or
+ * source-shaped, with no type to test (`system.shield` exists only on armor).
+ * @param {Item} item
+ * @return {Boolean}
+ */
+export const isShield = (item) => item?.type === "armor" && item.system?.shield === true;
 
 /**
  * A shield's damage die under "Shields are d4 weapons", or null: DERIVED,
@@ -575,7 +593,7 @@ export const shieldWeaponHack = () => hackOn("shield-weapon");
  * @return {String|null}
  */
 export const shieldDamage = (item) =>
-  shieldWeaponHack() && item?.type === "armor" && item.system?.shield === true
+  shieldWeaponHack() && isShield(item)
     && item.parent?.type === "character" ? SHIELD_FORMULA : null;
 
 /**
@@ -602,9 +620,9 @@ export const isTwoHanded = (item) => !!item
  * (`2d6k`, judgedDie) so it stays one term; with notation off a `+` weapon
  * is a sum, and goes in as written. A hand-written `+` weapon of OTHER bare
  * dice (`d6 + d8`, `2d6 + d6`), which evaluateFormula reads as keep-highest
- * while notation is on, goes in one member per die term (review #35): as a
- * single member it was summed, max(d6 + d8, d4) where the weapon alone
- * rolls the higher of its dice.
+ * while notation is on (the same `cairnKeepHighestTerms` test), goes in one
+ * member per die term (review #35): as a single member it was summed,
+ * max(d6 + d8, d4) where the weapon alone rolls the higher of its dice.
  * @param {String} weaponFormula
  */
 export const shieldPoolFormula = (weaponFormula) => {
@@ -612,11 +630,8 @@ export const shieldPoolFormula = (weaponFormula) => {
   if (f.includes("+")) {
     const judged = judgedDie(f);
     if (judged) return `{${judged.formula},${SHIELD_FORMULA}}kh`;
-    const terms = f.split("+").map((x) => x.trim());
-    if (game.settings.get(SETTINGS_NS, "use-cairn-dice-notation") && terms.length > 1
-        && terms.every((x) => /^\d*d\d+$/i.test(x))) {
-      return `{${terms.join(",")},${SHIELD_FORMULA}}kh`;
-    }
+    const terms = cairnKeepHighestTerms(f, game.settings.get(SETTINGS_NS, "use-cairn-dice-notation"));
+    if (terms) return `{${terms.join(",")},${SHIELD_FORMULA}}kh`;
   }
   return `{${f},${SHIELD_FORMULA}}kh`;
 };
@@ -2064,28 +2079,22 @@ export const grantSourceLabel = (source) => {
 };
 
 /**
- * Is the "Shields are Bulky" hack on? (user ask 2026-11-20.) A try/catch for
- * the same reason as `combatOption`: slot maths can run before settings are
- * registered. The setting reloads Foundry on change, so every prepared slot
- * count is computed under one reading.
+ * Is the "Shields are Bulky" hack on? (user ask 2026-11-20.) Read through
+ * `settingOn`, which answers off before settings are registered: slot maths
+ * can run that early. The setting reloads Foundry on change, so every prepared
+ * slot count is computed under one reading.
  * @return {Boolean}
  */
-export const bulkyShields = () => {
-  try {
-    return !!game.settings.get(SETTINGS_NS, "bulky-shields");
-  } catch {
-    return false;
-  }
-};
+export const bulkyShields = () => settingOn("bulky-shields");
 
 /**
  * Whether an item counts as Bulky: its own stored box, or — with the "Shields
  * are Bulky" hack on — any armor ticked Shield (`system.shield` exists only on
  * armor, so no type test). THE ONE READ OF BULKY for slot maths and tags: the
- * three slot formulas (`itemSlotCost` here, `slotsNeeded` in gear.js, the
- * shop's `slotCost`) and every Bulky tag go through it, so the hack can never
- * price one place and not another. It never writes the stored field: switch the
- * hack off and every shield is as it was.
+ * two slot formulas (`itemSlotCost` here, `slotsNeeded` in gear.js, which the
+ * shop prices its rows with too) and every Bulky tag go through it, so the hack
+ * can never price one place and not another. It never writes the stored field:
+ * switch the hack off and every shield is as it was.
  * @param {Object} sys  an item's `system`, live or source-shaped
  * @return {Boolean}
  */

@@ -16,6 +16,36 @@ import { DEFAULT_RAIL_SIDE } from "./actor/tab-rail.js";
 export const SETTINGS_NS = "air-bladder";
 
 /**
+ * Is a switch on? The setting's value as a Boolean, and FALSE while it can't be
+ * read yet.
+ *
+ * The one copy of that tolerance for a single switch (2026-12-14; there were
+ * seven copies of this try/catch before). `grimoiresEnabled` (glog.js) and
+ * `tuckedHere` (watch-clock.js) read two settings and keep their own try/catch
+ * with the same answer, so a change here is owed there too. A card can
+ * render, a sheet can prepare and slot maths can run before
+ * `registerSettings()` has, and `game.settings.get` throws for a key that
+ * isn't registered (its private `#assertSetting`,
+ * client/helpers/client-settings.mjs:271), so a read that early answers off.
+ * `combatOption`, the shield hacks, `bulkyShields`, `glogEnabled`,
+ * `valdEnabled` and the watch clock's and weather log's switches each call it
+ * from a wrapper of their own, never as a bare alias, so each keeps its key
+ * and its design record, and none reads the `settingOn` binding while modules
+ * load (an alias would, and an import cycle would make that a TDZ error).
+ * Every read reaches `game.settings.get` at call time, so a probe's shadow of
+ * it reaches every read.
+ * @param {String} key  a setting registered under SETTINGS_NS
+ * @return {Boolean}
+ */
+export const settingOn = (key) => {
+  try {
+    return !!game.settings.get(SETTINGS_NS, key);
+  } catch {
+    return false;
+  }
+};
+
+/**
  * Every key registered below, kept in registration order.
  *
  * The order is a maintenance convention so this list mirrors registerSettings()

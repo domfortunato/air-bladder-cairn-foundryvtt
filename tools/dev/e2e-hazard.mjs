@@ -467,11 +467,12 @@ check("the dialect is read from the setting", builder.uiKhOff === "{1d6,1d6}kh"
  * 3c. With the notation OFF, `+` is a SUM to the evaluator and the shield pool.
  *
  * Refactor survey 2026-12-14, RULES-4: the keep-highest rewrite ("dice notation
- * overloads +") is spelled twice in utils.js, in `evaluateFormula` and in
- * `shieldPoolFormula`, and is about to become one helper. Every probe leg
- * that reaches them reads it with the notation ON; none read the OFF side,
- * where both must leave a die-plus-die formula as written. So this calls the
- * two functions directly, under the notation shadowed OFF and then ON.
+ * overloads +") was spelled twice in utils.js, in `evaluateFormula` and in
+ * `shieldPoolFormula`; both now call `cairnKeepHighestTerms`. Every other
+ * probe leg that reaches them reads it with the notation ON; none of them
+ * reads the OFF side, where both must leave a die-plus-die formula as written.
+ * So this calls the two functions directly, under the notation shadowed OFF
+ * and then ON.
  *
  * THE ON HALF IS THE CONTROL. A shadow that never reaches the code, or an
  * assertion that can't tell a sum from keep-highest, gives the same answer

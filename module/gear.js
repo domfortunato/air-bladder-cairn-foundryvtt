@@ -25,7 +25,7 @@ import { warmPackDocuments } from "./compendium.js";
 
 import { iconForItem, SPELLSCROLL_ICON, SPELLBOOK_ICON } from "./icons.js";
 import { glogEnabled, grimoiresEnabled, GLOG_PACK, GLOG_SPELL_PACKS, GLOG_NAME_ALIASES } from "./glog.js";
-import { isBulky, handsFullHack, concealmentWhisper } from "./utils.js";
+import { isBulky, isShield, handsFullHack, concealmentWhisper } from "./utils.js";
 import { lightSource, lightSourceKey } from "./light-sources.js";
 import { t, speakerDisplayName, MONSTER_ITEM_NAMESPACES, ITEM_NAMESPACES } from "./i18n-content.js";
 
@@ -191,24 +191,28 @@ export const holdLight = async (actor, item, held) => {
 /**
  * Are a CHARACTER's hands full under the "Hands full" hack (2026-11-20, user
  * ask)? Holding = EQUIPPED: an armor ticked Shield and a light source, neither
- * broken. The ONE test the sheet's rollers, the Attack window and the hotbar
- * macro read (review #35: the macro had none).
+ * broken (`isHeldShield`, `isHeldLight`). The ONE test the sheet's rollers,
+ * the Attack window and the hotbar macro read (review #35: the macro had
+ * none). The sheet calls this and handsBlock directly; it kept private
+ * forwards to them until 2026-12-14. The macro reads handsBlock.
  * @param {Actor} actor
  */
 export const handsFull = (actor) => {
   if (actor?.type !== "character" || !handsFullHack()) return false;
-  const held = actor.items.filter((i) => i.system?.equipped && !i.system?.broken);
-  return held.some((i) => i.type === "armor" && i.system?.shield === true) && held.some((i) => isHoldableLight(i));
+  return actor.items.some(isHeldShield) && actor.items.some(isHeldLight);
 };
 
 /**
  * Does "Hands full" keep this item from attacking? True for anything that is
- * not the held shield or light, on a character whose hands are full.
+ * not a shield or a light, on a character whose hands are full. Any shield or
+ * light, held or not (`isShield`, never `isHeldShield`): an unequipped one is
+ * not blocked here, and the Attack window leaves it out anyway because it isn't
+ * equipped.
  * @param {Item} item
  */
 export const handsBlock = (item) => {
   if (!handsFull(item?.actor)) return false;
-  return !((item.type === "armor" && item.system?.shield === true) || isHoldableLight(item));
+  return !(isShield(item) || isHoldableLight(item));
 };
 
 /** Is this item a light held right now (equipped and not broken)? */
@@ -229,9 +233,11 @@ export const isHoldableBook = (item) => (item?.type === "spellbook" && !item.sys
 /** Is this item a book equipped right now (and not broken)? */
 export const isHeldBook = (item) => isHoldableBook(item) && item.system?.equipped === true && !item.system?.broken;
 
-/** Is this item a shield equipped right now (and not broken)? */
-const isHeldShield = (item) => item?.type === "armor" && item.system?.shield === true
-  && item.system?.equipped === true && !item.system?.broken;
+/**
+ * Is this item a shield equipped right now (and not broken)? Hands full, Both
+ * hands and the sheet's "Shields are d4 weapons" shield all ask this.
+ */
+export const isHeldShield = (item) => isShield(item) && item.system?.equipped === true && !item.system?.broken;
 
 /**
  * BOTH HANDS (2026-11-21, user ruling): "spell book must be grasped with both
@@ -267,7 +273,7 @@ export const castRefusal = (actor, item) => {
  * in the caller's own write, as a light does.
  */
 export const registerBothHands = () => {
-  const inHand = (i) => isHoldableBook(i) || isHoldableLight(i) || (i?.type === "armor" && i.system?.shield === true);
+  const inHand = (i) => isHoldableBook(i) || isHoldableLight(i) || isShield(i);
   Hooks.on("preUpdateItem", (item, _changes, options) => {
     if (!item.parent || !inHand(item)) return;
     options.abWasEquipped ??= {};

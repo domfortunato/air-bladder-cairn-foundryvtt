@@ -1,4 +1,4 @@
-import { SETTINGS_NS } from "./settings.js";
+import { SETTINGS_NS, settingOn } from "./settings.js";
 import { t } from "./i18n-content.js";
 import { formatCount } from "./utils.js";
 
@@ -196,16 +196,11 @@ const RECLAMATION_DAYS = [
  *
  * Read LIVE at every call site, which is how every other content gate in this
  * system works (`build2ePool`, `glogEnabled`) — never pack ownership, never a
- * folder. The try/catch covers the earliest moments of `init` and any probe
- * that reaches in before `registerSettings()` has run.
+ * folder. It reads through `settingOn`, which answers off in the earliest
+ * moments of `init` and for any probe that reaches in before
+ * `registerSettings()` has run.
  */
-export const valdEnabled = () => {
-  try {
-    return !!game.settings.get(SETTINGS_NS, "enable-vald-calendar");
-  } catch {
-    return false;
-  }
-};
+export const valdEnabled = () => settingOn("enable-vald-calendar");
 
 /**
  * Vald's calendar, with core's leap-week decomposition corrected.

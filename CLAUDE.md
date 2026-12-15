@@ -190,8 +190,8 @@ Listed so a review does not re-litigate them. Argue against the reason, not the 
   0 is death.
 - Armor is hard-capped at 3.
 - Slot inventory: bulky = 2, weightless = 0, times quantity (`itemSlotCost`, one copy
-  shared with `calcSlotsUsed`). Three formulas price a slot (`itemSlotCost`,
-  `slotsNeeded`, the shop's `slotCost`); all read bulky through ONE `isBulky`
+  shared with `calcSlotsUsed`). Two formulas price a slot (`itemSlotCost`, and
+  `slotsNeeded`, which the shop uses too); both read bulky through ONE `isBulky`
   (utils.js), which the "Shields are Bulky" hack rides (`dev:shield` leg 5).
 - **Every Fatigue fills a slot.** Do not rebuild the free-first-Fatigue rule
   (`freeFatigueId`, `fatigueToClear`, `nextFatigueCost`). Gate `dev:enc-damage`.

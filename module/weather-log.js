@@ -1,4 +1,4 @@
-import { SETTINGS_NS } from "./settings.js";
+import { settingOn } from "./settings.js";
 import {
   describeTime, formatValdDate, currentSeason, todayWeather, dayCount,
 } from "./game-time.js";
@@ -38,13 +38,8 @@ const LOG_SETTING = "weather-log";
 /** How many days share a page when the calendar has no months worth naming. */
 const PLAIN_PAGE_DAYS = 30;
 
-const logEnabled = () => {
-  try {
-    return !!game.settings.get(SETTINGS_NS, LOG_SETTING);
-  } catch {
-    return false;
-  }
-};
+/** Is the weather log on? (`settingOn`: off before registration.) */
+const logEnabled = () => settingOn(LOG_SETTING);
 
 /* -------------------------------------------- */
 /*  The journal                                 */

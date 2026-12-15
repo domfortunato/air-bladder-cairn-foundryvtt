@@ -98,9 +98,10 @@ const cardLine = (label, value) =>
 /**
  * The body of a damage detail card.
  *
- * ONE builder, TWO callers — `_showDetails`/`_showAbilityDetails` when the card
- * is posted, and `localizeDamageCard` when any client renders it. That is the
- * whole point: the card used to be composed once, in the WARDEN'S language, and
+ * ONE builder, TWO callers — `Damage.#postDetailCard` (for `_showDetails` and
+ * `_showAbilityDetails`) when the card is posted, and `localizeDamageCard` when
+ * any client renders it. That is the whole point: the card used to be
+ * composed once, in the WARDEN'S language, and
  * stored. Apply-damage is Warden-only (cairn.js binds it under `isGM` and
  * REMOVES it from a player's copy) and the damage tool refuses a non-GM, so
  * every detail card that has ever existed was composed by the Warden — and the
@@ -634,7 +635,6 @@ export class Damage {
             save: newStr < str && !died,
             scar: !(newStr < str) && newHp === 0 && hp !== 0,
         }
-        const content = damageCardBody(parts)
         if (parts.scar) {
             // The TOKEN goes with it, or the scar card is posted in someone else's
             // name -- see _rollScarsTable. Deliberately NOT awaited even though
@@ -646,30 +646,7 @@ export class Damage {
             });
         }
 
-        // The source rides as a FLAG in the CREATE data — one write, not a
-        // setFlag afterwards, which would be a second update every viewer has to
-        // re-render for. Omitted entirely when there is none, so a card carrying
-        // no attribution is indistinguishable from every card already in the log.
-        const messageData = {
-            // `author`, not `user`: the field was renamed in v12 (chat-message.mjs
-            // schema is a DocumentAuthorField named `author`) and no migrateData
-            // maps the old key, so `user:` was silently dropped — the card got the
-            // right author only because that field defaults to the current user.
-            // `.id`, the getter, not the raw `._id` source.
-            author: game.user.id,
-            speaker: ChatMessage.getSpeaker({ token: token }),
-            content: content,
-        }
-        // The numbers ride along so every client can rebuild the body in its own
-        // language; the source rides beside them under its own key.
-        messageData.flags = { [FLAG_SCOPE]: { damageCard: parts } }
-        if (source) messageData.flags[FLAG_SCOPE][DAMAGE_SOURCE_FLAG] = source
-        // The card is spoken AS the token, so its name is in the header whatever the
-        // body says. A token the attack line was not allowed to name does not get
-        // named here either -- see concealmentWhisper.
-        const whisper = concealmentWhisper(token)
-        if (whisper) messageData.whisper = whisper
-        await ChatMessage.create(messageData, {})
+        await Damage.#postDetailCard(token, parts, source)
 
         // AFTER the damage card, and that ordering is the whole reason this is
         // posted here rather than from CairnActor's update hook -- see
@@ -685,8 +662,9 @@ export class Damage {
      * never consulted), no Hit Protection line (HP did not move), no Scar (a
      * Scar is what taking a hit to exactly 0 HP costs). What DOES carry over is
      * carried over rather than restated — the same `CAIRN.StatChange` key the
-     * HP and STR lines use, the same STR-save button, the same source flag, and
-     * the same status bars.
+     * HP and STR lines use, the same STR-save button, the same poster
+     * (`#postDetailCard`: the source flag and the concealment whisper), and the
+     * same status bars.
      *
      * @param data  from applyToTarget's ability branch
      * @private
@@ -703,33 +681,59 @@ export class Damage {
         const died = pool === "STR" && zeroed;
 
         // Numbers, not markup — the same rule as the combat card above, and the
-        // same builder. `pool` is the only string, and it is a localize KEY that
-        // the rebuild checks against ABILITY_POOLS before it goes near innerHTML.
+        // same builder and poster. `pool` is the only string, and it is a
+        // localize KEY that the rebuild checks against ABILITY_POOLS before it
+        // goes near innerHTML.
         const parts = {
             kind: 'ability', pool, dmg, abl, newAbl,
             save: pool === "STR" && newAbl < abl && !died,
         }
-        const content = damageCardBody(parts)
 
-        const messageData = {
-            // `author`, not `user` — the v12 rename; see the damage card above.
-            author: game.user.id,
-            speaker: ChatMessage.getSpeaker({ token: token }),
-            content: content,
-        }
-        messageData.flags = { [FLAG_SCOPE]: { damageCard: parts } }
-        if (source) messageData.flags[FLAG_SCOPE][DAMAGE_SOURCE_FLAG] = source
-        // Same concealment rule as _showDetails -- an ability hazard aimed at a
-        // hidden creature must not name it in the header either.
-        const whisper = concealmentWhisper(token)
-        if (whisper) messageData.whisper = whisper
-        await ChatMessage.create(messageData, {})
+        await Damage.#postDetailCard(token, parts, source)
 
         // AFTER the damage card, which is the whole reason applyToTarget passed
         // abNoStatusCard on the write: DEX 0 is paralyzed, WIL 0 is delirious,
         // STR 0 is death, and a bar posted from the update hook would land above
         // the card that explains it.
         if (zeroed) await postStatusCard(token?.actor, POOL_ZERO_STATUS[pool], token);
+    }
+
+    /**
+     * Post a detail card: the combat card (`_showDetails`) and the ability
+     * card (`_showAbilityDetails`) both go through here, so the author, the
+     * speaker, the flags and the concealment whisper are written once. Each
+     * caller posts its own status bar AFTER this resolves.
+     *
+     * @param {TokenDocument|null} token  the target, whom the card is spoken as
+     * @param {Object} parts  what the card says, as numbers (see damageCardBody)
+     * @param {Object|null} source  where the damage came from (DAMAGE_SOURCE_FLAG)
+     */
+    static async #postDetailCard(token, parts, source) {
+        // The source rides as a FLAG in the CREATE data — one write, not a
+        // setFlag afterwards, which would be a second update every viewer has to
+        // re-render for. Omitted entirely when there is none, so a card carrying
+        // no attribution is indistinguishable from every card already in the log.
+        const messageData = {
+            // `author`, not `user`: the field was renamed in v12 (chat-message.mjs
+            // schema is a DocumentAuthorField named `author`) and no migrateData
+            // maps the old key, so `user:` was silently dropped — the card got the
+            // right author only because that field defaults to the current user.
+            // `.id`, the getter, not the raw `._id` source.
+            author: game.user.id,
+            speaker: ChatMessage.getSpeaker({ token: token }),
+            content: damageCardBody(parts),
+        }
+        // The numbers ride along so every client can rebuild the body in its own
+        // language; the source rides beside them under its own key.
+        messageData.flags = { [FLAG_SCOPE]: { damageCard: parts } }
+        if (source) messageData.flags[FLAG_SCOPE][DAMAGE_SOURCE_FLAG] = source
+        // The card is spoken AS the token, so its name is in the header whatever the
+        // body says. A token the attack line was not allowed to name does not get
+        // named here either -- see concealmentWhisper. That holds for an ability
+        // hazard aimed at a hidden creature as much as for a blow.
+        const whisper = concealmentWhisper(token)
+        if (whisper) messageData.whisper = whisper
+        await ChatMessage.create(messageData, {})
     }
 
     /**
