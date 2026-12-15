@@ -14,9 +14,15 @@
  *   2. A generated character follows the SRD: 3d6 abilities, 1d6 HP, its
  *      background's gear tagged `background`, the base Rations + Torch, and an
  *      EQUIPPED weapon (and armor, unless the d6 came up None).
- *   3. The tables are references, not copies: edit a pool weapon, regenerate, and
- *      the character's weapon carries the edit.
- *   4. Regenerate keeps the background and re-rolls the rest.
+ *   3. The tables are references, not copies: edit a pool weapon, and the next
+ *      grant of it (resolveGearItem, the lookup generation deals through)
+ *      carries the edit.
+ *   4. Roll Character with Starting gear and the statline ticked, Background
+ *      not, driven through the checklist's own apply (`_applyRerollParts`,
+ *      the button's second step): the background's gear AND the Barebones kit
+ *      re-deal under the same background (ruled 2026-11-06), the statline
+ *      re-rolls, and an untagged weapon stays. Controls: no box ticked, the
+ *      statline alone, and Background ticked too.
  *   5. The Merchant's wagon and the Peddler's cart are CONTAINER ACTORS, not
  *      items — the fork could not grant these at all.
  *   6. The armor "None" row buys a second Additional Gear roll instead.
@@ -125,7 +131,7 @@ try {
       age: actor.system.age,
     };
 
-    // 3. Edit a pool weapon -> regenerate -> the edit is on the character.
+    // 3. Edit a pool weapon -> the next grant of it carries the edit.
     //    Uses the character's OWN weapon so the assertion cannot miss.
     const wPack = game.packs.get("air-bladder.weapons");
     const poolWeapon = (await wPack.getDocuments()).find((d) => d.name === weapons[0]?.name);
@@ -150,20 +156,132 @@ try {
       }
     }
 
-    // 4. Regenerate keeps the background, re-rolls the rest.
-    const beforeItems = actor.items.map((i) => i.name).sort().join("|");
-    const beforeBg = actor.system.background;
-    let changed = false;
-    for (let i = 0; i < 5 && !changed; i++) {
-      await gen.regenerateActor(actor);
-      for (const c of containersOf(actor)) made.push(c);
-      changed = actor.items.map((x) => x.name).sort().join("|") !== beforeItems;
+    // 4. Roll Character with Starting gear and the statline ticked, Background
+    //    not. Called the way the button calls it once its dialog closes:
+    //    `sheet._applyRerollParts(parts)`, with `parts` holding one entry per
+    //    checkbox the checklist's builder (_promptRerollParts) renders for this
+    //    character. Until the refactor survey (2026-12-14, CRIT-1) this leg
+    //    called regenerateActor, the old wipe-and-rebuild, which no button has
+    //    reached since the checklist replaced it on 2026-09-02. So the leg was
+    //    certifying a path no player takes, and with Background unticked "keeps
+    //    the background" doesn't say anything: the checklist only touches what
+    //    it lists. The claim now is the 2026-11-06 ruling's: Starting gear
+    //    re-deals the background's gear AND the Barebones kit
+    //    (redealBarebonesKit) under the same background, the statline re-rolls,
+    //    and an untagged weapon (a player's purchase) stays where it is.
+    //    A re-deal deletes and creates, so "re-dealt" is read by id difference
+    //    and nothing hangs on the dice. The statline is read off the five-roll
+    //    card, which _applyRerollParts posts only when all five rolled; its
+    //    numbers have to be the ones stored. show-generation-rolls is SET for
+    //    the leg and put back, and the leg's cards are deleted.
+    //    Three controls, each read against the character just before its own
+    //    run: every box unticked (the no-op), the statline alone (the wrong box
+    //    for the kit), and Background ticked as well (the wrong box for "same
+    //    background"). That last one changes the background, so it runs last.
+    const regen = {};
+    {
+      const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+      const tagOf = (i) => String(i.getFlag("air-bladder", "grantSource") ?? "");
+      const BG_TAGS = ["background", "background-mundane"];
+      const STATLINE = ["STR", "DEX", "WIL", "hp", "gold"];
+      const sheet = actor.sheet;
+
+      // The boxes the checklist offers this character, read off the real
+      // dialog and then cancelled. Its Re-roll button hands _applyRerollParts
+      // {name: checked} for every checkbox the dialog rendered, so this is that
+      // object's key set, and partsFor fills in which are ticked.
+      for (let i = 0; i < 20 && document.querySelector("dialog.dialog .reroll-dialog"); i++) await sleep(100);
+      const pending = sheet._promptRerollParts();
+      let dlg = null;
+      for (let i = 0; i < 40 && !dlg; i++) {
+        dlg = document.querySelector("dialog.dialog .reroll-dialog");
+        if (!dlg) await sleep(150);
+      }
+      const offered = dlg ? [...dlg.querySelectorAll('.reroll-row input[type="checkbox"]')].map((x) => x.name) : [];
+      dlg?.closest("dialog")?.querySelector('button[data-action="cancel"]')?.click();
+      // A dialog that never rendered never answers, so don't wait on it for ever.
+      await Promise.race([pending.catch(() => null), sleep(3000)]);
+      await sleep(250);
+      const partsFor = (ticked) => Object.fromEntries(offered.map((k) => [k, ticked.includes(k)]));
+      regen.offered = offered;
+      regen.missing = ["gear", ...STATLINE].filter((k) => !offered.includes(k));
+
+      // A player's own purchase: untagged, so no box reaches it. A weapon,
+      // because an untagged kit can't be told from a weapon the player bought
+      // (the 2026-11-06 ruling), so it's what a careless kit sweep would take.
+      const [bought] = await actor.createEmbeddedDocuments("Item", [{
+        name: "PROBE-BB-BOUGHT", type: "weapon",
+        flags: { "air-bladder": { probeFixture: "barebones-reroll" } },
+      }], { abNoStatusCard: true });
+      regen.planted = !!bought;
+
+      // The background's named gear, resolved the way generation resolves it:
+      // what "the same background's gear" has to hold after a re-deal. The
+      // SRD's instruction rows roll something new each time, so they're left out.
+      regen.literal = [];
+      for (const g of bg?.system.startingGear ?? []) {
+        if (META.has(g.name)) continue;
+        const it = await resolveGearItem(g.name);
+        if (it) regen.literal.push(it.name);
+      }
+
+      const read = () => ({
+        ids: actor.items.map((i) => i.id),
+        bg: actor.items.filter((i) => BG_TAGS.includes(tagOf(i))).map((i) => i.id),
+        kit: actor.items.filter((i) => tagOf(i) === "barebones-kit").map((i) => i.id),
+        background: actor.system.background,
+        backgroundUuid: actor.system.backgroundUuid,
+      });
+      // One run of the checklist with `ticked` checked, and what it moved.
+      const reroll = async (ticked) => {
+        const before = read();
+        const msgsBefore = new Set(game.messages.map((m) => m.id));
+        await sheet._applyRerollParts(partsFor(ticked));
+        for (const c of containersOf(actor)) made.push(c);
+        const now = read();
+        const fresh = (ids) => actor.items.filter((i) => ids.includes(i.id) && !before.ids.includes(i.id));
+        // Every grant that was there is gone, and new ones carry the tag.
+        const replaced = (was, is) => was.length > 0 && was.every((id) => !now.ids.includes(id)) && fresh(is).length > 0;
+        const kept = (was) => was.length > 0 && was.every((id) => now.ids.includes(id));
+        const cards = game.messages.filter((m) => !msgsBefore.has(m.id)
+          && m.speaker?.actor === actor.id && m.getFlag("air-bladder", "generationRolls"));
+        const n = cards[0]?.getFlag("air-bladder", "generationRolls");
+        const s = actor._source.system;
+        return {
+          bgRedealt: replaced(before.bg, now.bg),
+          kitRedealt: replaced(before.kit, now.kit),
+          bgKept: kept(before.bg),
+          kitKept: kept(before.kit),
+          freshBgNames: fresh(now.bg).map((i) => i.name),
+          freshKitNames: fresh(now.kit).map((i) => i.name),
+          sameBackground: now.background === before.background && now.backgroundUuid === before.backgroundUuid,
+          background: [before.background, now.background],
+          cards: cards.length,
+          // Barebones deals no bonds and no questions, so the stored gold is
+          // the bare roll the card shows.
+          statlineIsCard: !!n && n.str === s.abilities.STR.value && n.dex === s.abilities.DEX.value
+            && n.wil === s.abilities.WIL.value && n.hp === s.hp.value && n.gold === s.gold,
+          boughtKept: !!bought && actor.items.has(bought.id),
+        };
+      };
+
+      const showWas = game.settings.get("air-bladder", "show-generation-rolls");
+      const msgsAtStart = new Set(game.messages.map((m) => m.id));
+      try {
+        await game.settings.set("air-bladder", "show-generation-rolls", true);
+        regen.noop = await reroll([]);
+        regen.main = await reroll(["gear", ...STATLINE]);
+        regen.statOnly = await reroll(STATLINE);
+        // Background's one child on a Barebones sheet is Starting gear, and the
+        // dialog ticks a child whenever its parent is ticked.
+        regen.withBackground = await reroll(["background", "gear"]);
+      } finally {
+        await game.settings.set("air-bladder", "show-generation-rolls", showWas);
+        const cards = game.messages.filter((m) => !msgsAtStart.has(m.id)
+          && m.speaker?.actor === actor.id && m.getFlag("air-bladder", "generationRolls"));
+        if (cards.length) await ChatMessage.deleteDocuments(cards.map((m) => m.id));
+      }
     }
-    const regen = {
-      keptBackground: actor.system.background === beforeBg,
-      keptSource: actor.system.contentSource === "barebones",
-      rerolled: changed,
-    };
 
     // 5. The two transport backgrounds mint container Actors.
     const merchant = bgs.find((b) => b.name === "Merchant");
@@ -442,8 +560,35 @@ try {
       : r.edit.flowed ? ok(`EDIT FLOWS THROUGH: a pool edit to ${r.edit.name} reaches the next grant`)
       : fail(`the pool edit did NOT flow through for ${r.edit.name}`);
 
-    r.regen.keptBackground && r.regen.keptSource ? ok("regenerate keeps the background and the content source") : fail("regenerate lost the background or switched source");
-    r.regen.rerolled ? ok("regenerate re-rolls the rest of the character") : fail("regenerate produced an identical inventory 5 times");
+    // Step 4: the Roll Character checklist, Starting gear and the statline.
+    const g4 = r.regen;
+    g4.missing.length === 0
+      ? ok(`the Roll Character checklist offers this character Starting gear and the five statline boxes (${g4.offered.length} boxes in all)`)
+      : fail(`the checklist doesn't offer ${g4.missing.join(", ")} (offered: ${g4.offered.join(", ") || "nothing, the dialog never rendered"})`);
+    const g4m = g4.main ?? {};
+    g4m.bgRedealt && g4m.kitRedealt && g4m.sameBackground
+      && g4.literal.every((n) => g4m.freshBgNames.includes(n))
+      && ["Rations", "Torch"].every((n) => g4m.freshKitNames.includes(n))
+      ? ok(`Starting gear and the statline ticked (Background not) re-deal the background's gear and the Barebones kit under the same background ("${g4m.background[1]}", ${g4.literal.length} named items)`)
+      : fail(`gear and kit re-deal: ${JSON.stringify({ ...g4m, literal: g4.literal })}`);
+    g4m.cards === 1 && g4m.statlineIsCard
+      ? ok("...and re-roll the statline: one five-roll card, its numbers the stored STR, DEX, WIL, HP and gold")
+      : fail(`statline re-roll: ${g4m.cards} five-roll card(s), numbers match the stored ones=${g4m.statlineIsCard}`);
+    g4.planted && g4m.boughtKept
+      ? ok("an untagged weapon (a player's purchase) survives the re-deal")
+      : fail(`the planted untagged weapon: planted=${g4.planted}, kept=${g4m.boughtKept}`);
+    const g4n = g4.noop ?? {};
+    g4n.bgKept && g4n.kitKept && !g4n.bgRedealt && !g4n.kitRedealt && g4n.cards === 0
+      ? ok("control: with every box unticked nothing is re-dealt and no card posts")
+      : fail(`control, every box unticked: ${JSON.stringify(g4n)}`);
+    const g4s = g4.statOnly ?? {};
+    g4s.cards === 1 && g4s.statlineIsCard && g4s.bgKept && g4s.kitKept
+      ? ok("control: the statline alone re-rolls (its card posts) but re-deals neither the kit nor the background's gear; Starting gear is the box that does")
+      : fail(`control, the statline alone: ${JSON.stringify(g4s)}`);
+    const g4b = g4.withBackground ?? {};
+    g4b.sameBackground === false
+      ? ok(`control: with Background ticked as well the background does change ("${g4b.background[0]}" -> "${g4b.background[1]}"), so "same background" can fail`)
+      : fail(`control, Background ticked: the background stayed "${g4b.background?.[0]}"`);
 
     r.transport.containerCount === 1 && r.transport.notAnItem
       ? ok(`the Merchant's ${r.transport.name} is a container Actor (+${r.transport.capacity}, ${r.transport.kind}), not an item`)

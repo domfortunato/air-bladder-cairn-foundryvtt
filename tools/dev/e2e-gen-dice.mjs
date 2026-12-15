@@ -2,10 +2,11 @@
 /**
  * Character generation posts its dice to chat — and posts NOTHING else.
  *
- * The feature: generating or regenerating a PLAYER CHARACTER posts one chat
- * message carrying the five real Roll objects (HP, STR, DEX, WIL, Gold), which is
- * what makes Dice So Nice animate them and what makes core play the dice sound
- * without it. Gated by the world setting `show-generation-rolls`.
+ * The feature: generating a PLAYER CHARACTER, or re-rolling its whole statline
+ * from the sheet's Roll Character checklist, posts one chat message carrying the
+ * five real Roll objects (HP, STR, DEX, WIL, Gold), which is what makes Dice So
+ * Nice animate them and what makes core play the dice sound without it. Gated by
+ * the world setting `show-generation-rolls`.
  *
  * What this asserts, and why each leg is here:
  *   1. ON  → generate: exactly ONE message, five rolls, right formulas, speaker is
@@ -14,7 +15,17 @@
  *            that have nothing to do with the character, and still look right.
  *   2. OFF → generate: ZERO messages. The negative control: leg 1 passing proves
  *            nothing about the setting if the setting can't also switch it off.
- *   3. ON  → regenerate: exactly ONE message (the sheet's Roll button path).
+ *   3. ON  → the Roll Character checklist with STR, DEX, WIL, HP and Gold ticked:
+ *            exactly ONE message, the same card leg 1 reads, its speaker the
+ *            actor and its rolls tied to the new stats. Driven as the button
+ *            drives it once the checklist is answered:
+ *            `actor.sheet._applyRerollParts(parts)`, with the parts
+ *            _promptRerollParts builds for those five rows (refactor survey
+ *            2026-12-14, CRIT-1; this leg called regenerateActor before, which
+ *            no button reaches since the checklist replaced that wipe on
+ *            2026-09-02). Its control is the applier's own rule: four of the
+ *            five ticked re-roll those four and post NOTHING, since the card
+ *            says a new character was rolled and a new WIL isn't one.
  *   4. Test ×10 (previewBackground) posts nothing — it rolls choice tables ten
  *      times over and would be a twenty-message storm if it leaked.
  *   5. Name / Background / Portrait re-rolls post nothing. Ruled explicitly by the
@@ -174,13 +185,51 @@ try {
     if (actorOff) { track.actors.push(actorOff.id); out.actorOff = { name: actorOff.name, id: actorOff.id }; }
     out.legs.off = describe(await newSince(before, { expect: 0 }));
 
-    /* --- 3. Setting ON: regenerate ---------------------------------------- */
+    /* --- 3. Setting ON: the Roll Character checklist's statline ------------ */
+    // The sheet's Roll Character button asks what to re-roll
+    // (_promptRerollParts) and hands the answer to _applyRerollParts; this is
+    // that second step, called as the button calls it. The five parts are the
+    // names the checklist's builder gives the statline rows. The applier posts
+    // postGenerationRolls' card, the one generation posts, only when all five
+    // re-rolled. The sheet isn't rendered: on the statline path the applier
+    // reads `this.actor` and nothing of the sheet's, and renders nothing.
     await game.settings.set(NS, "show-generation-rolls", true);
+    const statline = { STR: true, DEX: true, WIL: true, hp: true, gold: true };
+    // THE CONTROL FIRST: Gold unticked, the shape the dialog hands over for an
+    // unticked row, must post NOTHING: the card waits for the whole statline,
+    // and a card on every partial re-roll would still pass the one-message check.
+    // The four it does tick are planted at 99 first, which no setting rolls
+    // (abilities top out at 18 on every tier, and HP's formula is pinned to
+    // 1d6 above), so the partial is seen to re-roll them: its silence isn't a
+    // call that did nothing.
+    const PLANT = 99;
+    await actor.update({
+      "system.abilities.STR.value": PLANT, "system.abilities.STR.max": PLANT,
+      "system.abilities.DEX.value": PLANT, "system.abilities.DEX.max": PLANT,
+      "system.abilities.WIL.value": PLANT, "system.abilities.WIL.max": PLANT,
+      "system.hp.value": PLANT, "system.hp.max": PLANT,
+    }, { abNoStatusCard: true });
     before = snapshot();
-    await gen.regenerateActor(actor);
+    await actor.sheet._applyRerollParts({ ...statline, gold: false });
+    out.legs.statlinePartial = describe(await newSince(before, { expect: 0 }));
+    {
+      const s = actor._source.system;
+      out.partialRerolled = [s.abilities.STR.max, s.abilities.DEX.max, s.abilities.WIL.max, s.hp.max]
+        .every((v) => v !== PLANT);
+    }
+    before = snapshot();
+    await actor.sheet._applyRerollParts(statline);
     msgs = await newSince(before, { expect: 1 });
-    out.legs.regen = describe(msgs);
-    out.regenActorId = actor.id;
+    out.legs.statline = describe(msgs);
+    out.statlineFlag = msgs.length === 1 ? (msgs[0].getFlag(NS, "generationRolls") ?? null) : null;
+    out.statlineActorId = actor.id;
+    out.statlineStored = {
+      hp: actor.system.hp?.max,
+      STR: actor.system.abilities?.STR?.max,
+      DEX: actor.system.abilities?.DEX?.max,
+      WIL: actor.system.abilities?.WIL?.max,
+      gold: actor.system.gold,
+    };
 
     /* --- 4. Test x10 preview posts nothing --------------------------------- */
     before = snapshot();
@@ -334,16 +383,32 @@ try {
     ? ok(`setting OFF: no chat message (generated ${r.actorOff?.name ?? "?"} silently)`)
     : fail(`setting OFF still posted ${r.legs.off.length} message(s) [${r.legs.off.map((m) => m.id).join(", ")}]`);
 
-  // 3. Regenerate -> one message.
-  if (r.legs.regen.length !== 1) {
-    fail(`regenerate: expected 1 chat message, got ${r.legs.regen.length}`);
+  // 3. Roll Character, the whole statline ticked -> one message, leg 1's card.
+  if (r.legs.statline.length !== 1) {
+    fail(`Roll Character, statline ticked: expected 1 chat message, got ${r.legs.statline.length}`);
   } else {
-    const m = r.legs.regen[0];
-    ok(`regenerate: one message ${m.id} with ${m.rollFormulas.length} rolls`);
-    m.actorId === r.regenActorId
-      ? ok(`regenerate speaker is the same actor (${m.actorId})`)
-      : fail(`regenerate speaker is ${m.actorId}, expected ${r.regenActorId}`);
+    const m = r.legs.statline[0];
+    ok(`Roll Character, statline ticked: one message ${m.id} with ${m.rollFormulas.length} rolls`);
+    // The card generation posts: its flag, and the defaults pinned at the top,
+    // in leg 1's order.
+    const wanted = ["1d6", "3d6", "3d6", "3d6", "3d6"];
+    r.statlineFlag && JSON.stringify(m.rollFormulas) === JSON.stringify(wanted)
+      ? ok(`it is the generation card: flagged, five rolls in order HP/STR/DEX/WIL/Gold (${m.rollFormulas.join(", ")})`)
+      : fail(`not the generation card: flag=${JSON.stringify(r.statlineFlag)}, formulas ${JSON.stringify(m.rollFormulas)}, expected ${JSON.stringify(wanted)}`);
+    m.actorId === r.statlineActorId
+      ? ok(`its speaker is the same actor (${m.actorId})`)
+      : fail(`its speaker is ${m.actorId}, expected ${r.statlineActorId}`);
+    // The tie, as leg 1's: the dice ARE the re-rolled stats. Gold is the bare
+    // roll, under whatever the bonds and questions add on top.
+    const [hp, str, dex, wil, gold] = m.rollTotals;
+    const s = r.statlineStored;
+    hp === s.hp && str === s.STR && dex === s.DEX && wil === s.WIL && gold <= s.gold
+      ? ok(`its rolls are the new statline (HP ${hp}, STR ${str}, DEX ${dex}, WIL ${wil}, Gold roll ${gold} within ${s.gold})`)
+      : fail(`its rolls ${JSON.stringify(m.rollTotals)} don't tie to the stored statline ${JSON.stringify(s)}`);
   }
+  r.partialRerolled && r.legs.statlinePartial.length === 0
+    ? ok("control: four of the five ticked (Gold not) re-roll those four and post nothing, so the card waits for the whole statline")
+    : fail(`control: Gold unticked, re-rolled=${r.partialRerolled}, posted ${r.legs.statlinePartial.length} message(s) [${r.legs.statlinePartial.map((m) => m.id).join(", ")}] — a partial re-roll isn't a new character`);
 
   // 4. Test x10 -> silence.
   r.legs.preview.length === 0

@@ -16,9 +16,14 @@
  *   2. Generating an Outrider mints a container Actor keeper-linked to the
  *      character, with the capacity the rolled option specified, kind `mount`,
  *      and the buyer's ownership. A mount costs its keeper no slots.
- *   3. Regenerating replaces it — the old one is ORPHANED, never deleted (review
- *      #34 finding 183, ruled 2026-11-01), exactly one granted remains — and
- *      a container the PLAYER made (no grantSource flag) survives untouched.
+ *   3. Roll Character with Starting gear and both questions ticked, Background
+ *      not, driven through the checklist's own apply (`_applyRerollParts`, the
+ *      button's second step), replaces it: the old one is ORPHANED, never
+ *      deleted (review #34 finding 183, ruled 2026-11-01), exactly one granted
+ *      remains and it's a new one, and a container the PLAYER made (no
+ *      grantSource flag) survives untouched. Controls: every box unticked
+ *      leaves the same beast connected and flagged, and Starting gear alone
+ *      leaves the question's horse in place.
  *   4. Re-rolling just that question swaps the beast and leaves the rest alone.
  *   4b. A background can also grant a container OUTRIGHT rather than from a
  *       choice table (the Mountebank's cart). That is a separate code path and
@@ -99,7 +104,7 @@ try {
 
     const kept = keptBy(actor);
     const horse = kept[0];
-    // Swept by the finally whatever happens to it: a regenerate ORPHANS it now
+    // Swept by the finally whatever happens to it: leg 3's re-roll ORPHANS it
     // (finding 183), so it is no longer kept by anyone to be found again.
     if (horse) made.push(horse);
     const spec = (outrider.system.tables ?? [])
@@ -149,25 +154,104 @@ try {
             && lvl === CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER)),
     };
 
-    // 3. A container the PLAYER made must survive a regenerate. An npc with
-    //    role container — the `container` type is retired — connected in its
-    //    CREATE data, which is the shape every automatic flow uses.
+    // 3. Roll Character with Starting gear and both questions ticked,
+    //    Background NOT. Called the way the button calls it once its dialog
+    //    closes: `sheet._applyRerollParts(parts)`, with `parts` holding one
+    //    entry per checkbox the checklist's builder (_promptRerollParts)
+    //    renders for this Outrider. Until the refactor survey (2026-12-14,
+    //    CRIT-1) this leg called regenerateActor, the old wipe-and-rebuild,
+    //    which no button has reached since the checklist replaced it on
+    //    2026-09-02.
+    //    Background stays unticked on purpose. Ticked, changeBackground rolls a
+    //    different background, and only the Outrider is sure to grant a horse,
+    //    so "exactly one granted beast" would hang on the draw. With the
+    //    questions re-rolled in place, the horse question lands on a horse
+    //    whichever answer comes up. Leg 4 clicks that question's own die; what
+    //    this leg adds is the checklist's run: the question boxes read off the
+    //    parts, Starting gear going first, and that box's container swap held
+    //    to the background's own grants, so Starting gear alone has to leave
+    //    the question's horse where it is (control 2).
+    //    "A new one" is read by id, so nothing hangs on the dice. Two controls
+    //    run first, on the same character: every box unticked (the no-op), and
+    //    Starting gear alone (the wrong box for the horse).
+    //    A container the PLAYER made has to come through untouched. An npc
+    //    with role container (the `container` type is retired), connected in
+    //    its CREATE data, which is the shape every automatic flow uses.
     const mine = await CONFIG.Actor.documentClass.create({
       type: "npc", name: "PROBE Player Chest",
       system: { slots: 3, role: "container", containerClass: "chest", connectedTo: actor.uuid },
     });
     made.push(mine);
 
+    const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+    // The boxes the checklist offers this character, read off the real dialog
+    // and then cancelled. Its Re-roll button hands _applyRerollParts
+    // {name: checked} for every checkbox the dialog rendered, so this is that
+    // object's key set, and partsFor fills in which are ticked.
+    for (let i = 0; i < 20 && document.querySelector("dialog.dialog .reroll-dialog"); i++) await sleep(100);
+    const pending = actor.sheet._promptRerollParts();
+    let dlg = null;
+    for (let i = 0; i < 40 && !dlg; i++) {
+      dlg = document.querySelector("dialog.dialog .reroll-dialog");
+      if (!dlg) await sleep(150);
+    }
+    const offered = dlg ? [...dlg.querySelectorAll('.reroll-row input[type="checkbox"]')].map((x) => x.name) : [];
+    dlg?.closest("dialog")?.querySelector('button[data-action="cancel"]')?.click();
+    // A dialog that never rendered never answers, so don't wait on it for ever.
+    await Promise.race([pending.catch(() => null), sleep(3000)]);
+    await sleep(250);
+    const partsFor = (ticked) => Object.fromEntries(offered.map((k) => [k, ticked.includes(k)]));
+    // Every question box it offers: the builder lists one per background table.
+    const qBoxes = offered.filter((k) => /^question\d+$/.test(k));
+    const tagOf = (i) => String(i.getFlag("air-bladder", "grantSource") ?? "");
+    const idsTagged = (pred) => actor.items.filter((i) => pred(tagOf(i))).map((i) => i.id);
+    const bgTag = (t) => t === "background" || t === "background-mundane";
+    const questionTag = (t) => /^question:\d+$/.test(t);
+    // Leg 2's beast, still connected here and still flagged as a grant.
+    const horseHeld = () => {
+      const h = game.actors.get(horse?.id);
+      return !!h && h.system.connectedTo === actor.uuid && !!h.getFlag("air-bladder", "grantSource");
+    };
+    const grantedKept = () => keptBy(actor).filter((a) => a.getFlag("air-bladder", "grantSource"));
+
+    // Control 1, every box unticked: _applyRerollParts returns before it
+    // writes, so the same beast stays.
+    await actor.sheet._applyRerollParts(partsFor([]));
+    const noop = { horseHeld: horseHeld(), granted: grantedKept().length };
+
+    // Control 2, Starting gear alone: the gear re-deals (so the box did run),
+    // and redealBackgroundGear's container swap reaches only the background's
+    // own grants, which an Outrider has none of, so the horse stays.
+    const gearWas = idsTagged(bgTag);
+    await actor.sheet._applyRerollParts(partsFor(["gear"]));
+    const gearOnly = {
+      gearRedealt: gearWas.length > 0 && gearWas.every((id) => !actor.items.has(id)) && idsTagged(bgTag).length > 0,
+      horseHeld: horseHeld(),
+    };
+
+    const before = {
+      grants: [...idsTagged(bgTag), ...idsTagged(questionTag)],
+      background: actor.system.background,
+      backgroundUuid: actor.system.backgroundUuid,
+    };
     const beforeUuid = horse?.uuid;
-    // The name the orphan is stamped with is the character's AT the orphaning,
-    // which a regenerate re-rolls afterwards.
+    // The name the orphan is stamped with is the character's AT the orphaning.
+    // Name isn't ticked, so it holds through the re-roll anyway.
     const nameBefore = actor.name;
-    await gen.regenerateActor(actor);
+    await actor.sheet._applyRerollParts(partsFor(["gear", ...qBoxes]));
     const after = keptBy(actor);
     made.push(...after);
+    const grants = after.filter((a) => a.getFlag("air-bladder", "grantSource"));
     const regen = {
+      offered,
+      qBoxes,
+      tables: (outrider.system.tables ?? []).length,
       // exactly one granted beast + the player's chest
-      grantedNow: after.filter((a) => a.getFlag("air-bladder", "grantSource")).length,
+      grantedNow: grants.length,
+      // ...and it's a new one: the horse question was re-rolled. Without this
+      // a run that touched nothing would pass the count (control 1).
+      newBeast: grants.length === 1 && grants[0].id !== horse?.id,
+      name: grants[0]?.name,
       // ORPHANED, never deleted (review #34 finding 183, ruled 2026-11-01):
       // unlinked, stamped with its keeper's name, its grant flag gone. This
       // read `oldGone` until the ruling.
@@ -182,12 +266,21 @@ try {
       // here — so the assertion that has teeth is that the chest's own link
       // still resolves to this character after the granted beast was orphaned.
       noDangling: game.actors.get(mine.id)?.system.connectedTo === actor.uuid,
+      // The checklist touches only what it lists: the background holds, and
+      // every item the ticked boxes own (the background's gear, whatever the
+      // questions' old answers granted) is gone, with the gear dealt again.
+      sameBackground: actor.system.background === before.background
+        && actor.system.backgroundUuid === before.backgroundUuid,
+      redealt: before.grants.length > 0 && before.grants.every((id) => !actor.items.has(id))
+        && idsTagged(bgTag).length > 0,
+      noop,
+      gearOnly,
     };
 
     // 4. Re-roll ONLY the horse question; the chest must not move.
-    // regenerateActor above re-stamped generationEnabled: false (generation
-    // always leaves the switch Off since 2026-08-02), so switch it back on —
-    // the rerollQuestion die below is what the flag hides.
+    // The rerollQuestion die below is what the Randomization switch hides.
+    // Leg 2 switched it on and the checklist above never writes it, so this is
+    // a no-op today; it's set here so this leg doesn't lean on that.
     await actor.update({ "system.generationEnabled": true });
     const qIdx = (outrider.system.tables ?? []).findIndex((t) =>
       (t.options ?? []).some((o) => (o.containers ?? []).length));
@@ -359,12 +452,27 @@ try {
       ? ok(`a mount costs its rider no slots (${r.grant.slotsUsed} with it, ${r.grant.slotsWithout} without; 0 worn rows)`)
       : fail(`the mount charged the rider: ${r.grant.slotsWithout} -> ${r.grant.slotsUsed}, ${r.grant.wornRows} worn rows`);
 
-    r.regen.grantedNow === 1 ? ok("regenerate leaves exactly one granted beast") : fail(`after regenerate: ${r.regen.grantedNow} granted containers`);
+    // Step 3: the Roll Character checklist, Starting gear and both questions.
+    r.regen.offered.includes("gear") && r.regen.qBoxes.length === r.regen.tables && r.regen.tables > 0
+      ? ok(`the Roll Character checklist offers this Outrider Starting gear and a box per question (${r.regen.qBoxes.join(", ")})`)
+      : fail(`the checklist's boxes for an Outrider with ${r.regen.tables} questions: ${r.regen.offered.join(", ") || "none, the dialog never rendered"}`);
+    r.regen.grantedNow === 1 && r.regen.newBeast
+      ? ok(`Starting gear and both questions ticked (Background not) leave exactly one granted beast, a new one ("${r.regen.name}")`)
+      : fail(`after the re-roll: ${r.regen.grantedNow} granted containers, a new one=${r.regen.newBeast}`);
     r.regen.old && !r.regen.old.connectedTo && r.regen.old.formerly === r.regen.old.want && r.regen.old.grant === null
       ? ok("the previous beast is orphaned, not deleted: unlinked, \"formerly\" its keeper's, no grant flag")
-      : fail(`the previous beast after a regenerate: ${JSON.stringify(r.regen.old)}`);
-    r.regen.mineSurvives && r.regen.mineStillListed ? ok("a container the PLAYER made survives a regenerate") : fail("regenerate destroyed a player-made container");
-    r.regen.noDangling ? ok("no dangling container uuids after the regenerate") : fail("the keeper's container list has a dangling uuid");
+      : fail(`the previous beast after the re-roll: ${JSON.stringify(r.regen.old)}`);
+    r.regen.mineSurvives && r.regen.mineStillListed ? ok("a container the PLAYER made survives the re-roll") : fail("the re-roll destroyed a player-made container");
+    r.regen.noDangling ? ok("no dangling container uuids after the re-roll") : fail("the keeper's container list has a dangling uuid");
+    r.regen.sameBackground && r.regen.redealt
+      ? ok("the background stays, every item the ticked boxes owned (its gear, the old answers' grants) is gone, and the gear is dealt again")
+      : fail(`after the re-roll: background kept=${r.regen.sameBackground}, old grants gone and gear dealt again=${r.regen.redealt}`);
+    r.regen.noop.horseHeld && r.regen.noop.granted === 1
+      ? ok("control: with every box unticked the same beast stays connected and flagged, so \"a new one\" can fail")
+      : fail(`control, every box unticked: ${JSON.stringify(r.regen.noop)}`);
+    r.regen.gearOnly.gearRedealt && r.regen.gearOnly.horseHeld
+      ? ok("control: Starting gear alone re-deals the gear and leaves the question's horse where it was; the question boxes are what replace it")
+      : fail(`control, Starting gear alone: ${JSON.stringify(r.regen.gearOnly)}`);
 
     r.reroll.grantedNow === 1 ? ok(`re-rolling question ${r.reroll.questionIndex} swapped the beast ("${r.reroll.name}")`) : fail(`after re-roll: ${r.reroll.grantedNow} granted containers`);
     r.reroll.mineSurvives && r.reroll.noDangling ? ok("the player's container and the uuid list are intact after a re-roll") : fail("re-roll damaged the player's container / the uuid list");

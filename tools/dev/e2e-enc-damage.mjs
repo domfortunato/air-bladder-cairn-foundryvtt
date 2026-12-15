@@ -1863,12 +1863,11 @@ try {
     return r;
   }));
 
-  /* REGENERATING is not RECOVERING, and CONCEALED creatures do not report in. */
+  /* RE-ROLLING is not RECOVERING, and CONCEALED creatures do not report in. */
   Object.assign(status, await page.evaluate(async () => {
     const ActorImpl = CONFIG.Actor.documentClass;
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const { Damage } = await import("/systems/air-bladder/module/damage.js");
-    const gen = await import("/systems/air-bladder/module/character-generator.js");
     const mon = await import("/systems/air-bladder/module/monster-generator.js");
     const r = {};
     const stabilizedIn = (cards) => cards.filter((m) => /status-stabilized/.test(String(m.content ?? ""))).length;
@@ -1879,23 +1878,58 @@ try {
       return game.messages.contents.filter((m) => !before.has(m.id));
     };
 
-    // Regeneration REPLACES a character. `characterToActorData` clears `critical`
-    // unconditionally, so without `abNoStatusCard` the rebuild announced a
-    // recovery that never happened. The two NPC paths always passed the flag;
-    // these two did not, which is why this asserts the ACTOR kinds separately.
-    const pc = await ActorImpl.create({ name: "ZZ Regen PC", type: "character" });
-    await fresh(() => pc.update({ "system.critical": true }));
-    r.pcRegenStabilized = stabilizedIn(await fresh(() => gen.regenerateActor(pc)));
-    const mn = await ActorImpl.create({ name: "ZZ Regen Monster", type: "npc", system: { role: "monster" } });
-    await fresh(() => mn.update({ "system.critical": true }));
-    r.monsterRegenStabilized = stabilizedIn(await fresh(() => mon.regenerateMonster(mn, "standard")));
-    // THE CONTROL, and it is the half that matters: a Warden genuinely clearing
-    // the flag must still announce. Without this, deleting postStatusCard
-    // altogether would pass the two legs above.
-    const ctl = await ActorImpl.create({ name: "ZZ Real Stabilize", type: "character" });
-    await fresh(() => ctl.update({ "system.critical": true }));
-    r.realStabilizeAnnounces = stabilizedIn(await fresh(() => ctl.update({ "system.critical": false })));
-    for (const a of [pc, mn, ctl]) await a.delete();
+    // A re-roll REPLACES a body, it doesn't heal one, so the `critical` it
+    // clears must announce no recovery. The two NPC paths always passed
+    // `abNoStatusCard`; the PC and monster paths once didn't, which is why this
+    // asserts the ACTOR kinds separately.
+    //
+    // The PC half is the sheet's Roll Character checklist, driven as its button
+    // drives it once the checklist is answered: `_applyRerollParts` with the
+    // STR row's part, named as _promptRerollParts names it (refactor survey
+    // 2026-12-14, CRIT-1). A new STR is a new body, so that box alone clears
+    // the wound, in the roll's own batched update and under the same flag.
+    // This leg called regenerateActor before, which no button reaches since
+    // the checklist replaced that wipe on 2026-09-02. Nothing on this path
+    // renders, so the sheet stays closed. STR and DEX are planted at 99, which
+    // no dice setting rolls (every tier tops out at 18), so each box is seen
+    // to have re-rolled its own stat whatever the dice say.
+    const stamp = { "air-bladder": { probeFixture: "e2e-encumbered-damage" } };
+    const made = [];
+    try {
+      const pc = await ActorImpl.create({
+        name: "ZZ Regen PC", type: "character", flags: stamp,
+        system: { abilities: { STR: { value: 99, max: 99 }, DEX: { value: 99, max: 99 } } },
+      });
+      made.push(pc.id);
+      await fresh(() => pc.update({ "system.critical": true }));
+      r.pcRegenMarked = pc._source.system.critical === true;
+      // THE WITNESS FIRST, on the same wound: the DEX box alone re-rolls DEX
+      // and leaves Critical Damage on. Without it, a path that cleared the
+      // wound whatever was ticked would pass the check below, and quietly heal
+      // anyone who re-rolled a portrait.
+      r.pcDexBoxStabilized = stabilizedIn(await fresh(() => pc.sheet._applyRerollParts({ DEX: true })));
+      r.pcDexBoxRolled = pc._source.system.abilities.DEX.value !== 99;
+      r.pcDexBoxStillCritical = pc._source.system.critical === true;
+      r.pcRegenStabilized = stabilizedIn(await fresh(() => pc.sheet._applyRerollParts({ STR: true })));
+      r.pcRegenRolled = pc._source.system.abilities.STR.value !== 99;
+      r.pcRegenCleared = pc._source.system.critical === false;
+      const mn = await ActorImpl.create({ name: "ZZ Regen Monster", type: "npc", flags: stamp, system: { role: "monster" } });
+      made.push(mn.id);
+      await fresh(() => mn.update({ "system.critical": true }));
+      r.monsterRegenStabilized = stabilizedIn(await fresh(() => mon.regenerateMonster(mn, "standard")));
+      // THE CONTROL, and it is the half that matters: a Warden genuinely clearing
+      // the flag must still announce. Without this, deleting postStatusCard
+      // altogether would pass the two legs above.
+      const ctl = await ActorImpl.create({ name: "ZZ Real Stabilize", type: "character", flags: stamp });
+      made.push(ctl.id);
+      await fresh(() => ctl.update({ "system.critical": true }));
+      r.realStabilizeAnnounces = stabilizedIn(await fresh(() => ctl.update({ "system.critical": false })));
+    } finally {
+      // One failed delete must not skip the rest.
+      for (const id of made) {
+        try { await game.actors.get(id)?.delete(); } catch { /* already gone */ }
+      }
+    }
 
     // CONCEALMENT. The roll card already withholds a hidden token's name; the
     // cards that follow are spoken AS the token, so the name lands in the message
@@ -3122,10 +3156,18 @@ check("clearing posts the stabilized bar",
 check("abNoStatusCard silences it",
   JSON.stringify(status.afterSuppressed) === JSON.stringify(["critical", "stabilized"]),
   `${JSON.stringify(status.afterSuppressed)} — the flag the damage flow and the regeneration paths pass`);
-// The flag existing is not the same as the regeneration paths PASSING it, which
-// is exactly how two of the four shipped without it.
-check("regenerating a PC announces no recovery", status.pcRegenStabilized === 0,
-  `${status.pcRegenStabilized} stabilized bar(s) — a regenerate REPLACES this person; it does not heal them`);
+// The flag existing is not the same as the re-roll paths PASSING it, which is
+// exactly how two of the four shipped without it. The PC's is the Roll
+// Character checklist's STR box (refactor survey 2026-12-14, CRIT-1), and it
+// has to clear the wound first: "no bar" from a wound left on proves nothing.
+check("the checklist's STR box clears Critical Damage",
+  status.pcRegenMarked === true && status.pcRegenRolled === true && status.pcRegenCleared === true,
+  `marked=${status.pcRegenMarked}, STR re-rolled=${status.pcRegenRolled}, cleared=${status.pcRegenCleared} — a new STR is a new body`);
+check("control: the DEX box alone leaves the wound on",
+  status.pcDexBoxRolled === true && status.pcDexBoxStillCritical === true && status.pcDexBoxStabilized === 0,
+  `DEX re-rolled=${status.pcDexBoxRolled}, still critical=${status.pcDexBoxStillCritical}, ${status.pcDexBoxStabilized} stabilized bar(s) — without it, clearing the wound whatever was ticked would pass the STR check`);
+check("re-rolling STR announces no recovery", status.pcRegenCleared === true && status.pcRegenStabilized === 0,
+  `cleared=${status.pcRegenCleared}, ${status.pcRegenStabilized} stabilized bar(s) — a re-roll REPLACES this person; it does not heal them`);
 check("regenerating a monster announces no recovery", status.monsterRegenStabilized === 0,
   `${status.monsterRegenStabilized} stabilized bar(s)`);
 check("but a real stabilize still announces", status.realStabilizeAnnounces === 1,
