@@ -36,7 +36,14 @@
  *      the gorilla-into-alchemist guard, monster edition;
  *   7. a negative control feeds the shape checker a corrupted clone (HP 3->4,
  *      DEX 10->9) and requires it to object — a checker that passes corrupted
- *      data would make every green in leg 3 vacuous.
+ *      data would make every green in leg 3 vacuous;
+ *   8. a regenerated monster resets its status set (refactor survey 2026-12-14,
+ *      GEN-12): a planted monster with critical, armor 1, armorOverride 2,
+ *      gold 50, deprived and panicked set is re-rolled through the sheet's Roll
+ *      button, and the five statuses read back reset off `_source` while the
+ *      purse stays 50 (today's behaviour; whether it should is an open ruling).
+ *      Witness in-page: a second monster's update shadowed to drop `deprived`,
+ *      and the same check has to name it.
  *
  * Fail-witnesses (run 2026-08-01, each against an otherwise-green tree):
  *   - #onRollActor's monster branch removed -> leg 6 fails (NPC wording; the
@@ -473,6 +480,128 @@ try {
     objections.length >= 2
       ? ok(`the shape checker objects to corrupted data (${objections.length} problems)`)
       : fail("the shape checker PASSED corrupted data — every shape green above is vacuous");
+
+    /* --- a regenerated monster resets its status set (GEN-12) ------------- */
+
+    // Through the sheet's Roll button and the real tier picker, answered
+    // Standard on a planted fixture, because that's the path #onRollActor
+    // takes to regenerateMonster. The values are read off `_source`: the
+    // derived armor and HP aren't what the update wrote.
+    console.log("\na regenerated monster resets its status set (refactor survey 2026-12-14, GEN-12)");
+    const RESET_PLANT = { critical: true, armor: 1, armorOverride: 2, gold: 50, deprived: true, panicked: true };
+    // gold stays 50. RULING OPEN (refactor survey 2026-12-14, GEN-12): a
+    // regenerated person's purse goes to 0, while regenerateMonster's update
+    // writes no gold key, so a monster keeps its purse. This pins today's
+    // behaviour until the maintainer rules.
+    const RESET_WANT = { critical: false, armor: null, armorOverride: null, gold: 50, deprived: false, panicked: false };
+    const reset = await page.evaluate(async ({ plant, prefix, fixture }) => {
+      const NS = game.system.id;
+      const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+      const out = { errors: [] };
+      const fields = Object.keys(plant);
+      const read = (a) => Object.fromEntries(fields.map((k) => [k, a?._source?.system?.[k] ?? null]));
+      const made = [];
+      const msgsBefore = new Set(game.messages.map((m) => m.id));
+      const mk = async (suffix) => {
+        const a = await getDocumentClass("Actor").create({
+          name: `${prefix} Reset ${suffix}`, type: "npc",
+          system: { role: "monster", generationEnabled: true, description: "", ...plant },
+          flags: { [NS]: { probeFixture: fixture } },
+        });
+        made.push(a.id);
+        return game.actors.get(a.id);
+      };
+      // regenerateMonster writes the new description in the same update as
+      // the reset, so a description on the planted (blank) monster means that
+      // update has landed, and "unchanged" can't just mean "not finished yet".
+      const roll = async (actor) => {
+        const s = actor.sheet;
+        await s.render(true);
+        let btn = null;
+        for (let i = 0; i < 60 && !btn; i++) {
+          await sleep(100);
+          btn = s.element?.querySelector('.window-header button[data-action="rollActor"]');
+        }
+        const r = { pressed: !!btn, dialog: false, answered: false, landed: false, after: null };
+        if (btn) {
+          // By the id difference: the picker the Hardier leg answered
+          // lingers in the instances map.
+          const seen = new Set(foundry.applications.instances.keys());
+          btn.click();
+          let dlg = null;
+          for (let i = 0; i < 60 && !dlg; i++) {
+            await sleep(100);
+            dlg = [...foundry.applications.instances.entries()]
+              .filter(([id]) => !seen.has(id))
+              .map(([, app]) => app)
+              .find((app) => app instanceof foundry.applications.api.DialogV2 && app.rendered);
+          }
+          r.dialog = !!dlg;
+          const standard = dlg?.element?.querySelector('button[data-action="standard"]');
+          r.answered = !!standard;
+          if (standard) standard.click();
+          else await dlg?.close();
+          for (let i = 0; i < 150 && standard && !r.landed; i++) {
+            await sleep(100);
+            r.landed = !!actor._source.system.description;
+          }
+        }
+        r.after = read(actor);
+        await s.close();
+        return r;
+      };
+      try {
+        // A leftover from an aborted run is removed, never read.
+        for (const a of game.actors.filter((x) => x.getFlag(NS, "probeFixture") === fixture)) await a.delete();
+        // Set in the setup above too; a frame is built once, so it has to be
+        // on before the first render. withSettings puts it back.
+        await game.settings.set(NS, "show-generate-header", true);
+        const sentinel = await mk("Sentinel");
+        const control = await mk("Control");
+        out.planted = { sentinel: read(sentinel), control: read(control) };
+        out.sentinel = await roll(sentinel);
+        // The control: the same roll, with this one monster's update shadowed
+        // by an own property that drops `deprived` from whatever it's handed.
+        // The check below has to name the field; deleting the property
+        // restores the prototype's update.
+        const real = control.update;
+        control.update = function (data = {}, operation = {}) {
+          const stripped = foundry.utils.deepClone(data);
+          if (stripped.system && typeof stripped.system === "object") delete stripped.system.deprived;
+          delete stripped["system.deprived"];
+          return real.call(this, stripped, operation);
+        };
+        try { out.control = await roll(control); } finally { delete control.update; }
+      } catch (e) {
+        out.errors.push(`reset leg threw: ${e.message}`);
+      } finally {
+        for (const id of made) {
+          try { await game.actors.get(id)?.delete(); } catch { /* the prefix sweep takes it */ }
+        }
+        for (const m of game.messages.filter((x) => !msgsBefore.has(x.id) && made.includes(x.speaker?.actor))) {
+          try { await m.delete(); } catch { /* best effort */ }
+        }
+      }
+      return out;
+    }, { plant: RESET_PLANT, prefix: PREFIX, fixture: "monster-gen-reset" });
+
+    // The fields whose `_source` value isn't what regenerateMonster writes.
+    const missesOf = (after) => Object.keys(RESET_WANT).filter((k) => (after ?? {})[k] !== RESET_WANT[k]);
+    const asPlanted = (got) => Object.keys(RESET_PLANT).every((k) => (got ?? {})[k] === RESET_PLANT[k]);
+    const RS = reset.sentinel ?? {}; const RC = reset.control ?? {};
+    for (const e of reset.errors ?? []) fail(e);
+    asPlanted(reset.planted?.sentinel) && asPlanted(reset.planted?.control)
+      ? ok("precondition: both monsters hold the planted values")
+      : fail(`precondition: the planted values didn't read back: ${JSON.stringify(reset.planted ?? null)}`);
+    RS.pressed && RS.dialog && RS.answered && RS.landed
+      ? ok("the Roll button's Standard regenerated the monster")
+      : fail(`the Roll button didn't regenerate the monster: ${JSON.stringify({ pressed: RS.pressed, dialog: RS.dialog, answered: RS.answered, landed: RS.landed })}`);
+    missesOf(RS.after).length === 0
+      ? ok("critical, armor, armorOverride, deprived and panicked all reset, and the purse is kept")
+      : fail(`left over from the last creature: ${missesOf(RS.after).join(", ")} ${JSON.stringify(RS.after ?? null)}`);
+    RC.landed && missesOf(RC.after).includes("deprived")
+      ? ok("control: with deprived stripped from the update, the check names it")
+      : fail(`the control didn't name deprived — the reset check isn't reading the update: ${JSON.stringify({ landed: RC.landed, misses: missesOf(RC.after) })}`);
   });
 
   /* --- Alice: Warden-only means no button even WITH actor-create ---------- */

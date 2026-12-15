@@ -90,7 +90,9 @@
  *      castable scroll (review #34 finding 213).
  *  10h. The Add-N-Fatigue button, hostile: a player's card naming an actor its
  *      author does not own writes nothing on the Warden's click; a count past
- *      four is paid at four; a double-click pays once.
+ *      four is paid at four; a double-click pays once. The Warden's own card
+ *      naming a planted thing mints no Fatigue on it, and is still stamped
+ *      spent (refactor survey 2026-12-14, DOCS-8).
  *  11. Alice casts from her own character end-to-end: public card + whisper
  *      addressed to Alice, not the GM. On her client, a CONCEALED cast card
  *      keeps core's private-roll flavor (isContentVisible first).
@@ -1906,6 +1908,65 @@ try {
   check(buttonRun.pressed && buttonRun.doubleAdded === 2,
     "a double-click on an honest Add-2 button adds 2, not 4",
     `${buttonRun.doubleAdded} Fatigue added`);
+
+  // (d) The Warden's own card naming a THING (refactor survey 2026-12-14,
+  // DOCS-8). Fatigue never lands on a thing; addFatigue refuses one, and on
+  // HEAD (1d5e0392) the button's own write didn't go through it. The card is
+  // still stamped spent
+  // once it's pressed: that's today's place for the stamp, and whether a
+  // refused cast should stamp at all is an open ruling, so this pins today's.
+  // The honest card in (c) is the counterpart that does mint.
+  const thingId = await gm.evaluate(async () => {
+    const a = await getDocumentClass("Actor").create({
+      name: "ZZ Grim Fatigue Crate", type: "npc", system: { role: "container" },
+      flags: { [game.system.id]: { probeFixture: "grimoire-fatigue-thing" } },
+    });
+    return a?.id ?? null;
+  });
+  if (thingId) cleanup.actorIds.push(thingId);
+  const thingRun = await gm.evaluate(async ({ id, card }) => {
+    const { bindGrimoireFatigueButton } = await import(`/systems/${game.system.id}/module/grimoire.js`);
+    const thing = game.actors.get(id);
+    const fatigue = () => (thing?.items ?? []).filter((i) => i.name === "Fatigue").length;
+    const spent = (m) => game.messages.get(m.id)?.getFlag("air-bladder", "fatigueApplied") === true;
+    const msgsBefore = new Set(game.messages.map((m) => m.id));
+    const out = { isThing: thing?.isThing === true, before: fatigue() };
+    try {
+      const msg = await ChatMessage.create({ content: card, whisper: [game.user.id] });
+      // The control for the stamp read: a second card, never pressed, has to
+      // read unspent, or "stamped" below would be true of any card.
+      const idle = await ChatMessage.create({ content: card, whisper: [game.user.id] });
+      const html = document.createElement("div");
+      html.innerHTML = msg.content;
+      bindGrimoireFatigueButton(msg, html);
+      const btn = html.querySelector(".grimoire-add-fatigue");
+      out.bound = !!btn?.onclick;
+      if (btn?.onclick) await btn.onclick();
+      await new Promise((r) => setTimeout(r, 300));
+      out.added = fatigue() - out.before;
+      out.stamped = spent(msg);
+      out.idleStamped = spent(idle);
+    } finally {
+      // The cards themselves carry "grimoire-cast" and the sweep takes them.
+      // A ledger card a mint posts speaks as the thing, so it's taken here.
+      for (const m of game.messages.filter((x) => !msgsBefore.has(x.id) && x.speaker?.actor === id)) {
+        try { await m.delete(); } catch { /* best effort */ }
+      }
+    }
+    return out;
+  }, { id: thingId, card: fatigueButtonCard(`Actor.${thingId}`, 2) });
+  check(thingRun.isThing && thingRun.before === 0 && thingRun.bound,
+    "precondition: a planted thing, no Fatigue, and the button bound",
+    JSON.stringify({ isThing: thingRun.isThing, before: thingRun.before, bound: thingRun.bound }));
+  // PREDICTED RED ON HEAD (1d5e0392): bindGrimoireFatigueButton mints through
+  // actor.createOwnedItem with ignoreCapacity and no isThing test, so the
+  // crate takes 2 Fatigue. addFatigue is the minter that refuses a thing.
+  check(thingRun.added === 0, "a card naming a thing mints no Fatigue on it",
+    `${thingRun.added} Fatigue added`);
+  check(thingRun.stamped === true, "and the pressed card is still stamped spent (today's behaviour)",
+    JSON.stringify({ stamped: thingRun.stamped }));
+  check(thingRun.idleStamped === false, "control: a card nobody pressed reads unspent",
+    JSON.stringify({ idleStamped: thingRun.idleStamped }));
 
   /* --------------------------------------------------------- 11. Alice casts */
   const alicePage = await browser.newPage({ viewport: VIEWPORT });

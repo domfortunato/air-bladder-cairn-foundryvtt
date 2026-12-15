@@ -1988,6 +1988,85 @@ try {
     } else fail("the last-torch offer never posted");
   } else fail("the stack leg's fixtures did not stand up", JSON.stringify({ t2a, t2b, tC, tD }));
 
+  /* ---- Y. a Petty gift lands Petty (refactor survey 2026-12-14, DOCS-8) --- */
+  console.log("\na Petty gift");
+  // createOwnedItem has to make a Petty item whether weightless comes at the
+  // top level (the Create Item dialog's route) or inside system, where an
+  // item's own data carries it; the second is what lets the offer delivery
+  // hand a gift over without first copying weightless up to the top level.
+  // Y1 holds the gift's end of that (the Warden's one-click gift to an actor
+  // nobody else answers for, leg U's route), and Y2 the call's own end. Every
+  // actor here is the leg's own, made on the GM's client, stamped,
+  // read by the ids this leg made, and swept with the rest from the finally.
+  const petty = await gm.evaluate(async () => {
+    const { createItemOffer, settleOwnOffer } = await import(`/systems/${game.system.id}/module/item-offer.js`);
+    const Cls = CONFIG.Actor.documentClass;
+    const flags = { "air-bladder": { probeFixture: "item-offer-petty" } };
+    const isPetty = (item) => item?._source?.system?.weightless === true;
+    const giver = await Cls.create({ name: "ZZ Offer Petty Giver", type: "npc", flags });
+    const target = await Cls.create({
+      name: "ZZ Offer Petty Target", type: "npc", flags,
+      ownership: { default: CONST.DOCUMENT_OWNERSHIP_LEVELS.LIMITED },
+    });
+    // The one-click gift, and the copy that landed: the target's one new item.
+    const give = async (item) => {
+      const had = new Set(target.items.map((i) => i.id));
+      const message = await createItemOffer(giver, item, target);
+      await settleOwnOffer(message, target);
+      let landed = null;
+      for (let i = 0; i < 40 && !landed; i++) {
+        landed = target.items.find((x) => !had.has(x.id)) ?? null;
+        if (!landed) await new Promise((r) => setTimeout(r, 150));
+      }
+      return { posted: !!message, landed: !!landed, petty: isPetty(landed) };
+    };
+    const out = {};
+    const [gift] = await giver.createEmbeddedDocuments("Item",
+      [{ name: "ZZ Petty Gift", type: "item", system: { weightless: true } }]);
+    out.giftPetty = isPetty(gift);
+    out.gift = await give(gift);
+    // Y1's control: the same gift and the same check, with the target's
+    // createOwnedItem shadowed on the instance so the copy lands non-Petty
+    // whatever it's handed. The check has to say so, which also shows the
+    // delivery goes through that call. The shadow is deleted in the finally.
+    const [ctl] = await giver.createEmbeddedDocuments("Item",
+      [{ name: "ZZ Petty Control", type: "item", system: { weightless: true } }]);
+    const live = game.actors.get(target.id);
+    const realCreate = live.createOwnedItem;
+    live.createOwnedItem = function (data, ...rest) {
+      return realCreate.call(this, { ...data, weightless: false, system: { ...(data?.system ?? {}), weightless: false } }, ...rest);
+    };
+    try {
+      out.control = await give(ctl);
+    } finally {
+      delete live.createOwnedItem;
+    }
+    // Y2: createOwnedItem called directly on a character of the leg's own.
+    const pc = await Cls.create({ name: "ZZ Offer Petty Direct", type: "character", flags });
+    const make = async (data) => isPetty((await pc.createOwnedItem({ type: "item", ...data }))?.[0]);
+    out.direct = {
+      top: await make({ name: "ZZ Petty Top", weightless: true }),
+      system: await make({ name: "ZZ Petty System", system: { weightless: true } }),
+      notPetty: await make({ name: "ZZ Not Petty", system: { weightless: false } }),
+    };
+    return out;
+  });
+  check("precondition: the gift is Petty on the giver", petty.giftPetty === true, JSON.stringify(petty));
+  check("a Petty gift handed over in one click lands Petty on the recipient",
+    petty.gift?.posted && petty.gift.landed && petty.gift.petty === true, JSON.stringify(petty.gift));
+  check("control: a copy that lands non-Petty is reported as non-Petty by the same check",
+    petty.control?.posted && petty.control.landed && petty.control.petty === false, JSON.stringify(petty.control));
+  check("createOwnedItem with weightless at the top level makes a Petty item (the Create Item dialog's route)",
+    petty.direct?.top === true, JSON.stringify(petty.direct));
+  // PREDICTED RED ON HEAD: createOwnedItem builds its payload's system as
+  // { ...itemData.system, weightless: itemData.weightless }, so with no
+  // top-level key the undefined overwrites the true it was handed, and the
+  // item is made non-Petty.
+  check("createOwnedItem with weightless inside system makes a Petty item too",
+    petty.direct?.system === true, JSON.stringify(petty.direct));
+  check("control: createOwnedItem with weightless false inside system makes an ordinary item",
+    petty.direct?.notPetty === false, JSON.stringify(petty.direct));
+
   const allErrors = [...gmErrors, ...alErrors, ...bobErrors].filter((e) => !/ZZ /.test(e));
   check("zero console errors", allErrors.length === 0, allErrors.slice(0, 3).join(" | "));
 } finally {

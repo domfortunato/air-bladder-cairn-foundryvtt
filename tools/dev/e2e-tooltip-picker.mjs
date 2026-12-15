@@ -38,6 +38,11 @@
  *      and picking one renames the actor. The PORTRAIT's list button reuses
  *      the img's own editPortrait action and opens the same gallery.
  *      Both ride the creation gate — all four anchors gone while Off.
+ *  11. (refactor survey 2026-12-14, CRIT-3) A blank example name is never
+ *      dealt: on a planted background holding ["ZZ Probe Ada", ""], the name
+ *      die and Roll Character's Name box, each pinned to the blank's index,
+ *      still roll Ada, and the name picker lists no blank row. Each roll has
+ *      a control pinned to Ada's own index.
  * Exits non-zero on any failed assertion or console error.
  */
 
@@ -82,6 +87,8 @@ try {
     // default ON — established, not assumed; restored in the teardown).
     const showOmensWas = game.settings.get(NS, "show-omens");
     let worldOmens = null;
+    let namesBg = null;
+    const ORIG_RANDOM = Math.random;
     try {
       await game.settings.set(NS, "show-omens", true);
 
@@ -518,6 +525,90 @@ try {
         await waitFor(() => !document.querySelector(".cairn-portrait-gallery"), 5000);
       }
 
+      // ---- 11. A blank example name is never rolled or listed -------------
+      // Refactor survey 2026-12-14, CRIT-3. A background's example names can
+      // hold a blank, since the authoring form's Add name appends "".
+      // Generation skips it (review #34 finding 63, dev:bg-author), and the
+      // name die, the name picker and the Roll Character checklist's Name box
+      // have to as well (the PREDICTED RED notes below say how each read the
+      // list on HEAD). So a planted world
+      // background holding ["ZZ Probe Ada", ""] goes on a planted 2e
+      // character, and each of the three is driven with Math.random pinned
+      // for that one roll: first to Ada's index (the control, which shows the
+      // path reads THIS background), then to the blank's index in the list as
+      // stored. The name is set back before every roll, so a roll that writes
+      // nothing can't pass on the name the last one left.
+      const NAMES_FIXTURE = "tooltip-picker-names";
+      const START_NAME = "ZZ Probe Name Start";
+      for (const stale of game.items.filter((i) => i.getFlag(NS, "probeFixture") === NAMES_FIXTURE)) await stale.delete();
+      namesBg = await getDocumentClass("Item").create({
+        name: "ZZ Probe Names Background", type: "background",
+        system: { source: "2e", names: ["ZZ Probe Ada", ""], startingGear: [], tables: [] },
+        flags: { [NS]: { probeFixture: NAMES_FIXTURE } },
+      });
+      const namer = track(await getDocumentClass("Actor").create({
+        name: START_NAME, type: "character",
+        system: { contentSource: "2e", background: namesBg.name, backgroundUuid: namesBg.uuid },
+        flags: { [NS]: { probeFixture: NAMES_FIXTURE } },
+      }));
+      await namer.update({ "system.generationEnabled": true });
+      const storedNames = [...(namesBg.system.names ?? [])];
+      const at = (i) => (i + 0.5) / storedNames.length;
+      const adaAt = at(storedNames.indexOf("ZZ Probe Ada"));
+      const blankAt = at(storedNames.findIndex((n) => !String(n ?? "").trim()));
+      // One roll under the pin, and Math.random is put back however it ends.
+      const pinned = async (u, run) => {
+        Math.random = () => u;
+        try { return await run(); } finally { Math.random = ORIG_RANDOM; }
+      };
+      const nameSheet = namer.sheet;
+      await nameSheet.render(true);
+      await waitFor(() => nameSheet.element?.querySelector('a[data-action="rollName"]'), 10000);
+      const resetName = async () => {
+        if (namer.name !== START_NAME) await namer.update({ name: START_NAME });
+        await wait(500);
+        await waitFor(() => nameSheet.element?.querySelector('a[data-action="rollName"]'), 5000);
+      };
+      const viaDie = async (u) => {
+        await resetName();
+        return pinned(u, async () => {
+          nameSheet.element?.querySelector('a[data-action="rollName"]')?.click();
+          await waitFor(() => namer.name !== START_NAME, 8000);
+          return namer.name;
+        });
+      };
+      const viaChecklist = async (u) => {
+        await resetName();
+        await pinned(u, () => nameSheet._applyRerollParts({ name: true }));
+        return namer.name;
+      };
+      out.blankName = { stored: storedNames, dieAda: await viaDie(adaAt) };
+      // PREDICTED RED ON HEAD: #onRollName picks off bg.system.names as
+      // stored, lands on "" at this index, and an empty name falls through to
+      // the Barebones spark table (rollNameFromTable), so the name isn't Ada.
+      out.blankName.dieBlank = await viaDie(blankAt);
+      // PREDICTED RED ON HEAD: promptPickName maps bg.system.names to rows as
+      // stored, so the blank comes through as a row with no name at all.
+      await resetName();
+      const stalePickers = new Set(document.querySelectorAll(".bg-picker"));
+      nameSheet.element?.querySelector('a[data-action="pickName"]')?.click();
+      const namesDlg = await waitFor(
+        () => [...document.querySelectorAll(".bg-picker")].find((d) => !stalePickers.has(d)), 10000);
+      out.blankName.picker = {
+        opened: !!namesDlg,
+        rows: namesDlg ? [...namesDlg.querySelectorAll('input[name="bg"]')].map((i) => i.value).slice(1) : null,
+      };
+      if (namesDlg) {
+        namesDlg.closest(".application")?.querySelector('button[data-action="cancel"]')?.click();
+        await waitFor(() => !namesDlg.isConnected, 5000);
+      }
+      out.blankName.checklistAda = await viaChecklist(adaAt);
+      // PREDICTED RED ON HEAD: _applyRerollParts' parts.name reads
+      // bg.system.names as stored too, the same pick as the die, and falls
+      // through to the spark table the same way.
+      out.blankName.checklistBlank = await viaChecklist(blankAt);
+      await nameSheet.close();
+
       // ---- mode OFF: dice roll again, hints gone --------------------------
       await actor.update({ "system.generationEnabled": false });
       await waitFor(() => {
@@ -639,8 +730,10 @@ try {
     } catch (e) {
       return { error: `${e.name}: ${e.message}\n${e.stack}` };
     } finally {
+      Math.random = ORIG_RANDOM;
       await game.settings.set(NS, "show-omens", showOmensWas);
       try { await worldOmens?.delete(); } catch { /* already gone */ }
+      try { await namesBg?.delete(); } catch { /* already gone */ }
       for (const a of made) { try { await a.delete(); } catch { /* already gone */ } }
       // Poll every planted doc gone — an orphan poisons later probes.
       await waitFor(() => made.every((a) => !game.actors.get(a.id)), 10000);
@@ -703,6 +796,32 @@ try {
     r.portraitPickOpens === true
       ? ok("the portrait's list button opens the same gallery")
       : fail(`portrait pick: gallery opened=${JSON.stringify(r.portraitPickOpens)}`);
+
+    // 11. A blank example name (refactor survey 2026-12-14, CRIT-3). The
+    // precondition: the planted list really holds the blank, or every leg
+    // below passes for free. The two Ada-index rolls are the controls: they
+    // pass whichever way the blank is handled, so a red at the blank's index
+    // is the blank's doing and not a path that never read the background.
+    const BN = r.blankName ?? {};
+    const ADA = "ZZ Probe Ada";
+    JSON.stringify(BN.stored) === JSON.stringify([ADA, ""])
+      ? ok(`precondition: the planted background holds a blank example name (${JSON.stringify(BN.stored)})`)
+      : fail(`the planted background's names aren't ["${ADA}", ""], so the legs below prove nothing: ${JSON.stringify(BN.stored)}`);
+    BN.dieAda === ADA
+      ? ok("control: pinned to Ada's index, the name die rolls Ada off the planted background")
+      : fail(`control: the name die at Ada's index wrote "${BN.dieAda}"`);
+    BN.dieBlank === ADA
+      ? ok("pinned to the blank's index, the name die still rolls Ada: a blank name is never dealt")
+      : fail(`the name die at the blank's index wrote "${BN.dieBlank}", not Ada`);
+    BN.picker?.opened && JSON.stringify(BN.picker.rows) === JSON.stringify([ADA])
+      ? ok("the name picker lists Ada and no blank row")
+      : fail(`name picker rows behind Random: ${JSON.stringify(BN.picker)}`);
+    BN.checklistAda === ADA
+      ? ok("control: pinned to Ada's index, Roll Character's Name box rolls Ada")
+      : fail(`control: the checklist's Name at Ada's index wrote "${BN.checklistAda}"`);
+    BN.checklistBlank === ADA
+      ? ok("pinned to the blank's index, Roll Character's Name box still rolls Ada")
+      : fail(`the checklist's Name at the blank's index wrote "${BN.checklistBlank}", not Ada`);
     const NPO = r.namePortraitOff ?? {};
     ["namePick", "nameDie", "portraitPick", "portraitDie"].every((k) => NPO[k] === false)
       ? ok("all four name/portrait creation anchors vanish while the mode is Off")

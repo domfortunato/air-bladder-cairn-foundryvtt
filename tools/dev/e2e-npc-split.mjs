@@ -27,6 +27,13 @@
  * list where a character is "Honest" off tables-2e. Same stored key on purpose
  * — which is what makes re-roling an actor lossless, and what the round-trip
  * leg at the end proves.
+ *
+ * Section 9 (refactor survey 2026-12-14, GEN-12) re-rolls a planted NPC
+ * through the sheet's own Roll button and answers its confirm Yes. A whole new
+ * person mustn't keep the last one's status marks, purse or stored armor
+ * floor, so all six are planted set and read back reset off `_source`. Its
+ * control strips `deprived` from a second planted NPC's update, in page, and
+ * the same check has to name it.
  */
 import { chromium } from "playwright";
 import { VIEWPORT, joinAsGM, dismissChrome, watchErrors, withSettings, watchdog } from "./lib.mjs";
@@ -51,7 +58,12 @@ await dismissChrome(page);
 // deleted, or worse, satisfy an assertion this run never earned.
 const idsBefore = await page.evaluate(() => game.actors.map((a) => a.id));
 
+// Section 9's planted values: every one differs from what a regenerate writes.
+const RESET_PLANT = { critical: true, armor: 1, armorOverride: 2, gold: 50, deprived: true, panicked: true };
+const RESET_WANT = { critical: false, armor: null, armorOverride: null, gold: 0, deprived: false, panicked: false };
+
 let R = {};
+let RESET = {};
 await withSettings(page, async () => {
   R = await page.evaluate(async () => {
     const cg = game.cairn.characterGenerator;
@@ -508,6 +520,103 @@ await withSettings(page, async () => {
     }
     return out;
   });
+
+  /* --- 9. a regenerated NPC resets its status set (GEN-12) ---------------- */
+  // Its own evaluate, so an early return in the one above can't skip it.
+  // Through the sheet's Roll button and the real confirm, answered Yes on a
+  // planted fixture, because that's the path #onRollActor takes to
+  // regenerateNpc. The values are read off `_source`: the derived armor and
+  // HP aren't what the update wrote.
+  RESET = await page.evaluate(async ({ plant, fixture }) => {
+    const NS = game.system.id;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const out = { errors: [] };
+    const fields = Object.keys(plant);
+    const read = (a) => Object.fromEntries(fields.map((k) => [k, a?._source?.system?.[k] ?? null]));
+    const made = [];
+    const msgsBefore = new Set(game.messages.map((m) => m.id));
+    const mk = async (suffix) => {
+      const a = await getDocumentClass("Actor").create({
+        name: `ZZ Split Reset ${suffix}`, type: "npc",
+        system: { role: "npc", generationEnabled: true, background: "", ...plant },
+        flags: { [NS]: { probeFixture: fixture } },
+      });
+      made.push(a.id);
+      return game.actors.get(a.id);
+    };
+    // regenerateNpc writes the new Background in the same update as the
+    // reset, so a Background on the planted (blank) NPC means that update
+    // has landed, and "unchanged" can't just mean "not finished yet".
+    const roll = async (actor) => {
+      const s = actor.sheet;
+      await s.render(true);
+      let btn = null;
+      for (let i = 0; i < 60 && !btn; i++) {
+        await sleep(100);
+        btn = s.element?.querySelector('.window-header button[data-action="rollActor"]');
+      }
+      const r = { pressed: !!btn, dialog: false, answered: false, landed: false, after: null };
+      if (btn) {
+        // By the id difference: a dialog closing from an earlier leg lingers
+        // in the instances map.
+        const seen = new Set(foundry.applications.instances.keys());
+        btn.click();
+        let dlg = null;
+        for (let i = 0; i < 60 && !dlg; i++) {
+          await sleep(100);
+          dlg = [...foundry.applications.instances.entries()]
+            .filter(([id]) => !seen.has(id))
+            .map(([, app]) => app)
+            .find((app) => app instanceof foundry.applications.api.DialogV2 && app.rendered);
+        }
+        r.dialog = !!dlg;
+        const yes = dlg?.element?.querySelector('button[data-action="yes"]');
+        r.answered = !!yes;
+        if (yes) yes.click();
+        else await dlg?.close();
+        for (let i = 0; i < 150 && yes && !r.landed; i++) {
+          await sleep(100);
+          r.landed = !!actor._source.system.background;
+        }
+      }
+      r.after = read(actor);
+      await s.close();
+      return r;
+    };
+    try {
+      // A leftover from an aborted run is removed, never read.
+      for (const a of game.actors.filter((x) => x.getFlag(NS, "probeFixture") === fixture)) await a.delete();
+      // A frame is built once, so the setting goes on before the first
+      // render. withSettings puts it back.
+      await game.settings.set(NS, "show-generate-header", true);
+      const sentinel = await mk("Sentinel");
+      const control = await mk("Control");
+      out.planted = { sentinel: read(sentinel), control: read(control) };
+      out.sentinel = await roll(sentinel);
+      // The control: the same roll, with this one NPC's update shadowed by an
+      // own property that drops `deprived` from whatever it's handed. The
+      // check below has to name the field; deleting the property restores
+      // the prototype's update.
+      const real = control.update;
+      control.update = function (data = {}, operation = {}) {
+        const stripped = foundry.utils.deepClone(data);
+        if (stripped.system && typeof stripped.system === "object") delete stripped.system.deprived;
+        delete stripped["system.deprived"];
+        return real.call(this, stripped, operation);
+      };
+      try { out.control = await roll(control); } finally { delete control.update; }
+    } catch (e) {
+      out.errors.push(`reset leg threw: ${e.message}`);
+    } finally {
+      for (const id of made) {
+        try { await game.actors.get(id)?.delete(); } catch { /* the id sweep below takes it */ }
+      }
+      for (const m of game.messages.filter((x) => !msgsBefore.has(x.id) && made.includes(x.speaker?.actor))) {
+        try { await m.delete(); } catch { /* best effort */ }
+      }
+    }
+    return out;
+  }, { plant: RESET_PLANT, fixture: "npc-split-reset" });
 });
 
 const sweep = await page.evaluate(async (before) => {
@@ -791,6 +900,33 @@ console.log("\ncompanion + things, one set (review #34 finding 115 — a pin)");
       JSON.stringify(g));
   }
 }
+
+console.log("\na regenerated NPC resets its status set (refactor survey 2026-12-14, GEN-12)");
+{
+  // The fields whose `_source` value isn't what a regenerate writes. `skip`
+  // leaves armor to its own check, so the predicted red can't hide the rest.
+  const missesOf = (after, skip = []) => Object.keys(RESET_WANT)
+    .filter((k) => !skip.includes(k) && (after ?? {})[k] !== RESET_WANT[k]);
+  const asPlanted = (got) => Object.keys(RESET_PLANT).every((k) => (got ?? {})[k] === RESET_PLANT[k]);
+  const S = RESET.sentinel ?? {}; const C = RESET.control ?? {};
+  check(asPlanted(RESET.planted?.sentinel) && asPlanted(RESET.planted?.control),
+    "precondition: both NPCs hold the planted values", JSON.stringify(RESET.planted ?? null));
+  check(S.pressed && S.dialog && S.answered && S.landed,
+    "the Roll button's Yes regenerated the NPC",
+    JSON.stringify({ pressed: S.pressed, dialog: S.dialog, answered: S.answered, landed: S.landed }));
+  check(missesOf(S.after, ["armor"]).length === 0,
+    "critical, armorOverride, gold 0, deprived and panicked all reset", JSON.stringify(S.after ?? null));
+  // PREDICTED RED ON HEAD (1d5e0392): regenerateNpc's update resets
+  // critical, armorOverride, gold, deprived and panicked but writes no
+  // `armor` key, so the planted floor of 1 survives the re-roll (GEN-13).
+  // The monster twin, regenerateMonster, already writes armor: null.
+  check(S.after?.armor === null, "the stored armor floor goes back to null",
+    JSON.stringify(S.after?.armor ?? null));
+  check(C.landed && missesOf(C.after).includes("deprived"),
+    "control: with deprived stripped from the update, the check names it",
+    JSON.stringify({ landed: C.landed, misses: missesOf(C.after) }));
+}
+if (RESET.errors?.length) { failures += RESET.errors.length; console.log("\nReset leg errors:\n  " + RESET.errors.join("\n  ")); }
 
 console.log("\nrestored");
 check(sweep.left === 0, "every actor this run made is gone",

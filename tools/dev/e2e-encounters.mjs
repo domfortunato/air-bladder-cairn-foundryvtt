@@ -56,6 +56,10 @@
  *      tokens of one row come out (1), (2), (3), and a second card's row
  *      carries on at (4). Core numbers against the tokens already on the
  *      scene, so a numbered row is created one token at a time.
+ *  14. A DOCUMENT-type Actor row takes its quantity from the description's
+ *      leading term, else 1 (refactor survey 2026-12-14, DASH-14): '' reads
+ *      1, '<p>2</p>' reads 2, '<p>&nbsp;2d4 x</p>' reads 2d4, and a number
+ *      that doesn't lead ('<p>x 2</p>') reads 1.
  *
  * Everything planted is swept from Node, names and ids printed. The
  * "Encounters" folder is deleted only when THIS run created it.
@@ -991,6 +995,92 @@ try {
   JSON.stringify(numbered.rows?.[1]) === JSON.stringify(wantRow(4))
     ? ok("...and a second row carries on from the tokens already there", numbered.rows[1].join(", "))
     : fail("a second numbered row did not carry on from the first", JSON.stringify(numbered.rows?.[1]));
+
+  /* --- 14. a DOCUMENT row's quantity (refactor survey 2026-12-14, DASH-14) - */
+  // A document-type result whose documentUuid names an Actor takes its
+  // quantity from the description's leading term, else 1 (the file header's
+  // third shape). A table of the leg's own, stamped and swept in this leg's
+  // finally, holds four such rows on the planted hostile actor, each drawn
+  // with a constant formula and read through encounterSpecsForMessage, the
+  // button's own derivation: '' reads 1, '<p>2</p>' reads 2, and
+  // '<p>&nbsp;2d4 x</p>' reads 2d4 (put back on the client copy as typed, since
+  // the server never stores the entity). The fourth row, '<p>x 2</p>', is the
+  // control from the other side: a number that doesn't LEAD isn't a quantity,
+  // so it reads 1, and a match loosened to "any number anywhere" fails it.
+  const docRows = await gm.evaluate(async ({ hostileId }) => {
+    const enc = await import(`/systems/${game.system.id}/module/encounters.js`);
+    const FIXTURE = "encounters-document-rows";
+    for (const t of game.tables.filter((x) => x.getFlag("air-bladder", "probeFixture") === FIXTURE)) await t.delete();
+    const uuid = `Actor.${hostileId}`;
+    const rows = [
+      { key: "blank", description: "", at: 1 },
+      { key: "plain", description: "<p>2</p>", at: 2 },
+      { key: "nbsp", description: "<p>&nbsp;2d4 x</p>", at: 3 },
+      { key: "trailing", description: "<p>x 2</p>", at: 4 },
+    ];
+    const before = new Set(game.messages.map((m) => m.id));
+    const out = { uuid, server: {}, stored: {}, specs: {} };
+    let table = null;
+    try {
+      table = await RollTable.create({
+        name: "ZZ Enc Document Rows", formula: "1d4", replacement: true, displayRoll: true,
+        results: rows.map((r) => ({
+          type: "document", documentUuid: uuid, name: "ZZ Enc Hostile",
+          description: r.description, range: [r.at, r.at], weight: 1,
+        })),
+        flags: { "air-bladder": { probeFixture: FIXTURE } },
+      });
+      // Core's server sanitizer stores &nbsp; as a literal no-break space on
+      // every create and update, the GM's included (HTMLField's cleanHTML), so
+      // the entity only reaches a row that never went through the server, such
+      // as a pack compilePack built. Each row's description goes back on this
+      // client's copy as typed, with no write: drawnTable reads that copy
+      // through game.tables, and replacement: true means no draw updates it.
+      for (const r of rows) {
+        const res = table.results.find((x) => x.range[0] === r.at);
+        out.server[r.key] = res?.description ?? null;
+        res?.updateSource({ description: r.description });
+      }
+      for (const r of rows) {
+        out.stored[r.key] = table.results.find((x) => x.range[0] === r.at)?.description ?? null;
+        const seen = new Set(game.messages.map((m) => m.id));
+        await table.draw({ roll: new Roll(String(r.at)) });
+        const msg = game.messages.find((m) => !seen.has(m.id)) ?? null;
+        out.specs[r.key] = msg
+          ? (await enc.encounterSpecsForMessage(msg)).map((s) => ({ qty: s.qty, uuid: s.uuid ?? null }))
+          : null;
+      }
+    } finally {
+      for (const m of game.messages.filter((x) => !before.has(x.id))) await m.delete();
+      if (table) await table.delete();
+    }
+    return out;
+  }, { hostileId: fx.hostileId });
+  const docQty = (key) => {
+    const s = docRows.specs?.[key];
+    return s?.length === 1 && s[0].uuid === docRows.uuid ? s[0].qty : `specs ${JSON.stringify(s)}`;
+  };
+  // The red below is meant to be about the entity, so the leg first shows the
+  // description the draw reads is the one typed, &nbsp; and all.
+  /^<p>&nbsp;2d4 x<\/p>$/.test(docRows.stored?.nbsp ?? "")
+    ? ok("precondition: the &nbsp; row's description reads as typed on this client", `server stored ${JSON.stringify(docRows.server?.nbsp)}`)
+    : fail("precondition: the &nbsp; row's description reads as typed on this client", JSON.stringify(docRows.stored));
+  docQty("blank") === "1"
+    ? ok("a document row with no description places 1", "")
+    : fail("a document row with no description places 1", docQty("blank"));
+  docQty("plain") === "2"
+    ? ok("a document row reading '<p>2</p>' places 2", "")
+    : fail("a document row reading '<p>2</p>' places 2", docQty("plain"));
+  // PREDICTED RED ON HEAD: resultSpec's document branch strips the tags and
+  // trims, but leaves &nbsp; as written (only parseEncounterText turns it
+  // into a space), so the leading-term match meets "&nbsp;2d4 x" and the
+  // quantity falls back to 1.
+  docQty("nbsp") === "2d4"
+    ? ok("a document row opening with &nbsp; still places its 2d4", "")
+    : fail("a document row opening with &nbsp; still places its 2d4", docQty("nbsp"));
+  docQty("trailing") === "1"
+    ? ok("control: a number that doesn't lead the row is no quantity", "")
+    : fail("control: a number that doesn't lead the row is no quantity", docQty("trailing"));
 
   /* ------------------------------------------------------- console errors -- */
   const gmErrs = gmErrors.filter((e) => !/ZZ Enc/.test(e));

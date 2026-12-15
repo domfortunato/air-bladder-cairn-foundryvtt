@@ -50,6 +50,12 @@
  *      instance (the autofill removed, nothing else), and the same known-name
  *      write must leave 0.
  *  12. Revert the pool item and delete the test actors.
+ *  13. A regenerated hireling resets its status set (refactor survey
+ *      2026-12-14, GEN-12): a planted hireling with critical, armor 1,
+ *      armorOverride 2, gold 50, deprived and panicked set is re-rolled through
+ *      the sheet's Roll button, and all six read back reset off `_source`.
+ *      Witness in-page: a second hireling's update shadowed to drop `deprived`,
+ *      and the same check has to name it.
  * Exits non-zero on any failed assertion or console error.
  */
 
@@ -706,6 +712,135 @@ try {
         ? ok("   witness: with the base-class _preUpdate shadowed in, the rate stays 0 — the fill is our _preUpdate's doing")
         : fail("the shadow control still filled the rate — the assertion is not reading the autofill");
     }
+  }
+
+  // 13. A regenerated hireling resets its status set (refactor survey
+  // 2026-12-14, GEN-12). Its own withSettings and evaluate, so nothing above
+  // can skip it. Through the sheet's Roll button and the real confirm,
+  // answered Yes on a planted fixture, because that's the path #onRollActor
+  // takes to regenerateHireling. The values are read off `_source`: the
+  // derived armor and HP aren't what the update wrote.
+  const RESET_PLANT = { critical: true, armor: 1, armorOverride: 2, gold: 50, deprived: true, panicked: true };
+  const RESET_WANT = { critical: false, armor: null, armorOverride: null, gold: 0, deprived: false, panicked: false };
+  const reset = await withSettings(page, () => page.evaluate(async ({ plant, fixture }) => {
+    const NS = game.system.id;
+    const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+    const out = { errors: [] };
+    const fields = Object.keys(plant);
+    const read = (a) => Object.fromEntries(fields.map((k) => [k, a?._source?.system?.[k] ?? null]));
+    const made = [];
+    const msgsBefore = new Set(game.messages.map((m) => m.id));
+    const mk = async (suffix) => {
+      const a = await getDocumentClass("Actor").create({
+        name: `PROBE reset ${suffix}`, type: "npc",
+        system: { role: "hireling", generationEnabled: true, profession: "", ...plant },
+        flags: { [NS]: { probeFixture: fixture } },
+      });
+      made.push(a.id);
+      return game.actors.get(a.id);
+    };
+    // regenerateHireling writes the new career in the same update as the
+    // reset, so a career on the planted (blank) hireling means that update
+    // has landed, and "unchanged" can't just mean "not finished yet".
+    const roll = async (actor) => {
+      const s = actor.sheet;
+      await s.render(true);
+      let btn = null;
+      for (let i = 0; i < 60 && !btn; i++) {
+        await sleep(100);
+        btn = s.element?.querySelector('.window-header button[data-action="rollActor"]');
+      }
+      const r = { pressed: !!btn, dialog: false, answered: false, landed: false, after: null };
+      if (btn) {
+        // By the id difference: a dialog closing from an earlier leg lingers
+        // in the instances map.
+        const seen = new Set(foundry.applications.instances.keys());
+        btn.click();
+        let dlg = null;
+        for (let i = 0; i < 60 && !dlg; i++) {
+          await sleep(100);
+          dlg = [...foundry.applications.instances.entries()]
+            .filter(([id]) => !seen.has(id))
+            .map(([, app]) => app)
+            .find((app) => app instanceof foundry.applications.api.DialogV2 && app.rendered);
+        }
+        r.dialog = !!dlg;
+        const yes = dlg?.element?.querySelector('button[data-action="yes"]');
+        r.answered = !!yes;
+        if (yes) yes.click();
+        else await dlg?.close();
+        for (let i = 0; i < 150 && yes && !r.landed; i++) {
+          await sleep(100);
+          r.landed = !!actor._source.system.profession;
+        }
+      }
+      r.after = read(actor);
+      await s.close();
+      return r;
+    };
+    try {
+      // A leftover from an aborted run is removed, never read.
+      for (const a of game.actors.filter((x) => x.getFlag(NS, "probeFixture") === fixture)) await a.delete();
+      // A frame is built once, so the setting goes on before the first
+      // render. withSettings puts it back.
+      await game.settings.set(NS, "show-generate-header", true);
+      const sentinel = await mk("Sentinel");
+      const control = await mk("Control");
+      out.planted = { sentinel: read(sentinel), control: read(control) };
+      out.sentinel = await roll(sentinel);
+      // The control: the same roll, with this one hireling's update shadowed
+      // by an own property that drops `deprived` from whatever it's handed.
+      // The check below has to name the field; deleting the property restores
+      // the prototype's update.
+      const real = control.update;
+      control.update = function (data = {}, operation = {}) {
+        const stripped = foundry.utils.deepClone(data);
+        if (stripped.system && typeof stripped.system === "object") delete stripped.system.deprived;
+        delete stripped["system.deprived"];
+        return real.call(this, stripped, operation);
+      };
+      try { out.control = await roll(control); } finally { delete control.update; }
+    } catch (e) {
+      out.errors.push(`reset leg threw: ${e.message}`);
+    } finally {
+      for (const id of made) {
+        try { await game.actors.get(id)?.delete(); } catch { /* sweepCreatedActors takes it */ }
+      }
+      for (const m of game.messages.filter((x) => !msgsBefore.has(x.id) && made.includes(x.speaker?.actor))) {
+        try { await m.delete(); } catch { /* best effort */ }
+      }
+    }
+    return out;
+  }, { plant: RESET_PLANT, fixture: "npc-hireling-reset" }));
+
+  console.log("\n  a regenerated hireling resets its status set (refactor survey 2026-12-14, GEN-12)");
+  {
+    // The fields whose `_source` value isn't what a regenerate writes. `skip`
+    // leaves armor to its own check, so the predicted red can't hide the rest.
+    const missesOf = (after, skip = []) => Object.keys(RESET_WANT)
+      .filter((k) => !skip.includes(k) && (after ?? {})[k] !== RESET_WANT[k]);
+    const asPlanted = (got) => Object.keys(RESET_PLANT).every((k) => (got ?? {})[k] === RESET_PLANT[k]);
+    const S = reset.sentinel ?? {}; const C = reset.control ?? {};
+    for (const e of reset.errors ?? []) fail(e);
+    asPlanted(reset.planted?.sentinel) && asPlanted(reset.planted?.control)
+      ? ok("precondition: both hirelings hold the planted values")
+      : fail(`precondition: the planted values didn't read back: ${JSON.stringify(reset.planted ?? null)}`);
+    S.pressed && S.dialog && S.answered && S.landed
+      ? ok("the Roll button's Yes regenerated the hireling")
+      : fail(`the Roll button didn't regenerate the hireling: ${JSON.stringify({ pressed: S.pressed, dialog: S.dialog, answered: S.answered, landed: S.landed })}`);
+    missesOf(S.after, ["armor"]).length === 0
+      ? ok("critical, armorOverride, gold 0, deprived and panicked all reset")
+      : fail(`left over from the last hireling: ${missesOf(S.after, ["armor"]).join(", ")} ${JSON.stringify(S.after ?? null)}`);
+    // PREDICTED RED ON HEAD (1d5e0392): regenerateHireling's update resets
+    // critical, armorOverride, gold, deprived and panicked but writes no
+    // `armor` key, so the planted floor of 1 survives the re-roll (GEN-13).
+    // The monster twin, regenerateMonster, already writes armor: null.
+    S.after?.armor === null
+      ? ok("the stored armor floor goes back to null")
+      : fail(`the stored armor floor survived the re-roll: ${JSON.stringify(S.after?.armor ?? null)}`);
+    C.landed && missesOf(C.after).includes("deprived")
+      ? ok("   control: with deprived stripped from the update, the check names it")
+      : fail(`the control didn't name deprived — the reset check isn't reading the update: ${JSON.stringify({ landed: C.landed, misses: missesOf(C.after) })}`);
   }
 } catch (e) {
   fail(`${e.name}: ${e.message}`);

@@ -642,6 +642,129 @@ if (grants.redeal) {
     : fail("Starting gear granted while leaving the sheet marked hand-built");
 }
 
+/* -- 8b: what a background swap takes back (refactor survey 2026-12-14, GEN-5) */
+console.log("\nwhat a background swap takes back");
+
+// changeBackground takes back what the OLD background gave: every item tagged
+// with a background grant source or a question:<n> one, then, for a character
+// made before grants were tagged, one untagged item apiece for each of the
+// old background's startingGear refs that no background tag already covers.
+// A planted pair of world backgrounds, the old one listing two refs and the
+// new one granting nothing, so every item that goes is the old one's taking,
+// and four planted characters, each read by the ids its own leg made. The
+// typed items carry no flags at all, as a player's typing leaves them.
+//  (1) A hand-built sheet whose background was picked by hand, swapped with
+//      ignoreHandBuilt (Roll Character's Background box): the items typed
+//      under the refs' names survive, since the name-matcher never runs on a
+//      hand-built sheet (review #34 finding 61), whatever ignoreHandBuilt
+//      says. Its control is the same items on a character that isn't
+//      hand-built, where the matcher runs and takes them both.
+//  (2) A question:0 item and an untagged one under the same ref's name: both
+//      go. A question's grant is a different grant, so it doesn't cover the
+//      ref, and if it did the untagged one would stay.
+//  (3) A background-tagged item and an untagged (bought) copy under the same
+//      ref's name: the tagged one goes and the bought one stays (review #21
+//      finding 2). (2) and (3) are each other's control: one shape, a
+//      different tag, the opposite answer.
+const claims = await page.evaluate(async (prefix) => {
+  const cg = game.cairn.characterGenerator;
+  const NS = "air-bladder";
+  const FIXTURE = "blank-actor-claims";
+  const flags = { [NS]: { probeFixture: FIXTURE } };
+  const out = { errors: [] };
+  for (const stale of game.items.filter((i) => i.getFlag(NS, "probeFixture") === FIXTURE)) await stale.delete();
+  const planted = [];
+  try {
+    const ItemCls = getDocumentClass("Item");
+    const oldBg = await ItemCls.create({
+      name: "ZZ Claim Old Background", type: "background", flags,
+      system: { source: "2e", names: [], startingGear: [{ name: "ZZ Claim Lantern" }, { name: "ZZ Claim Rope" }], tables: [] },
+    });
+    planted.push(oldBg);
+    const newBg = await ItemCls.create({
+      name: "ZZ Claim New Background", type: "background", flags,
+      system: { source: "2e", names: [], startingGear: [], tables: [] },
+    });
+    planted.push(newBg);
+    // One item per create, so each id is known for what it is. abNoStatusCard:
+    // nothing here sweeps chat, so a typed item mustn't leave a ledger card.
+    const add = async (actor, name, grantSource = null) => (await actor.createEmbeddedDocuments("Item", [{
+      name, type: "item", ...(grantSource ? { flags: { [NS]: { grantSource } } } : {}),
+    }], { abNoStatusCard: true }))[0]?.id ?? null;
+    // A character made before grants were tagged: the old background is on
+    // it, and nothing marks it hand-built.
+    const legacy = (name) => getDocumentClass("Actor").create({
+      name: `${prefix} ${name}`, type: "character", flags,
+      system: { contentSource: "2e", background: oldBg.name, backgroundUuid: oldBg.uuid },
+    });
+
+    // (1) The hand-built sheet, its background picked by hand.
+    const hb = await cg.createBlankActor("character");
+    await hb.update({ name: `${prefix} claim handbuilt` });
+    await hb.setFlag(NS, "probeFixture", FIXTURE);
+    await cg.changeBackground(hb, oldBg);
+    const hbTyped = [await add(hb, "ZZ Claim Lantern"), await add(hb, "ZZ Claim Rope")];
+    out.handBuilt = {
+      marked: hb.getFlag(NS, "handBuilt") === true,
+      picked: hb._source.system.backgroundUuid === oldBg.uuid,
+      typed: hbTyped.filter(Boolean).length,
+    };
+    out.handBuilt.returned = await cg.changeBackground(hb, newBg, { ignoreHandBuilt: true });
+    out.handBuilt.survived = hbTyped.filter((id) => id && hb.items.has(id)).length;
+
+    // (1)'s control: the same items and the same call, no hand-built mark.
+    const ctl = await legacy("claim legacy");
+    const ctlTyped = [await add(ctl, "ZZ Claim Lantern"), await add(ctl, "ZZ Claim Rope")];
+    out.control = { marked: ctl.getFlag(NS, "handBuilt") === true, typed: ctlTyped.filter(Boolean).length };
+    out.control.returned = await cg.changeBackground(ctl, newBg, { ignoreHandBuilt: true });
+    out.control.gone = ctlTyped.filter((id) => id && !ctl.items.has(id)).length;
+
+    // (2) A question's grant beside an untagged item of the same name.
+    const q = await legacy("claim question");
+    const qItem = await add(q, "ZZ Claim Lantern", "question:0");
+    const qLoose = await add(q, "ZZ Claim Lantern");
+    out.question = { planted: !!qItem && !!qLoose, returned: await cg.changeBackground(q, newBg) };
+    out.question.questionGone = !q.items.has(qItem);
+    out.question.untaggedGone = !q.items.has(qLoose);
+
+    // (3) The background's grant beside a bought copy of the same name.
+    const b = await legacy("claim bought");
+    const bGrant = await add(b, "ZZ Claim Lantern", "background");
+    const bBought = await add(b, "ZZ Claim Lantern");
+    out.bought = { planted: !!bGrant && !!bBought, returned: await cg.changeBackground(b, newBg) };
+    out.bought.grantGone = !b.items.has(bGrant);
+    out.bought.boughtKept = b.items.has(bBought);
+  } catch (err) {
+    out.errors.push(`the claim legs threw: ${err.message}`);
+  } finally {
+    for (const d of planted) { try { await d.delete(); } catch { /* already gone */ } }
+  }
+  return out;
+}, PREFIX);
+
+claims.errors.forEach((e) => fail(e));
+{
+  const h = claims.handBuilt ?? {};
+  h.marked && h.picked && h.typed === 2
+    ? ok("precondition: a hand-built sheet, its background picked by hand, two items typed under its refs' names")
+    : fail(`the hand-built claim fixture didn't stand up: ${JSON.stringify(h)}`);
+  h.returned === true && h.survived === 2
+    ? ok("a hand-built sheet swapped with ignoreHandBuilt keeps the items typed under the old refs' names (2/2)")
+    : fail(`the swap took the hand-built sheet's typed items: ${JSON.stringify(h)}`);
+  const c = claims.control ?? {};
+  !c.marked && c.typed === 2 && c.returned === true && c.gone === 2
+    ? ok("   control: the same items on a sheet that isn't hand-built are taken by the name-matcher (2/2)")
+    : fail(`control: the name-matcher didn't take the untagged items on a legacy character: ${JSON.stringify(c)}`);
+  const q = claims.question ?? {};
+  q.planted && q.returned === true && q.questionGone && q.untaggedGone
+    ? ok("a question's grant doesn't cover a ref: it goes, and so does the untagged item of the same name")
+    : fail(`question grant and untagged namesake: ${JSON.stringify(q)}`);
+  const b = claims.bought ?? {};
+  b.planted && b.returned === true && b.grantGone && b.boughtKept
+    ? ok("a background grant covers its ref: it goes, and the bought copy of the same name stays")
+    : fail(`background grant and bought namesake: ${JSON.stringify(b)}`);
+}
+
 /* -- 6, 7: the dialog itself ------------------------------------------------ */
 console.log("\nthe creation dialog");
 
