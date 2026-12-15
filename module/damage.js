@@ -30,7 +30,7 @@ const labelOf = (html, message) => {
  *  the write, and the untargeted path holds a picker dialog open inside that
  *  window, so this serializes a doubled click across it; the finally releases
  *  it however the handler exits. The chat-card twin of pcGenerationInFlight
- *  (cairn.js). */
+ *  (player-relay.js). */
 const damageApplyInFlight = new Set();
 
 /**

@@ -230,14 +230,14 @@ try {
   /**
    * Wait until the Warden's client has ANSWERED every generatePC sent so far.
    *
-   * THE RELAY IS SINGLE-FLIGHT PER SENDER (`pcGenerationInFlight`, cairn.js): a
-   * second request from the same user while the first is still building is
-   * dropped in silence, which is right — it is what stops a doubled click
-   * minting two characters — and it means any leg that emits a second time
-   * must wait, or it is racing a lock rather than testing anything. Found the
-   * hard way: the empty-sheet leg below passed twice and then produced "no
-   * character appeared within 45s" on the third run, with a correct payload on
-   * the wire every time. A race, not a flake.
+   * THE RELAY IS SINGLE-FLIGHT PER SENDER (`pcGenerationInFlight`,
+   * player-relay.js): a second request from the same user while the first is
+   * still building is dropped in silence, which is right — it is what stops a
+   * doubled click minting two characters — and it means any leg that emits a
+   * second time must wait, or it is racing a lock rather than testing
+   * anything. Found the hard way: the empty-sheet leg below passed twice and
+   * then produced "no character appeared within 45s" on the third run, with a
+   * correct payload on the wire every time. A race, not a flake.
    */
   const awaitRelayIdle = async (expected, ms = 60000) => {
     const t0 = Date.now();

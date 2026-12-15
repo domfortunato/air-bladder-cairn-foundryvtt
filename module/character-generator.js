@@ -1232,9 +1232,10 @@ export const requestGrantedActors = async (payloads, owner) => {
  * granting the world-wide right for it would open all the others. Same shape
  * as requestGrantedActors above: emit, and exactly one GM client answers,
  * running this same generator with the requester stamped OWNER into the
- * create data. Fire-and-forget — the pcGenerated answer (cairn.js) opens the
- * sheet on this client when the document lands. The payload carries nothing:
- * WHO asked is the server-authenticated senderId on the receiving side.
+ * create data. Fire-and-forget — the pcGenerated answer (player-relay.js)
+ * opens the sheet on this client when the document lands. The payload carries
+ * nothing: WHO asked is the server-authenticated senderId on the receiving
+ * side.
  */
 export const requestPcGeneration = async () => {
   if (!game.users.activeGM) {
@@ -3645,10 +3646,10 @@ export const localizeGenerationCard = (message, html) => {
  * still gets a card and a dice sound.
  *
  * That also settles the relay: a player without ACTOR_CREATE has their character
- * generated on the Warden's client (the generatePC socket branch in cairn.js), and
- * a chat message BROADCASTS -- so the player sees their own dice. A bare
- * dice3d.showForRoll() would have animated on the Warden's screen alone, which a
- * Warden testing solo cannot tell apart from working.
+ * generated on the Warden's client (the generatePC socket branch in
+ * player-relay.js), and a chat message BROADCASTS -- so the player sees their
+ * own dice. A bare dice3d.showForRoll() would have animated on the Warden's
+ * screen alone, which a Warden testing solo cannot tell apart from working.
  *
  * Called ONLY from createCharacter, regenerateActor and the sheet's Roll
  * Character dialog (which posts it only when the whole statline re-rolled),

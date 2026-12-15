@@ -239,9 +239,9 @@ export const keepOthersOwners = (shape, child, gaveIt) => {
  * Six connects and breaks go through here, the ones a player's client can make
  * too: `connectActor`, `unlinkOwnedContainer`, the sheet's dangling detach,
  * `grantContainers`, `orphanContainers` and the till's `acquireTransport`.
- * The ones only a GM's client ever runs (`handleGrantActors` in cairn.js,
- * `CairnActor._onDeleteOperation`, the `flattenConnections` migration and
- * `syncPendingOwnership` below) write `ownership` themselves.
+ * The ones only a GM's client ever runs (`handleGrantActors` in
+ * player-relay.js, `CairnActor._onDeleteOperation`, the `flattenConnections`
+ * migration and `syncPendingOwnership` below) write `ownership` themselves.
  * @param {() => Object<string, number>} shapeFn
  * @returns {Object}  `{ownership}` on a GM client, `{"flags.air-bladder.ownershipSyncPending": true}` otherwise
  */

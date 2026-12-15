@@ -10,7 +10,7 @@ import { t } from "./i18n-content.js";
 /**
  * One-way importer: a Kettlewright (kettlewright.com) character export JSON ->
  * a new Air Bladder `character` Actor — directly for a client that may create
- * Actors, over the importKW relay (cairn.js) for a player who may not.
+ * Actors, over the importKW relay (player-relay.js) for a player who may not.
  * Best-effort and lossy by design:
  * items and the background are matched by name where possible and otherwise built
  * from their raw text/tags, so nothing is lost — it just arrives less structured.
@@ -1136,9 +1136,9 @@ const promptImportOptions = async () => {
 /**
  * Rebuild a Kettlewright export that arrived over the socket, field by field.
  *
- * The importKW broker's wall (cairn.js). Anything on that wire was composed
- * by a client we do not control, and the doctrine grantActors set is that
- * such a payload is not trusted, it is REBUILT — only known fields are
+ * The importKW broker's wall (player-relay.js). Anything on that wire was
+ * composed by a client we do not control, and the doctrine grantActors set is
+ * that such a payload is not trusted, it is REBUILT — only known fields are
  * copied, every scalar is coerced, free text is capped. The caps sit far
  * above anything Kettlewright emits (a real export is a few KB), so a
  * genuine export passes through unchanged in meaning; what cannot pass is a
@@ -1235,7 +1235,8 @@ export const sanitizeKettlewrightExport = (json) => {
  * Runs on whichever client is allowed to WRITE — the importer itself on the
  * direct path (a GM, or a player the Warden trusts with Create New Actors),
  * or the active Warden's client answering a player's relay (the importKW
- * broker in cairn.js). One function for both so the two paths cannot drift.
+ * broker in player-relay.js). One function for both so the two paths cannot
+ * drift.
  *
  * Returns an outcome object rather than toasting, because the right screen
  * for each message differs by caller: the direct flow speaks locally, the
@@ -1350,9 +1351,10 @@ export const importKettlewrightCharacter = async () => {
 
   // Relay path: this player cannot create an Actor (a server wall, not a UI
   // gate), so the PARSED export travels to the active Warden's client, which
-  // runs the same trusted half above and answers with kwImported (cairn.js) —
-  // the requester's client then opens the sheet and shows the summary. The
-  // file itself never leaves this machine; only its parsed content does.
+  // runs the same trusted half above and answers with kwImported
+  // (player-relay.js) — the requester's client then opens the sheet and shows
+  // the summary. The file itself never leaves this machine; only its parsed
+  // content does.
   //
   // Re-read at emit time: the Warden the top-of-function check saw can have
   // dropped during the two dialogs, and the recipients option needs a live id.

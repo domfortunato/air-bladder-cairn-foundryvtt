@@ -29,7 +29,7 @@ git grep -n "_prepareContext" -- module/
 
 `system.json` names exactly one JavaScript file, `module/cairn.js`. Everything
 that runs in the browser is reachable from that file's imports; nothing else in
-the repository executes at all. It imports 34 of the system's 51 JavaScript
+the repository executes at all. It imports 35 of the system's 52 JavaScript
 files statically (one more, `weather-log.js`, through `import()`),
 registers the document classes, sheets and settings, subscribes to 21 named
 hooks (20 of Foundry's and one of its own) and one socket channel, and then
@@ -46,7 +46,7 @@ and a set of feature files that mostly do not know about each other.
 | `module/`, physical lines | **~45,000** |
 | `module/`, code lines | **~18,900** |
 | Comment and blank share | **~58%** |
-| JavaScript files | 51 |
+| JavaScript files | 52 |
 | Handlebars templates | 34 files, ~3,900 lines |
 | Stylesheet | 1 file, ~6,000 lines |
 | Compendium source documents | ~1,140 YAML files across 29 packs |
@@ -119,7 +119,7 @@ Two traps recorded in the code and worth carrying into any new work:
 
 ## The import graph, in tiers
 
-Sorting the 51 files by the longest chain of internal imports beneath each one
+Sorting the 52 files by the longest chain of internal imports beneath each one
 gives this. Tier says **how much has to exist before a file can load** — not how
 complicated it is. `table-banner.js` sits at tier 9 and is 116 lines of code.
 
@@ -134,7 +134,7 @@ complicated it is. `table-banner.js` sits at tier 9 and is 116 lines of code.
 | **6** | `actor/actor.js`, `item-offer.js`, `party-sheet.js`, `watch-clock.js` |
 | **7** | `character-generator.js`, `damage.js` |
 | **8** | `actor/print-page.js`, `damage-card.js`, `encounters.js`, `faction-generator.js`, `item/item-sheet.js`, `kettlewright-import.js`, `monster-generator.js`, `take-over.js`, `warden-damage.js` |
-| **9** | `actor/actor-sheet.js`, `content-display.js`, `table-banner.js`, `warden-dashboard.js` |
+| **9** | `actor/actor-sheet.js`, `content-display.js`, `player-relay.js`, `table-banner.js`, `warden-dashboard.js` |
 | **10** | `cairn.js` |
 
 Measured over static `import` and `export … from`, in BOTH quote styles.
@@ -150,24 +150,26 @@ learning:
 | Imported by | File | What it is |
 |---|---|---|
 | 28 | `i18n-content.js` | the content-translation overlay; every displayed name goes through it |
-| 27 | `settings.js` | every behavioural switch, the scope every document flag is filed under (`FLAG_SCOPE`), and the Omen and traits gates the sheet and its printed page share (`omenVisible`, `traitsVisible`) |
-| 22 | `utils.js` | dice formulas, damage helpers, the Attack window and the "which one?" picker |
+| 28 | `settings.js` | every behavioural switch, the scope every document flag is filed under (`FLAG_SCOPE`), and the Omen and traits gates the sheet and its printed page share (`omenVisible`, `traitsVisible`) |
+| 23 | `utils.js` | dice formulas, damage helpers, the Attack window and the "which one?" picker |
 | 15 | `compendium.js` | every lookup into a compendium pack, and the unlock and relock around a write into a locked one (`withUnlockedPack`) |
 | 14 | `gear.js` | gear resolution, loadout order, capacity verdicts, and what's in hand: held shields, lights and books, Hands full, lighting and its chat card; and what a Grimoire is (`isGrimoireBook`) |
-| 9 | `character-generator.js` | generation, and the helpers other features borrow from it |
-| 9 | `data-models.js` | the schemas, the named role lists (`NPC_ROLES` and its three subsets), each role's label key (`ROLE_LABEL_KEYS`) and the npc/hireling type pair (`NPC_ACTOR_TYPES`) |
+| 10 | `character-generator.js` | generation, and the helpers other features borrow from it |
+| 10 | `data-models.js` | the schemas, the named role lists (`NPC_ROLES` and its three subsets), each role's label key (`ROLE_LABEL_KEYS`) and the npc/hireling type pair (`NPC_ACTOR_TYPES`) |
 | 9 | `icons.js` | the class-art table, and the Kind and role vocabulary the shop, generation and `mounts.mjs` share (`TRANSPORT_KINDS`, `ROLE_OF_KIND`, `KIND_OF_ROLE`) |
 | 8 | `glog.js` | the GLoG hack's two switches (`glogEnabled`, `grimoiresEnabled`) and its conversion |
 | 8 | `item/item.js` | the Item document class, and the Spellscroll option in core's Create Item dialog |
 | 7 | `config.js` | `CONFIG.Cairn`: the declared tables and dice tiers |
-| 6 | `connections.js` | the connection cap (`MAX_CONNECTIONS`), the ownership a connection grants and a break leaves, how a connect or break that a player's client might make writes that ownership (`ownershipFields`, then `askWardenToSync`), and the GM-side write a player's connect or break asks for (`syncPendingOwnership`) |
+| 7 | `connections.js` | the connection cap (`MAX_CONNECTIONS`), the ownership a connection grants and a break leaves, how a connect or break that a player's client might make writes that ownership (`ownershipFields`, then `askWardenToSync`), and the GM-side write a player's connect or break asks for (`syncPendingOwnership`) |
 | 6 | `game-time.js` | watches and the calendar |
+| 6 | `party-pile.js` | the Party folder (`findPartyFolder`, `partyFolderId`) and the Dropped Item Pile: what a pile is (`isDroppedPile`), the drop onto it (`dropItemToPile`) and the Warden's half of that drop (`handlePileQuery`) |
 
-These are static imports, counted the same way as the tiers. Three rows also
+These are static imports, counted the same way as the tiers. Four rows also
 have importers that reach them only through `import()`: `character-generator.js`
 (the Actor class and the dashboard), `glog.js` (`settings.js`,
-where the `import()` breaks a cycle, since `glog.js` imports `settings.js`) and
-`utils.js` (`settings.js`).
+where the `import()` breaks a cycle, since `glog.js` imports `settings.js`),
+`party-pile.js` (`character-generator.js` and `kettlewright-import.js`, for
+the Party folder) and `utils.js` (`settings.js`).
 
 Two files are imported by nothing: `cairn.js`, because it is the entry point,
 and `weather-log.js`, which `cairn.js` reaches through a dynamic `import()` so
@@ -182,15 +184,16 @@ Six things carry roughly half the logic, and nothing routes around them.
 1. **`module/cairn.js` — the boot and the switchboard.** Registration, 30
    hook subscriptions (29 of them name 21 hooks between them, one of which,
    `cairnWeatherChanged`, is the system's own; the other sits in a loop over
-   a list of hook names), the socket handler, and the GM `ready` hook that
+   a list of hook names), the socket listener, and the GM `ready` hook that
    runs the world migrations. The migrations themselves moved to
-   `migrations.js` on 2026-12-15, which took cairn.js from 1,274 code lines,
-   the third-largest file in the system, to 699, the seventh. It's still three
-   unrelated jobs sharing an address.
+   `migrations.js` on 2026-12-15, and the player relays the listener hands on
+   moved to `player-relay.js` the same day, which took cairn.js from 1,274
+   code lines, the third-largest file in the system, to 442, the twelfth.
+   It's still three unrelated jobs sharing an address.
 
 2. **`module/settings.js` — the switches.** 59 setting registrations, grouped
    into four submenus by one declaration (`SETTING_GROUPS`) that both the
-   registration code and the tests read. Twenty-seven files import it. If a
+   registration code and the tests read. Twenty-eight files import it. If a
    behaviour has an "unless the Warden turned it off" clause, it is here.
 
 3. **`module/data-models.js` — what a document *is*.** Nine schema classes over
@@ -226,18 +229,20 @@ Six things carry roughly half the logic, and nothing routes around them.
 
 ## The leaf features
 
-Eighteen files are imported statically only by the boot file or by a sheet,
+Nineteen files are imported statically only by the boot file or by a sheet,
 which means **no other feature needs them to load**. The actor sheet's printed
 page, `actor/print-page.js`, counts as part of that sheet here, because only the
 sheet imports it (so `grimoire.js`, which it imports too, is still a leaf).
 `content-display.js`, the content overlay's display hooks, counts as part of
 the boot file for the same reason (so `encounters.js`, whose table resolver it
-borrows, is still one).
+borrows, is still one), and so does `player-relay.js`, the player relays the
+boot file's socket listener hands on (so `kettlewright-import.js`, whose
+import it runs for a player, is still one too).
 Each can be read, understood and changed on its own once the spine is familiar:
 
 `actor/print-page.js` · `art-picker.js` · `combat.js` · `content-display.js` · `damage-card.js` · `encounters.js` · `faction-generator.js` ·
 `grimoire.js` · `item-offer.js` · `kettlewright-import.js` · `macros.js` ·
-`migrations.js` · `monster-generator.js` · `table-banner.js` ·
+`migrations.js` · `monster-generator.js` · `player-relay.js` · `table-banner.js` ·
 `warden-dashboard.js` · `watch-clock.js` · `weather-log.js` · `welcome.js`
 
 Four of them are also fetched by another feature through `import()`, at the
@@ -271,7 +276,7 @@ and audits under `tools/` import it rather than each keeping a copy, and
 `npm run check:refs` loading it in Node is what keeps it that way. `gear.js`
 re-exports all six names, which is how the rest of the system and the probes
 still reach them. `party-pile.js` is NOT a
-leaf: the Actor class, its sheet and the Party sheet import it as well as the boot file, because
+leaf: the Actor class, its sheet, the Party sheet and the damage card import it as well as the boot file, because
 the pile's identity test (`isDroppedPile`) and the drop sit under every actor.
 `light-sources.js` isn't one either: it has no imports of its own, and `gear.js`,
 `utils.js`, the actor sheet and the Party sheet all read the light table and the
@@ -330,10 +335,18 @@ the hardest things here.
    three of the helpers the screen uses (`_sortItemsForDisplay`,
    `_itemNamespaces`, `_buildTraitSentence`).
 
-3. **The socket handler in `cairn.js` and the migrations in `migrations.js`**
-   — one 429-line listener that dispatches every cross-client message, and
-   the world migrations: the `phase` chain in `runWorldMigrations`, which the
-   GM's `ready` hook in `cairn.js` calls, and whose list is the one to read.
+3. **The socket listener in `cairn.js`, the player relays in
+   `player-relay.js`, and the migrations in `migrations.js`** — one 95-line
+   listener that dispatches every message on the system's socket channel and
+   answers only two of them in place (showTable and ownershipSync); the two
+   request-and-reply brokers, `handlePileQuery` and `handleChoiceQuery`, ride
+   core's `User#query` through `CONFIG.queries` instead. Behind the listener,
+   the privilege boundary a player's Create PC, Kettlewright import and
+   background grants cross, where every check those requests meet sits
+   (`handleRelaySocket`, 357 lines, most of what was a 432-line listener until
+   2026-12-15, and `handleGrantActors`, 129); and the world migrations: the
+   `phase` chain in `runWorldMigrations`, which the GM's `ready` hook in
+   `cairn.js` calls, and whose list is the one to read.
    Most record a done-marker setting and run once;
    `migrateIconsToSvg`, `migrateScrollsToSpellbooks` and `removeGrantNotes`
    keep none and re-check on every GM load, finding nothing left to change.

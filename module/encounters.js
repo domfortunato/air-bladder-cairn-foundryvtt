@@ -422,7 +422,7 @@ const spawnTokens = async (actor, count, start) => {
  *  The spent stamp lands only after the whole roll-import-mint loop, so this
  *  serializes a doubled click across that window; the finally in the handler
  *  releases it however the run exits. The encounter twin of pcGenerationInFlight
- *  (cairn.js). */
+ *  (player-relay.js). */
 const encounterSpawnInFlight = new Set();
 
 /**
