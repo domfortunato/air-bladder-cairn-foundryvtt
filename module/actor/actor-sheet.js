@@ -20,8 +20,8 @@ import { actorDisplayName, localizeNameDesc, sourceOf, t, itemNamespaces } from 
 import { dropItemToPile, isDroppedPile, buildWhereField, cleanDropNote, pileDisplayName, mayQueryWarden } from "../party-pile.js";
 import { FATIGUE_NAME, itemRowName, confirmBroken } from "../item/item.js";
 import { castFromGrimoire, castScroll, castSpellbook, grimoiresOn, pagesOfGrimoire, transmuteToPage,
-  groupPagesUnderBooks } from "../grimoire.js";
-import { grimoiresEnabled } from "../glog.js";
+  groupPagesUnderBooks, bookCastable, scrollCastable } from "../grimoire.js";
+import { glogEnabled, grimoiresEnabled } from "../glog.js";
 import { pickArt } from "../art-picker.js";
 import { placeRail, placeRailSoon } from "./tab-rail.js";
 
@@ -586,8 +586,10 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
           "systems/air-bladder/templates/parts/trait-grid.html",
           "systems/air-bladder/templates/parts/omen-row.html",
           // Page 1's frame pieces, shared by every actor sheet since
-          // 2026-11-20 (each sheet in the character sheet's format).
+          // 2026-11-20 (each sheet in the character sheet's format); the
+          // portrait since 2026-12-15.
           "systems/air-bladder/templates/parts/status-banners.html",
+          "systems/air-bladder/templates/parts/portrait-wrap.html",
           // Pronouns and Age under the name: the character's and, since
           // 2026-11-20, a person npc's.
           "systems/air-bladder/templates/parts/identity-bio-line.html",
@@ -1207,124 +1209,9 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     const keeperDoc = worldActorByUuid(keeperLink);
     context.canDetach = game.user.isGM
       || (this.actor.isOwner && (keeperDoc ? keeperDoc.isOwner : true));
-    let items = this.actor.items.map((i) => ({
-      _id: i.id,
-      name: i.name,
-      type: i.type,
-      img: i.img,
-      sort: i.sort,
-      system: { ...i.system },
-    }));
-
-    // Alphabetical must be alphabetical in the language the eye reads (review
-    // #9): sorting on stored English and translating afterwards rendered the
-    // list shuffled for any other language. `_sortItemsForDisplay` sorts on the
-    // name each row shows (`itemRowName`, Fatigue's UI label included) and is
-    // the SAME helper the printed page uses, so the two cannot drift; the
-    // stored names stay English and every identity test still uses them.
-    items = this._sortItemsForDisplay(items, this._itemNamespaces().nameNs);
-
-    // Display-only content localization: translate inventory item names/descriptions
-    // into the active language for rendering only. These are plain data copies (not
-    // the stored documents, which stay English), so name-matching elsewhere is
-    // unaffected. A no-op in an English world (overlay null); a miss shows English.
-    // The description comes from `localizeNameDesc`, the name from `itemRowName`
-    // (item.js), the one rule for a row's name, Fatigue's label included.
-    const itemNs = this._itemNamespaces();
-    context.items = items.map((i) => ({ ...localizeNameDesc(i, itemNs), name: itemRowName(i, itemNs.nameNs) }));
-
-    // The Grimoire's inventory affordances (GLOG Magic, rebuilt on an ITEM
-    // 2026-08-09). Character-only: the transmute and the cast belong to the
-    // book's carrier, and a pile holding a recovered book offers neither.
-    // Everything here is display annotation on the context copies — the
-    // ENFORCEMENT lives in the handlers and CairnItem, which re-derive it.
-    if (this.actor.type === "character") {
-      // A SCROLL casts with no book at all — the hack's rule ("they work
-      // exactly the same as spells recorded in your Grimoire"), gated on the
-      // GLOG rules setting, spent scrolls and bound pages excluded. The
-      // control is the affordance; castScroll re-derives every guard.
-      const glog = game.settings.get(SETTINGS_NS, "enable-glog-magic");
-      if (glog) {
-        context.items = context.items.map((i) =>
-          i.type === "spellbook" && i.system.scroll && !i.system.bound && !i.system.broken
-            && (i.system.uses?.value ?? 0) > 0
-            ? { ...i, system: { ...i.system, canCastScroll: true } } : i);
-      }
-      // GLOG WITHOUT GRIMOIRES (2026-11-20): a spellbook stays a book and casts
-      // from its own row with Magic Dice; nothing is spent. castSpellbook
-      // re-derives every guard.
-      const grimoires = grimoiresEnabled();
-      if (glog && !grimoires) {
-        context.items = context.items.map((i) =>
-          i.type === "spellbook" && !i.system.scroll && !i.system.bound && !i.system.broken
-            ? { ...i, system: { ...i.system, canCastBook: true } } : i);
-      }
-      // The Grimoire's Cast and every Transmute are the hack's too (review #34
-      // finding 223; 2174792d's record: "Cast, scroll conversion and transmute
-      // all sit behind enable-glog-magic"), and since 2026-11-20 its GRIMOIRES
-      // option's. Magic Dice are a rule of this world only while the hack is
-      // on, and a transmute binds a book for good.
-      const grimoire = grimoires ? grimoiresOn(this.actor)[0] : null;
-      if (grimoire) {
-        const bound = pagesOfGrimoire(this.actor, grimoire);
-        const pageCount = bound.length;
-        // A broken Grimoire takes no new page (review #35): Transmute binds
-        // for good, into a book that casts nothing.
-        const hasRoom = pageCount < (grimoire.system.grimoirePages ?? 0) && !grimoire.system.broken;
-        // Cast needs a page that is not broken (castFromGrimoire's picker).
-        const castable = bound.some((p) => !p.system.broken);
-        context.items = context.items.map((i) => {
-          // A broken book or Grimoire gives no benefit (2026-11-20).
-          if (i.type === "spellbook" && !i.system.bound) {
-            return { ...i, system: { ...i.system, canTransmute: hasRoom && !i.system.broken } };
-          }
-          if (i._id === grimoire.id) {
-            return { ...i, system: { ...i.system, canCast: castable && !i.system.broken } };
-          }
-          return i;
-        });
-      }
-      // BOTH HANDS (2026-11-21, user ruling; gear.js castRefusal): a Cast the
-      // rule would refuse (the book not equipped, or a shield or light
-      // equipped) is drawn greyed with why. Its press still runs, so the
-      // refusal says it in full ("Equip the … to cast from it").
-      context.items = context.items.map((i) => {
-        if (!(i.system.canCast || i.system.canCastScroll || i.system.canCastBook)) return i;
-        const why = castRefusal(this.actor, this.actor.items.get(i._id));
-        if (!why) return i;
-        const tip = game.i18n.localize(why.key === "CAIRN.Notify.CastNotEquipped" ? "CAIRN.CastEquipFirst" : why.key);
-        return { ...i, system: { ...i.system, castBlocked: tip } };
-      });
-      // THE SHIELD HACKS (2026-11-20), display annotation on the copies; the
-      // gate is #attackWeapon, which the roll handlers re-ask. A held shield
-      // under "Shields are d4 weapons" gets its derived d4 as the row's die
-      // (shieldDamage: never written). Under "Hands full" every other roller
-      // is drawn disabled, with the note as its tooltip (rollBlocked).
-      if (shieldWeaponHack() || handsFullHack()) {
-        context.items = context.items.map((i) => {
-          const doc = this.actor.items.get(i._id);
-          if (!doc) return i;
-          let system = i.system;
-          const d4 = !system.damageFormula && shieldDamage(doc);
-          if (d4) system = { ...system, damageFormula: d4 };
-          if (system.equipped && system.damageFormula && handsBlock(doc)) system = { ...system, rollBlocked: true };
-          return system === i.system ? i : { ...i, system };
-        });
-      }
-    }
-
-    // Pages render GROUPED UNDER THEIR OWN BOOK: pull each book's pages out of
-    // the alphabetical list and re-insert them (still alphabetical among
-    // themselves) right after that book's row. Display order only — the stored
-    // documents and their `sort` values are untouched.
-    //
-    // Runs for ANY actor, unlike the affordances above: the transmute and the
-    // cast belong to the book's carrier, but a pile holding two recovered
-    // libraries used to list six pages in one alphabetical run with nothing
-    // saying which book each was from (issue #17's display half). An UNCLAIMED
-    // page — legacy and unkeyed, on an actor holding more than one book — stays
-    // exactly where the sort put it rather than being filed under a guess.
-    context.items = groupPagesUnderBooks(this.actor, context.items, (i) => i._id);
+    // The inventory tab's rows: copies of the items, sorted, localized,
+    // annotated with what each row may draw and grouped, in one place.
+    context.items = this.#inventoryRows();
 
     // The NAME INPUT's display half (2026-08-04, ruled by the user alongside
     // the item-sheet fix). It reads through `actorDisplayName`
@@ -1403,6 +1290,150 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // held. Reversed 2026-10-03 (user) — Deprived is a box a person ticks, and
     // nothing locks it.
     return context;
+  }
+
+  /**
+   * The inventory tab's rows, in the order it draws them: plain data copies of
+   * the actor's items, never the documents. Sorted and localized for the eye,
+   * then, on a character, annotated with what each row may draw
+   * (#annotateRow), then each Grimoire's pages filed under it.
+   *
+   * Everything here is DISPLAY annotation on the copies; the ENFORCEMENT lives
+   * in what a press reaches, which re-derives it: the casts and Transmute in
+   * grimoire.js (castScroll, castSpellbook, castFromGrimoire, transmuteToPage),
+   * #attackWeapon for the shield's d4 and a blocked roll, and CairnItem. A
+   * row's `system` is a SHALLOW copy, so its nested objects (`uses`) are still
+   * the document's own: an annotation only ever sets a top-level key.
+   * @returns {object[]}
+   */
+  #inventoryRows() {
+    const itemNs = this._itemNamespaces();
+    const items = this.actor.items.map((i) => ({
+      _id: i.id,
+      name: i.name,
+      type: i.type,
+      img: i.img,
+      sort: i.sort,
+      system: { ...i.system },
+    }));
+
+    // Alphabetical must be alphabetical in the language the eye reads (review
+    // #9): sorting on stored English and translating afterwards rendered the
+    // list shuffled for any other language. `_sortItemsForDisplay` sorts on the
+    // name each row shows (`itemRowName`, Fatigue's UI label included) and is
+    // the SAME helper the printed page uses, so the two cannot drift; the
+    // stored names stay English and every identity test still uses them.
+    const sorted = this._sortItemsForDisplay(items, itemNs.nameNs);
+
+    // Display-only content localization: translate inventory item names/descriptions
+    // into the active language for rendering only. These are plain data copies (not
+    // the stored documents, which stay English), so name-matching elsewhere is
+    // unaffected. A no-op in an English world (overlay null); a miss shows English.
+    // The description comes from `localizeNameDesc`, the name from `itemRowName`
+    // (item.js), the one rule for a row's name, Fatigue's label included.
+    let rows = sorted.map((i) => ({ ...localizeNameDesc(i, itemNs), name: itemRowName(i, itemNs.nameNs) }));
+
+    // The Grimoire's inventory affordances (GLOG Magic, rebuilt on an ITEM
+    // 2026-08-09), the casts and the shield hacks. Character-only: the
+    // transmute and the cast belong to the book's carrier, and a pile holding
+    // a recovered book offers neither. What every row's annotation reads is
+    // asked once per render, here.
+    if (this.actor.type === "character") {
+      const grimoires = grimoiresEnabled();
+      // The Grimoire's Cast and every Transmute are the hack's too (review #34
+      // finding 223; 2174792d's record: "Cast, scroll conversion and transmute
+      // all sit behind enable-glog-magic"), and since 2026-11-20 its GRIMOIRES
+      // option's. Magic Dice are a rule of this world only while the hack is
+      // on, and a transmute binds a book for good.
+      const grimoire = grimoires ? grimoiresOn(this.actor)[0] : null;
+      let hasRoom = false;
+      let castable = false;
+      if (grimoire) {
+        const bound = pagesOfGrimoire(this.actor, grimoire);
+        // A broken Grimoire takes no new page (review #35): Transmute binds
+        // for good, into a book that casts nothing.
+        hasRoom = bound.length < (grimoire.system.grimoirePages ?? 0) && !grimoire.system.broken;
+        // Cast needs a page that is not broken (castFromGrimoire's picker).
+        castable = bound.some((p) => !p.system.broken);
+      }
+      const facts = {
+        glog: glogEnabled(), grimoires, grimoire, hasRoom, castable,
+        shieldHacks: shieldWeaponHack() || handsFullHack(),
+      };
+      rows = rows.map((row) => this.#annotateRow(row, facts));
+    }
+
+    // Pages render GROUPED UNDER THEIR OWN BOOK: pull each book's pages out of
+    // the alphabetical list and re-insert them (still alphabetical among
+    // themselves) right after that book's row. Display order only — the stored
+    // documents and their `sort` values are untouched.
+    //
+    // Runs for ANY actor, unlike the affordances above: the transmute and the
+    // cast belong to the book's carrier, but a pile holding two recovered
+    // libraries used to list six pages in one alphabetical run with nothing
+    // saying which book each was from (issue #17's display half). An UNCLAIMED
+    // page — legacy and unkeyed, on an actor holding more than one book — stays
+    // exactly where the sort put it rather than being filed under a guess.
+    return groupPagesUnderBooks(this.actor, rows, (i) => i._id);
+  }
+
+  /**
+   * One character's inventory row with its annotations: a new row whose
+   * `system` is a copy of the old one's plus the keys the template reads
+   * (canCastScroll, canCastBook, canTransmute, canCast, castBlocked, the
+   * shield's damageFormula, rollBlocked), each a top-level key.
+   *
+   * Every step runs on every row, in this order, with no early return between
+   * them. castBlocked reads the three Cast flags the steps before it set: a
+   * scroll under Grimoires takes both canTransmute and canCastScroll, so a
+   * return after the Transmute step would leave its Cast drawn unblocked.
+   * rollBlocked reads damageFormula after a shield has been given its d4.
+   * Hands full never blocks a shield (handsBlock), so today that order
+   * changes nothing, but it's the order the rule reads in.
+   * @param {object} row    a localized row from #inventoryRows
+   * @param {object} facts  what #inventoryRows asked once for this render
+   * @returns {object}
+   */
+  #annotateRow(row, { glog, grimoires, grimoire, hasRoom, castable, shieldHacks }) {
+    const doc = this.actor.items.get(row._id);
+    const system = { ...row.system };
+    // A SCROLL casts with no book at all — the hack's rule ("they work
+    // exactly the same as spells recorded in your Grimoire"), gated on the
+    // GLOG rules setting, spent scrolls and bound pages excluded. The
+    // control is the affordance; castScroll re-derives every guard, and it
+    // asks the same scrollCastable. The charge is this row's own test:
+    // castScroll tells a spent scroll why rather than refusing it silently.
+    if (glog && scrollCastable(row) && (system.uses?.value ?? 0) > 0) system.canCastScroll = true;
+    // GLOG WITHOUT GRIMOIRES (2026-11-20): a spellbook stays a book and casts
+    // from its own row with Magic Dice; nothing is spent. castSpellbook
+    // re-derives every guard, through the same bookCastable.
+    if (glog && !grimoires && bookCastable(row)) system.canCastBook = true;
+    // The Grimoire's Transmute and Cast. A broken book or Grimoire gives no
+    // benefit (2026-11-20). An unbound spellbook is never the Grimoire
+    // (that's an `item`), so the two never both apply.
+    if (grimoire) {
+      if (row.type === "spellbook" && !system.bound) system.canTransmute = hasRoom && !system.broken;
+      else if (row._id === grimoire.id) system.canCast = castable && !system.broken;
+    }
+    // BOTH HANDS (2026-11-21, user ruling; gear.js castRefusal): a Cast the
+    // rule would refuse (the book not equipped, or a shield or light
+    // equipped) is drawn greyed with why. Its press still runs, so the
+    // refusal says it in full ("Equip the … to cast from it").
+    if (system.canCast || system.canCastScroll || system.canCastBook) {
+      const why = castRefusal(this.actor, doc);
+      if (why) system.castBlocked = game.i18n.localize(why.key === "CAIRN.Notify.CastNotEquipped" ? "CAIRN.CastEquipFirst" : why.key);
+    }
+    // THE SHIELD HACKS (2026-11-20); the gate is #attackWeapon, which the
+    // roll handlers re-ask. A held shield under "Shields are d4 weapons" gets
+    // its derived d4 as the row's die (shieldDamage: never written). Under
+    // "Hands full" every other roller is drawn disabled, with the note as its
+    // tooltip (rollBlocked).
+    if (shieldHacks && doc) {
+      const d4 = !system.damageFormula && shieldDamage(doc);
+      if (d4) system.damageFormula = d4;
+      if (system.equipped && system.damageFormula && handsBlock(doc)) system.rollBlocked = true;
+    }
+    return { ...row, system };
   }
 
   /**
@@ -4703,29 +4734,29 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    * The Cast control on the Grimoire's row. Everything real — the page picker,
    * the dice cap, the roll, both cards — lives in module/grimoire.js; the
    * guards re-derive there, so a stale row control cannot cast from a book
-   * that has left or emptied.
+   * that has left, emptied or been marked Broken (castFromGrimoire refuses a
+   * broken Grimoire silently, before any window opens).
    * @this {CairnActorSheet}
    */
   static async #onGrimoireCast(event) {
     event.preventDefault();
-    // A broken Grimoire casts nothing (2026-11-20), whatever a stale row offered.
-    if (grimoiresOn(this.actor)[0]?.system?.broken) return;
     await castFromGrimoire(this.actor, { windowId: this.window?.windowId });
   }
 
   /**
    * The Cast control on an unspent spellscroll's row — no Grimoire required
    * (the hack: a scroll works exactly like a recorded spell, destroyed after
-   * its single use). All guards re-derive in module/grimoire.js.
+   * its single use). All guards re-derive in module/grimoire.js. A broken
+   * scroll gives no benefit (2026-11-20): its row offers no Cast, and a stale
+   * sheet's click casts nothing, because castScroll refuses it silently
+   * before any window or warning.
    * @this {CairnActorSheet}
    */
   static async #onScrollCast(event, target) {
     event.preventDefault();
     const row = CairnActorSheet.#row(target);
     const item = this.actor.getOwnedItem(row?.dataset.itemId);
-    // A broken scroll gives no benefit (2026-11-20): the row offers no Cast,
-    // and a stale sheet's click casts nothing.
-    if (item && !item.system.broken) await castScroll(this.actor, item, { windowId: this.window?.windowId });
+    if (item) await castScroll(this.actor, item, { windowId: this.window?.windowId });
   }
 
   /**

@@ -25,7 +25,7 @@ export const FATIGUE_NAME = "Fatigue";
  * overlay under its owner's name namespace (`itemNamespaces`).
  *
  * ONE rule for the four surfaces that name an item the way its owner's row
- * does, so they can't drift: the inventory row (`_prepareContext`), the order
+ * does, so they can't drift: the inventory row (`#inventoryRows`), the order
  * the rows sort in (`_sortItemsForDisplay`, review #9: alphabetical in the
  * language the eye reads), the printed row (`#fillPrintPage`, review #12:
  * print hard-coded item.name, so a Spanish player's Fatigue printed "Fatigue"

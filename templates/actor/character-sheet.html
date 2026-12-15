@@ -11,10 +11,10 @@
       #onEditTraits). Same fields, same buttons,
       same rules: every control kept its class, name, id and data-action, so
       the handlers in actor-sheet.js are untouched. Since 2026-11-20 every
-      other actor sheet takes this format (npc-sheet.html): the banners, page
-      1's stat block, its slot line and the footer are partials both render
-      (parts/status-banners.html, stat-block.html, slots-line.html,
-      compat-footer.html). --}}
+      other actor sheet takes this format (npc-sheet.html): the banners, the
+      portrait, page 1's stat block, its slot line and the footer are
+      partials both render (parts/status-banners.html, portrait-wrap.html,
+      stat-block.html, slots-line.html, compat-footer.html). --}}
     {{#if limitedView}}
     {{!-- LIMITED view (review #22, user ruling 2026-09-02): the npc sheet's
           2026-08-21 wall, extended to characters. LIMITED used to open the FULL
@@ -39,22 +39,10 @@
             <div class="tab cairn-page cairn-page-character {{tabs.character.cssClass}}" data-group="primary" data-tab="character">
                 <div class="cairn-head">
                     <!-- Portrait: click to pick from the shipped gallery, d20 to re-roll one -->
-                    <div class="portrait-wrap">
-                        <img class="portrait" src="{{actor.img}}" data-action="editPortrait" title="{{ localize 'CAIRN.ChoosePortrait' }}" />
-                        {{#if generationEnabled}}
-                        {{!-- Creation dice and pickers carry data-tooltip (bare i18n KEY,
-                              core-styled — the Age die's ruled look, 2026-09-01) rather
-                              than native title=. Non-creation titles on this sheet stay
-                              native on purpose. aria-label rides beside every one (review
-                              #21): a bare key is nothing to a screen reader, and core
-                              itself pairs the two (dialog.mjs:238-241) — localized TEXT,
-                              because core never localizes aria-label. --}}
-                        <a class="portrait-roll" data-action="rollPortrait" data-tooltip="CAIRN.RollPortrait" aria-label="{{ localize 'CAIRN.RollPortrait' }}"><i class="fas fa-dice-d20"></i></a>
-                        {{!-- The list button IS the portrait click, said out loud: same
-                              editPortrait action, one behavior with two affordances. --}}
-                        <a class="portrait-pick" data-action="editPortrait" data-tooltip="CAIRN.ChoosePortrait" aria-label="{{ localize 'CAIRN.ChoosePortrait' }}"><i class="fas fa-list-ul"></i></a>
-                        {{/if}}
-                    </div>
+                    {{!-- One partial with the npc sheet's head (2026-12-15). It
+                          carries the note on why creation dice wear data-tooltip
+                          and aria-label, which every die below follows too. --}}
+                    {{> "systems/air-bladder/templates/parts/portrait-wrap.html"}}
                     <!-- Name and background -->
                     <div class="character-sheet-section-name cairn-identity">
                         <div class="name-line">
@@ -84,24 +72,21 @@
                             <label class="background-label" for="{{@root.idp}}-{{#if hasGeneratedBackground}}background-name{{else}}system.background{{/if}}">{{ localize 'CAIRN.Background' }}</label>
                             {{#if hasGeneratedBackground}}
                             <input class="background-name background-field" type="text" id="{{@root.idp}}-background-name" value="{{backgroundName}}"{{#if generationEnabled}} data-action="pickBackground"{{else}} readonly{{/if}} />
-                            {{#if generationEnabled}}
-                            <a class="background-roll" data-action="rollBackground" data-tooltip="CAIRN.RollBackground" aria-label="{{ localize 'CAIRN.RollBackground' }}"><i class="fas fa-dice-d20"></i></a>
-                            <a class="background-pick" data-action="pickBackground" data-tooltip="CAIRN.ChangeBackground" aria-label="{{ localize 'CAIRN.ChangeBackground' }}"><i class="fas fa-list-ul"></i></a>
-                            {{/if}}
                             {{else}}
                             <input class="background-input background-field" type="text" name="system.background" id="{{@root.idp}}-system.background"
                                 value="{{system.background}}" placeholder="{{ localize 'CAIRN.Background' }}" />
-                            {{! The die and the picker belong on THIS branch too (2026-09-11).
+                            {{/if}}
+                            {{! The die and the picker follow EITHER box (2026-09-11), so they
+                                sit after the if/else rather than in one branch (2026-12-15).
                                 They used to hang off the generated branch alone, so a
                                 character with no background stored had a text box and no way
                                 to reach the table — and typing a name grants nothing, because
                                 the gear rides changeBackground. That was invisible while every
-                                character arrived generated; an EMPTY sheet is nothing but this
-                                branch, and picking a background is the whole point of it. }}
+                                character arrived generated; an EMPTY sheet is nothing but the
+                                text box, and picking a background is the whole point of it. }}
                             {{#if generationEnabled}}
                             <a class="background-roll" data-action="rollBackground" data-tooltip="CAIRN.RollBackground" aria-label="{{ localize 'CAIRN.RollBackground' }}"><i class="fas fa-dice-d20"></i></a>
                             <a class="background-pick" data-action="pickBackground" data-tooltip="CAIRN.ChangeBackground" aria-label="{{ localize 'CAIRN.ChangeBackground' }}"><i class="fas fa-list-ul"></i></a>
-                            {{/if}}
                             {{/if}}
                             {{#if system.contentSource}}
                             <span class="content-source-label">({{ localize 'CAIRN.Source' }} {{contentSourceLabel}})</span>

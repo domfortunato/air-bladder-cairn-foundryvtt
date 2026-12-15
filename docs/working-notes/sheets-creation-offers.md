@@ -276,10 +276,12 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   through `_wording`; `Hold…NoneNpc` until the Equip round);
   page 1's rail tab is the role's own string (`ROLE_PAGE`, an icon per role),
   Description and Notes in `NPC_RAIL`.
-- ONE mechanism: page 1's banners, stat block, slot line and footer are
-  partials both templates render (`parts/status-banners.html`,
-  `stat-block.html`, `slots-line.html`, `compat-footer.html`). The stat block's
-  differences are context, not copies: `showTraitSentence` (every person's),
+- ONE mechanism: page 1's banners, portrait, stat block, slot line and footer
+  are partials both templates render (`parts/status-banners.html`,
+  `portrait-wrap.html`, `stat-block.html`, `slots-line.html`,
+  `compat-footer.html`; the portrait since 2026-12-15, refactor survey
+  SHEETCTX-12, when the two sheets' copies were already the same markup). The
+  stat block's differences are context, not copies: `showTraitSentence` (every person's),
   `system.showGold` (a companion has no purse), `statMax` (the character's 18
   cap, absent on an npc), the shield badge's reason while none is carried
   (`shieldSwitch.tip`, through `_wording`, as the light's and the book's are).

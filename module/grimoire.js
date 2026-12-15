@@ -456,6 +456,31 @@ const reportCast = async (actor, spell, dice) => {
 };
 
 /**
+ * Can this spellbook cast from its own row (GLoG without Grimoires)? A plain
+ * book: a spellbook that isn't a scroll, isn't bound as a page and isn't
+ * Broken. castSpellbook refuses anything else without a word, and the sheet
+ * draws the row's Cast on the same answer. Takes a document or a row's plain
+ * copy of one.
+ * @param {Item|Object} item
+ * @returns {Boolean}
+ */
+export const bookCastable = (item) => item?.type === "spellbook"
+  && !item.system.scroll && !item.system.bound && !item.system.broken;
+
+/**
+ * Could this scroll cast, going by what it is: a spellbook marked as a
+ * scroll, not bound as a page and not Broken? castScroll refuses anything
+ * else without a word. Its charge isn't part of the test, because castScroll
+ * answers a spent scroll with ScrollSpent rather than silence; the sheet adds
+ * `uses > 0` itself before it draws the row's Cast. Takes a document or a
+ * row's plain copy of one.
+ * @param {Item|Object} item
+ * @returns {Boolean}
+ */
+export const scrollCastable = (item) => item?.type === "spellbook"
+  && !!item.system.scroll && !item.system.bound && !item.system.broken;
+
+/**
  * Cast from `actor`'s carried Grimoire: pick a bound page and a power
  * (1..min(4, free slots)), roll, and report — the resolved effect publicly,
  * the mechanics privately. Returns the public ChatMessage, or null when the
@@ -472,8 +497,9 @@ export const castFromGrimoire = async (actor, { windowId } = {}) => {
   // and its pages are not cast from it.
   if (!grimoiresEnabled()) return null;
   const book = grimoiresOn(actor)[0];
-  // A broken Grimoire casts nothing (2026-11-20). The sheet's Cast handler
-  // said so; this is the enforcement every caller shares (review #35).
+  // A broken Grimoire casts nothing (2026-11-20), whoever calls (review #35).
+  // This is the one check, silent like every refusal above it; the sheet's
+  // Cast handler doesn't keep a copy of its own.
   if (!book || book.system.broken) return null;
   // This book's pages, not every page on the actor. Identical on a character
   // (the one-book wall), and it is the wall that is doing that work — reading
@@ -526,8 +552,10 @@ export const castFromGrimoire = async (actor, { windowId } = {}) => {
 export const castScroll = async (actor, scroll, { windowId } = {}) => {
   if (actor?.type !== "character") return null;
   if (!game.settings.get(SETTINGS_NS, "enable-glog-magic")) return null;
-  // A broken scroll casts nothing (2026-11-20), whoever calls (review #35).
-  if (scroll?.type !== "spellbook" || !scroll.system.scroll || scroll.system.bound || scroll.system.broken) return null;
+  // A broken scroll casts nothing (2026-11-20), whoever calls (review #35):
+  // scrollCastable is the one check, and the sheet's Cast handler doesn't keep
+  // a copy of its own. A spent scroll is told why, below.
+  if (!scrollCastable(scroll)) return null;
   if ((scroll.system.uses?.value ?? 0) < 1) {
     ui.notifications.warn(game.i18n.localize("CAIRN.Notify.ScrollSpent"));
     return null;
@@ -652,7 +680,7 @@ const askMagicDice = ({ title, maxDice, windowId, pages }) => {
 export const castSpellbook = async (actor, book, { windowId } = {}) => {
   if (actor?.type !== "character") return null;
   if (!game.settings.get(SETTINGS_NS, "enable-glog-magic") || grimoiresEnabled()) return null;
-  if (book?.type !== "spellbook" || book.system.scroll || book.system.bound || book.system.broken) return null;
+  if (!bookCastable(book)) return null;
   const maxDice = diceFor(actor);
   if (maxDice < 1) return null;
   if (refusedForHands(actor, book)) return null;

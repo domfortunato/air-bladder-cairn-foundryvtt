@@ -1,0 +1,24 @@
+{{!-- The portrait at the head of page 1, on every actor sheet (lifted out of
+      character-sheet.html and npc-sheet.html 2026-12-15, refactor survey
+      SHEETCTX-12): the two copies were the same markup, and one partial keeps
+      them that way. A click on the picture opens the gallery (`editPortrait`;
+      without that attribute the image was inert, since ApplicationV2
+      dispatches clicks only through the actions map). Each sheet keeps its
+      own HTML comment above the include. --}}
+                    <div class="portrait-wrap">
+                        <img class="portrait" src="{{actor.img}}" data-action="editPortrait" title="{{ localize 'CAIRN.ChoosePortrait' }}" />
+                        {{#if generationEnabled}}
+                        {{!-- Creation dice and pickers carry data-tooltip (bare i18n KEY,
+                              core-styled — the Age die's ruled look, 2026-09-01) rather
+                              than native title=, on every sheet. Non-creation titles stay
+                              native on purpose. aria-label rides beside every one (review
+                              #21): a bare key is nothing to a screen reader, and core
+                              itself pairs the two (dialog.mjs:238-241) — localized TEXT,
+                              because core never localizes aria-label. --}}
+                        <a class="portrait-roll" data-action="rollPortrait" data-tooltip="CAIRN.RollPortrait" aria-label="{{ localize 'CAIRN.RollPortrait' }}"><i class="fas fa-dice-d20"></i></a>
+                        {{!-- The list button IS the portrait click, said out loud: same
+                              editPortrait action, one behavior with two affordances (the
+                              head's CSS seats the die left of it). --}}
+                        <a class="portrait-pick" data-action="editPortrait" data-tooltip="CAIRN.ChoosePortrait" aria-label="{{ localize 'CAIRN.ChoosePortrait' }}"><i class="fas fa-list-ul"></i></a>
+                        {{/if}}
+                    </div>

@@ -47,7 +47,7 @@ and a set of feature files that mostly do not know about each other.
 | `module/`, code lines | **~18,900** |
 | Comment and blank share | **~58%** |
 | JavaScript files | 44 |
-| Handlebars templates | 33 files, ~3,900 lines |
+| Handlebars templates | 34 files, ~3,900 lines |
 | Stylesheet | 1 file, ~6,000 lines |
 | Compendium source documents | ~1,140 YAML files across 29 packs |
 | Interface translations | 7 languages, plus 1 content overlay |
@@ -200,7 +200,7 @@ Six things carry roughly half the logic, and nothing routes around them.
    where Foundry's document model has to be understood properly rather than
    worked around.
 
-5. **`module/actor/actor-sheet.js` — the actor sheet.** 2,736 code lines,
+5. **`module/actor/actor-sheet.js` — the actor sheet.** 2,726 code lines,
    about 15% of all the logic in the system, in one class, and since
    2026-11-20 the one sheet every actor type and role opens in. It is the
    largest single thing to learn and the one most changes touch.
@@ -288,10 +288,12 @@ the hardest things here.
 1. **`_prepareContext` in `actor/actor-sheet.js`** — the sheet's whole context
    object, re-run on *every* committed keystroke because `submitOnChange` is
    on. That is why the pack-document cache exists near the top of the same
-   file: without it, every keystroke would re-read compendium packs. About 310
-   lines of its own; it hands each sheet type's part to
-   `_prepareCharacterContext` or `_prepareNpcContext` (about 190 and 230
-   lines), which share `_computeStatContext` and `_prepareBiographyContext`.
+   file: without it, every keystroke would re-read compendium packs. About 195
+   lines of its own. It leaves the inventory rows to `#inventoryRows` (about 70
+   lines, with `#annotateRow` annotating each character's row) and hands each
+   sheet type's part to `_prepareCharacterContext` or `_prepareNpcContext`
+   (about 190 and 230 lines), which share `_computeStatContext` and
+   `_prepareBiographyContext`.
 
 2. **`#fillPrintPage` in `actor/actor-sheet.js`** — about 365 lines that write
    a whole document into a browser window its caller opened. Self-contained, and

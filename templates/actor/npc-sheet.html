@@ -43,21 +43,9 @@
                          a random one. `editPortrait` is what opens it; without that attribute
                          the image was inert, since ApplicationV2 dispatches clicks only through
                          the actions map. -->
-                    <div class="portrait-wrap">
-                        <img class="portrait" src="{{actor.img}}" data-action="editPortrait" title="{{ localize 'CAIRN.ChoosePortrait' }}" />
-                        {{#if generationEnabled}}
-                        {{!-- Creation dice and pickers ride data-tooltip (bare i18n KEY,
-                              core-styled) since 2026-09-01 — one look with the character
-                              sheet's. Non-creation titles stay native. aria-label rides
-                              beside every one (review #21): localized TEXT, since core
-                              never localizes aria-label. --}}
-                        <a class="portrait-roll" data-action="rollPortrait" data-tooltip="CAIRN.RollPortrait" aria-label="{{ localize 'CAIRN.RollPortrait' }}"><i class="fas fa-dice-d20"></i></a>
-                        {{!-- The list button IS the portrait click, said out loud, as on
-                              the character's page 1 (2026-11-20: the same head, and the
-                              head's CSS seats the die left of it). --}}
-                        <a class="portrait-pick" data-action="editPortrait" data-tooltip="CAIRN.ChoosePortrait" aria-label="{{ localize 'CAIRN.ChoosePortrait' }}"><i class="fas fa-list-ul"></i></a>
-                        {{/if}}
-                    </div>
+                    {{!-- The character sheet's own partial (2026-12-15), as the
+                          head has been the character's since 2026-11-20. --}}
+                    {{> "systems/air-bladder/templates/parts/portrait-wrap.html"}}
                     <!-- Name, Role with Career / Background / Kind, Faction, the connection line, Day Rate -->
                     <div class="character-sheet-section-name cairn-identity">
                         <div class="name-line">

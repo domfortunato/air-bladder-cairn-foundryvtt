@@ -916,7 +916,7 @@ export const registerSettings = () => {
         await game.settings.set(SETTINGS_NS, "glog-converted", false);
       }
       // The per-scroll Cast control (canCastScroll, actor-sheet.js) is read
-      // live in _prepareContext but only takes effect on the NEXT render.
+      // live in #inventoryRows but only takes effect on the NEXT render.
       // Turning the setting OFF converts nothing, so no document update fires
       // and without this fan an open sheet keeps its now-dead Cast controls
       // until an unrelated redraw (the review #13 rule that rerenderActorSheets
