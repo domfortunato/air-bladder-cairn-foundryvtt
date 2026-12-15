@@ -2020,11 +2020,10 @@ export const generate2eCharacter = async (chosenBg = null) => {
   // A chosen background (from a picker / persisted across regenerate) is used
   // as-is; otherwise pick at random. Everything else derives from it.
   const bg = chosenBg ?? backgrounds[Math.floor(Math.random() * backgrounds.length)];
-  // Blank names are skipped (review #34 finding 63): the authoring form's Add
-  // name appends "", and an Actor's name may not be blank, so a background
-  // holding ["Ada", ""] failed core's validation about half the time and
-  // created no character at all. The sheet's name die already guards this.
-  const names = (bg.system.names ?? []).map((n) => String(n ?? "").trim()).filter(Boolean);
+  // Blank names are skipped (review #34 finding 63, see backgroundNames, the
+  // one reader the name die, the checklist and the name picker share). With no
+  // name left, the background's own name stands in.
+  const names = backgroundNames(bg);
   const name = names.length ? names[Math.floor(Math.random() * names.length)] : bg.name;
 
   // Starting gear: resolve each reference against the shipped pool, tag it
@@ -3667,6 +3666,65 @@ const replaceFailedCareerKeepsake = async (actor, careerName, { handBuilt = isHa
 };
 
 /**
+ * The items a background swap or a gear re-deal takes away: everything the
+ * background put there, and nothing else. Returns their ids and writes
+ * nothing, tagged grants first in inventory order, then legacy matches in ref
+ * order. Shared by changeBackground and redealBackgroundGear; each keeps its
+ * own background lookup, its own delete and its own order of writes.
+ *
+ * Tagged grants go by the grant tag, both background sources (mundane grants
+ * are tagged too since 2026-09-02, see tagBackgroundGear). With `questions`,
+ * question-granted items (`question:*`) go as well, but they never count
+ * toward a startingGear ref below: a question-granted item of the same name is
+ * a different grant. Only changeBackground asks for them, because a swap
+ * re-deals the questions and a gear re-deal doesn't.
+ *
+ * LEGACY untagged starting gear is matched by `refsBg`'s reference names, one
+ * item apiece, but only for refs no tagged claim already satisfied, or the
+ * fallback eats a player's bought copy of a granted Rations (review #21
+ * finding 2). The name-match exists for characters made before grants were
+ * tagged.
+ *
+ * `legacy: false` skips the matcher. changeBackground passes it on a
+ * hand-built sheet (review #34 finding 61), whatever its `ignoreHandBuilt`
+ * says: a hand-built sheet was never handed an untagged grant (the flag is
+ * cleared before any grant lands), so every untagged item on it is the
+ * owner's own transcription, and the matcher was deleting one per
+ * old-background ref, silently, with nothing granted back. It's named for what
+ * it does, not `handBuilt`, so no caller hands it the after-`ignoreHandBuilt`
+ * value by mistake. redealBackgroundGear clears the mark before it asks, so
+ * the matcher always runs there, even on a sheet that was hand-built when the
+ * box was ticked. Nobody has ruled whether it should; until then each keeps
+ * what it did.
+ * @param {CairnActor} actor
+ * @param {CairnItem|null} refsBg  the background whose startingGear refs the legacy matcher reads
+ * @param {{questions?: Boolean, legacy?: Boolean}} [options]
+ * @returns {String[]}  the ids to delete
+ */
+const backgroundClaimIds = (actor, refsBg, { questions = false, legacy = true } = {}) => {
+  const toDelete = [];
+  const claimed = new Set();
+  const claimedNames = new Map();
+  for (const i of actor.items) {
+    const src = String(i.getFlag(FLAG_SCOPE, "grantSource") ?? "");
+    const fromBackground = BG_GRANT_SOURCES.includes(src);
+    if (fromBackground || (questions && src.startsWith("question:"))) {
+      claimed.add(i.id); toDelete.push(i.id);
+      if (fromBackground) claimedNames.set(i.name, (claimedNames.get(i.name) ?? 0) + 1);
+    }
+  }
+  for (const g of legacy ? (refsBg?.system?.startingGear ?? []) : []) {
+    const n = claimedNames.get(g.name) ?? 0;
+    if (n > 0) { claimedNames.set(g.name, n - 1); continue; }
+    const hit = actor.items.find(
+      (i) => !claimed.has(i.id) && !i.getFlag(FLAG_SCOPE, "grantSource") && i.name === g.name
+    );
+    if (hit) { claimed.add(hit.id); toDelete.push(hit.id); }
+  }
+  return toDelete;
+};
+
+/**
  * Swap a character's background WITHOUT re-rolling the character. Replaces the
  * background name/uuid, the gear it granted, its containers, and (2e) its two
  * questions and the gear those granted, adjusting coins for the question delta.
@@ -3720,40 +3778,12 @@ export const changeBackground = async (actor, newBg = null, { ignoreHandBuilt = 
     bg = from[Math.floor(Math.random() * from.length)];
   }
 
-  // Out with the old: everything the OLD background put there, and nothing else.
-  // Matched by the grant tag (both background sources — mundane grants are
-  // tagged too since 2026-09-02); LEGACY untagged starting gear is matched by
-  // the old background's reference names, one item apiece — but only for refs
-  // no tagged claim already satisfied, or the fallback eats a player's bought
-  // copy of a granted Rations (review #21 finding 2).
+  // Out with the old: everything the OLD background and its questions put
+  // there, and nothing else (backgroundClaimIds). The legacy name-matcher is
+  // off on a hand-built sheet, read here before the first write, and read off
+  // the sheet's own mark, never `ignoreHandBuilt` (review #34 finding 61).
   const oldBg = actor.system.backgroundUuid ? await fromUuid(actor.system.backgroundUuid) : null;
-  const toDelete = [];
-  const claimed = new Set();
-  const claimedNames = new Map();
-  for (const i of actor.items) {
-    const src = String(i.getFlag(FLAG_SCOPE, "grantSource") ?? "");
-    if (BG_GRANT_SOURCES.includes(src) || src.startsWith("question:")) {
-      claimed.add(i.id); toDelete.push(i.id);
-      // Only the background's own claims cover a startingGear ref below — a
-      // question-granted item of the same name is a different grant.
-      if (BG_GRANT_SOURCES.includes(src)) claimedNames.set(i.name, (claimedNames.get(i.name) ?? 0) + 1);
-    }
-  }
-  // NOT ON A HAND-BUILT SHEET (review #34 finding 61), whatever
-  // `ignoreHandBuilt` says. The name-matcher exists for characters made before
-  // grants were tagged; a hand-built sheet was never handed an untagged grant
-  // (the flag is cleared before any grant lands), so every untagged item on it
-  // is the owner's own transcription — and the matcher was deleting one per
-  // old-background ref, silently, with nothing granted back.
-  const legacyRefs = isHandBuilt(actor) ? [] : (oldBg?.system?.startingGear ?? []);
-  for (const g of legacyRefs) {
-    const n = claimedNames.get(g.name) ?? 0;
-    if (n > 0) { claimedNames.set(g.name, n - 1); continue; }
-    const hit = actor.items.find(
-      (i) => !claimed.has(i.id) && !i.getFlag(FLAG_SCOPE, "grantSource") && i.name === g.name
-    );
-    if (hit) { claimed.add(hit.id); toDelete.push(hit.id); }
-  }
+  const toDelete = backgroundClaimIds(actor, oldBg, { questions: true, legacy: !isHandBuilt(actor) });
   // abNoStatusCard on every write in this swap (and in the generators below):
   // a background change is MACHINERY, and the change log defines "manual" as
   // an operation without the flag — without it a swap floods the ledger with a
@@ -3871,8 +3901,9 @@ export const changeBackground = async (actor, newBg = null, { ignoreHandBuilt = 
 
 /**
  * The background document this actor's stored identity points at — by uuid,
- * with regenerateActor's by-name fallback for a Barebones character generated
- * before uuids were stored.
+ * with a by-name fallback for a Barebones character generated before uuids
+ * were stored. The one lookup for regenerateActor, redealBackgroundGear,
+ * rerollAllBonds and the Roll Character checklist's rows (_promptRerollParts).
  * @param {CairnActor} actor
  * @returns {Promise<CairnItem|null>}
  */
@@ -3890,15 +3921,17 @@ export const resolveActorBackground = async (actor) => {
  * only while its Background parent is unchecked (a checked Background goes
  * through changeBackground, which re-deals gear as part of the swap).
  *
- * The delete matches changeBackground's out-with-the-old block: both
- * background grant tags — a chip-less Torch carries "background-mundane"
- * since 2026-09-02, see tagBackgroundGear — plus LEGACY untagged items
- * matching the background's reference names one apiece, for refs no tagged
- * claim already satisfied. Questions, bonds and the Barebones equipment kit
- * are other functions' business and other tags: the PC kit is
- * BAREBONES_KIT_SOURCE, re-dealt by redealBarebonesKit straight after this when
- * the dialog's Starting gear box is ticked. Untagged gear is never touched here
- * beyond the legacy name match.
+ * The delete is backgroundClaimIds, the claim set changeBackground takes
+ * too, minus the question grants: both background grant tags — a chip-less
+ * Torch carries "background-mundane" since 2026-09-02, see tagBackgroundGear —
+ * plus LEGACY untagged items matching the background's reference names one
+ * apiece, for refs no tagged claim already satisfied. Unlike
+ * changeBackground's, the name-match runs even on a sheet that was
+ * hand-built, because the mark is cleared first. Questions, bonds and the
+ * Barebones equipment kit are other functions' business and other tags: the
+ * PC kit is BAREBONES_KIT_SOURCE, re-dealt by redealBarebonesKit straight
+ * after this when the dialog's Starting gear box is ticked. Untagged gear is
+ * never touched here beyond the legacy name match.
  * @param {CairnActor} actor
  * @returns {Promise<Boolean>} false when the background is gone
  */
@@ -3922,26 +3955,9 @@ export const redealBackgroundGear = async (actor) => {
   // Background box does.
   await clearHandBuilt(actor);
 
-  const toDelete = [];
-  const claimed = new Set();
-  const claimedNames = new Map();
-  for (const i of actor.items) {
-    if (BG_GRANT_SOURCES.includes(String(i.getFlag(FLAG_SCOPE, "grantSource") ?? ""))) {
-      claimed.add(i.id); toDelete.push(i.id);
-      claimedNames.set(i.name, (claimedNames.get(i.name) ?? 0) + 1);
-    }
-  }
-  for (const g of bg.system.startingGear ?? []) {
-    // A ref the tag sweep already owns takes no legacy fallback — the
-    // name-match exists for pre-tagging characters only, and running it past
-    // a tagged claim is what ate a player's bought copy (review #21).
-    const n = claimedNames.get(g.name) ?? 0;
-    if (n > 0) { claimedNames.set(g.name, n - 1); continue; }
-    const hit = actor.items.find(
-      (i) => !claimed.has(i.id) && !i.getFlag(FLAG_SCOPE, "grantSource") && i.name === g.name
-    );
-    if (hit) { claimed.add(hit.id); toDelete.push(hit.id); }
-  }
+  // No question grants (not this box's), and the legacy matcher on, as it has
+  // always been here: see backgroundClaimIds.
+  const toDelete = backgroundClaimIds(actor, bg, { legacy: true });
   if (toDelete.length) await actor.deleteEmbeddedDocuments("Item", toDelete, { render: false, abNoStatusCard: true });
 
   // In with the new — resolveStartingGear, weapons/armor equipped (equipIfArms),
@@ -4488,11 +4504,9 @@ export const regenerateActor = async (actor) => {
   // A whole new character is a ROLLED one, whatever this sheet used to be.
   // (Nothing below reads the mark; clearing it is the point, not an ordering.)
   await clearHandBuilt(actor);
-  let bg = actor.system.backgroundUuid ? await fromUuid(actor.system.backgroundUuid) : null;
-  // A Barebones character made before backgrounds had uuids is keyed by name.
-  if (!bg && actor.system.contentSource === "barebones") {
-    bg = await getBarebonesBackgroundByName(actor.system.background);
-  }
+  // By uuid, or by name for a Barebones character made before backgrounds had
+  // uuids (resolveActorBackground).
+  const bg = await resolveActorBackground(actor);
   const characterData = await generateCharacter(bg, actor.system.contentSource);
   const updated = await updateActorWithCharacter(actor, characterData);
   await postGenerationRolls(updated, characterData);
@@ -4589,6 +4603,41 @@ export const generateHireling = async () => {
   };
 };
 
+/**
+ * What a freshly generated or fully re-rolled npc resets: its defensive and
+ * status fields, and a person's purse. ONE set per kind, spread into a fresh
+ * `system` object by both halves of each generator — hirelingToActorData and
+ * regenerateHireling, npcToActorData and regenerateNpc, and
+ * monster-generator.js's monsterToActorData and regenerateMonster — so a field
+ * the create payload sets is one the full re-roll resets too. A whole new
+ * person or creature mustn't inherit the last one's state: before review #12,
+ * a regenerated npc kept the old one's armorOverride, gold, deprived and
+ * panicked, and a regenerated monster its armor.
+ *
+ * - `critical`: a fresh actor isn't critically wounded. The regenerate updates
+ *   pass abNoStatusCard, so clearing it there doesn't announce a
+ *   stabilization that never happened.
+ * - `armor`: a FLOOR the sheet honours (`_prepareCharacterData`), so leaving
+ *   it out staples the previous actor's protection to the new statblock. The
+ *   two person regenerates did leave it out until 2026-12-15, so a re-rolled
+ *   hireling or npc kept the last one's floor. A fresh npc's schema initial is
+ *   null already; the create payloads say so anyway.
+ * - `armorOverride`: Armor derives from the equipped gear; no manual override.
+ * - `gold`: a person starts with an empty purse. MONSTER_RESET has no `gold`,
+ *   so a regenerated monster keeps the purse it had, as it always has. Nobody
+ *   has ruled whether it should.
+ *
+ * Frozen, so a write into one throws instead of quietly changing the reset for
+ * every actor after it. Spread them, never pass one by reference: the values
+ * are primitives, so a spread copy shares nothing.
+ */
+export const PERSON_RESET = Object.freeze({
+  critical: false, armor: null, armorOverride: null, gold: 0, deprived: false, panicked: false,
+});
+export const MONSTER_RESET = Object.freeze({
+  critical: false, armor: null, armorOverride: null, deprived: false, panicked: false,
+});
+
 /** @returns {Object} Foundry create/update data for a generated hireling. */
 const hirelingToActorData = (h) => ({
   name: h.name || "NPC",
@@ -4611,11 +4660,7 @@ const hirelingToActorData = (h) => ({
     pronouns: h.pronouns ?? "",
     age: h.age ?? "",
     traits: h.traits ?? {},
-    gold: 0,
-    deprived: false,
-    panicked: false,
-    critical: false,
-    armorOverride: null,
+    ...PERSON_RESET,
   },
   items: h.items,
 });
@@ -4675,14 +4720,8 @@ export const regenerateHireling = async (actor) => {
       pronouns: h.pronouns,
       age: h.age,
       traits: h.traits,
-      critical: false,
-      // A whole new person resets the same defensive/status/wealth fields the
-      // create payload (hirelingToActorData) sets — omitting them left the OLD npc's
-      // armorOverride, gold, deprived and panicked on the regenerated one.
-      armorOverride: null,
-      gold: 0,
-      deprived: false,
-      panicked: false,
+      // The same reset the create payload (hirelingToActorData) sets.
+      ...PERSON_RESET,
     },
   }, {
     // Regenerating is REPLACING this person, not healing them: clearing
@@ -5058,11 +5097,7 @@ const npcToActorData = (n) => ({
     pronouns: n.pronouns ?? "",
     age: n.age ?? "",
     traits: n.traits ?? {},
-    gold: 0,
-    deprived: false,
-    panicked: false,
-    critical: false,
-    armorOverride: null,
+    ...PERSON_RESET,
   },
   // The Background's gear and the kit, or none for a Background with no
   // Barebones counterpart. Still stated rather than omitted, so an empty pack
@@ -5133,13 +5168,8 @@ export const regenerateNpc = async (actor) => {
       pronouns: n.pronouns,
       age: n.age,
       traits: n.traits,
-      critical: false,
-      // The same defensive/status/wealth reset regenerateHireling does: a whole
-      // new person must not inherit the last one's armorOverride or panic.
-      armorOverride: null,
-      gold: 0,
-      deprived: false,
-      panicked: false,
+      // The same reset the create payload (npcToActorData) and regenerateHireling set.
+      ...PERSON_RESET,
     },
   }, {
     // Regenerating is REPLACING this person, not healing them: clearing
@@ -5404,13 +5434,55 @@ export const promptPickOmen = async (current = "", { windowId } = {}) => {
 };
 
 /**
+ * A background's example names, ready to use: each one trimmed, and the blank
+ * ones dropped (review #34 finding 63). The authoring form's Add name appends
+ * "", and an Actor's name can't be blank, so a background holding ["Ada", ""]
+ * failed core's validation about half the time at generation and created no
+ * character at all. The sheet's name die and the Roll Character checklist read
+ * the raw list too, so a blank pick fell through to the spark table even with
+ * "Ada" on offer, and the name picker listed an empty row. ONE reader for all
+ * four: generation (generate2eCharacter, which falls back to the background's
+ * own name), the die and the checklist (both through rollCharacterName), and
+ * the picker's rows (promptPickName).
+ * @param {CairnItem|null} bg
+ * @returns {String[]}
+ */
+export const backgroundNames = (bg) =>
+  (bg?.system?.names ?? []).map((n) => String(n ?? "").trim()).filter(Boolean);
+
+/**
+ * Roll a character's name off the sources the sheet's name die and the Roll
+ * Character checklist share: a 2e character's CURRENT background's example
+ * names (backgroundNames, read now, so the name suits a background that has
+ * changed since), else the Barebones spark table, else the name it already
+ * has. Returns the name and writes nothing: each caller keeps its own write
+ * (the die updates the actor, the checklist folds it into its batched update).
+ *
+ * The 2e test is the caller's, because the two callers don't agree on it. The
+ * die asks `contentSource === "2e"`, as promptPickName does; the checklist asks
+ * `contentSource !== "barebones"`, with a blank read as 2e. They part only on a
+ * blank or unknown contentSource, which no creation route writes, and until
+ * someone rules which is right, each keeps the test it had.
+ * @param {CairnActor} actor
+ * @param {{is2e?: Boolean}} [options]  defaults to the die's test
+ * @returns {Promise<String>}
+ */
+export const rollCharacterName = async (actor, { is2e = actor.system.contentSource === "2e" } = {}) => {
+  if (is2e && actor.system.backgroundUuid) {
+    const names = backgroundNames(await fromUuid(actor.system.backgroundUuid));
+    if (names.length) return names[Math.floor(Math.random() * names.length)];
+  }
+  return rollNameFromTable(CONFIG.Cairn?.barebonesGenerator?.name, actor.name);
+};
+
+/**
  * Pick a name off the same sources the name die rolls (2026-09-03, user ask):
- * a 2e background's own example names in LIST order (the book shows them as a
- * strip, and a short list needs no sort), else the Barebones spark table in
- * table order. Table rows ride t("table.result") like every table picker — a
- * name is a proper noun the overlay will simply never match, which costs
- * nothing. Returns a value, never applies: the sheet owns the rename, shared
- * with the die (the standing pickers rule above).
+ * a 2e background's own example names (backgroundNames) in LIST order (the
+ * book shows them as a strip, and a short list needs no sort), else the
+ * Barebones spark table in table order. Table rows ride t("table.result") like
+ * every table picker — a name is a proper noun the overlay will simply never
+ * match, which costs nothing. Returns a value, never applies: the sheet owns
+ * the rename, shared with the die (the standing pickers rule above).
  * @param {CairnActor} actor
  * @returns {Promise<{name:String}|{random:true}|false|null>} null = no source
  */
@@ -5418,7 +5490,7 @@ export const promptPickName = async (actor, { windowId } = {}) => {
   let rows = [];
   if (actor.system.contentSource === "2e" && actor.system.backgroundUuid) {
     const bg = await fromUuid(actor.system.backgroundUuid);
-    rows = (bg?.system?.names ?? []).map((n) => ({ value: n, label: n }));
+    rows = backgroundNames(bg).map((n) => ({ value: n, label: n }));
   }
   if (!rows.length) {
     // World first, like the die (rollNameFromTable) — one resolution for the

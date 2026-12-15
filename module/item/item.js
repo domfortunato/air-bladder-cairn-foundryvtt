@@ -363,8 +363,9 @@ export class CairnItem extends Item {
   /**
    * Hold a spellbook to the scroll invariant at write time, whichever path wrote
    * it: the sheet's Scroll box, generation, a drag-and-drop copy, an importer, or
-   * `Actor#createOwnedItem` (which rebuilds `system.weightless` from a top-level
-   * field, so it would hand back an un-petty scroll on its own).
+   * `Actor#createOwnedItem` (which writes `system.weightless` from the caller's
+   * `weightless`, top level first, so a scroll handed over without one would come
+   * back un-petty on its own).
    *
    * Written to the document rather than derived in `prepareData`, so the stored
    * data is true — a derived-only petty flag would be a lie to anything reading the

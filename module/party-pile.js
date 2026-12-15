@@ -586,8 +586,9 @@ const moveClaimedPileItem = async (actor, item, { announce = false, place = "", 
   if (!pile) return false;
   const name = item.name;
   const note = cleanDropNote(place);
-  // Dynamic, like the other edge into this module: grimoire.js sits above it
-  // in the graph and a static edge here could close a cycle around two helpers.
+  // Dynamic, like the other edges into this module. A static edge here closed
+  // a cycle while grimoire.js imported item/item.js (until 2026-12-15); it
+  // wouldn't now, and the dynamic import stays because it costs nothing here.
   const { grimoiresOn, pagesOfGrimoire } = await import("./grimoire.js");
   const pages = grimoiresOn(actor).some((g) => g.id === item.id) ? pagesOfGrimoire(actor, item) : [];
   const copies = [item, ...pages].map((doc, i) => {

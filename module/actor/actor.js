@@ -1316,9 +1316,17 @@ export class CairnActor extends Actor {
    *
    * Ordinary acquisition still refuses. The Create Item dialog is the caller
    * that keeps the guard.
+   *
+   * Petty (`weightless`) comes from either place: the dialog passes it at the
+   * top level, and a caller handing over an item's own data (the offer
+   * delivery, item-offer.js) carries it inside `system`. The top level wins
+   * when both are there.
    */
   async createOwnedItem(itemData, { ignoreCapacity = false, count = 1 } = {}) {
-    if (!ignoreCapacity && this.isEncumbered() && !itemData.weightless) {
+    // Read once, so the capacity check and the payload can't disagree about
+    // whether what's arriving is Petty.
+    const weightless = itemData.weightless ?? itemData.system?.weightless;
+    if (!ignoreCapacity && this.isEncumbered() && !weightless) {
       await ui.notifications.warn(
         game.i18n.localize("CAIRN.Notify.MaxSlotsOccupied")
       );
@@ -1329,7 +1337,7 @@ export class CairnActor extends Actor {
       img: itemData.img ?? iconForItem(itemData.type, itemData.name),
       // Merge, don't replace: a future caller passing a full system payload
       // (a weapon's damage, an armor value) would otherwise lose it.
-      system: { ...(itemData.system ?? {}), weightless: itemData.weightless },
+      system: { ...(itemData.system ?? {}), weightless },
     };
     // count > 1 mints N copies in ONE createEmbeddedDocuments and ONE owner
     // sync — the grimoire's Add-N-Fatigue button did N separate awaited creates,
@@ -1346,22 +1354,33 @@ export class CairnActor extends Actor {
     this._synchronizeOwnerSheets();
     // Returned since 2026-09-06: the offer delivery (item-offer.js) must
     // distinguish a landed create from a refusal before it confirms the
-    // hand-off to the giver. Void before that, so nothing else reads it.
+    // hand-off to the giver. `addFatigue` reads it too, to hand its caller
+    // the first copy.
     return created;
   }
 
   /**
-   * Take one Fatigue: the sheet's + and the Party page's Add Fatigue (2026-11-21)
-   * both come here, so there is one way in. NEVER refused for load — Fatigue is a
-   * cost the rules owe, so it is `ignoreCapacity` — but refused on a thing, which
-   * Fatigue never lands on by any route. The caller names the refusal and the
-   * over-capacity notice; this only answers what happened.
-   * @returns {Promise<Item|null>}  the Fatigue, or null on a thing
+   * Take Fatigue, one by default: the sheet's +, the Party page's Add Fatigue
+   * (2026-11-21), the crit card's take-a-Fatigue-instead (cairn.js) and the
+   * grimoire card's Add-N-Fatigue (grimoire.js, `count` N) all come here, so
+   * there is one way in. NEVER refused for load — Fatigue is a cost the rules
+   * owe, so it is `ignoreCapacity` — but refused on a thing, which Fatigue never
+   * lands on by any route, a crafted card naming one included. `count` copies
+   * go in ONE create (createOwnedItem's `count`). Any notice, the refusal or the
+   * over-capacity line, is the caller's to give; this only answers what happened.
+   *
+   * It calls `this.createOwnedItem`, not `createEmbeddedDocuments`:
+   * dev:enc-damage's control shadows that method on one actor, and every
+   * Fatigue that actor takes has to pass through the shadow.
+   * @param {object} [options]
+   * @param {number} [options.count=1]  how many Fatigue to take
+   * @returns {Promise<Item|null>}  the first Fatigue made, or null when none was
+   *   (a thing)
    */
-  async addFatigue() {
+  async addFatigue({ count = 1 } = {}) {
     if (this.isThing) return null;
     const [created] = (await this.createOwnedItem(
-      { name: FATIGUE_NAME, type: "item" }, { ignoreCapacity: true })) ?? [];
+      { name: FATIGUE_NAME, type: "item" }, { ignoreCapacity: true, count })) ?? [];
     return created ?? null;
   }
 

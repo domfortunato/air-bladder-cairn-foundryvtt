@@ -808,10 +808,10 @@ class ArmorData extends CairnDataModel {
  * (petty, max 1 use) is enforced on the document in
  * `CairnItem._preCreate`/`_preUpdate`, not here, so that EVERY path agrees: the
  * sheet checkbox, generation, a drag-and-drop copy, and `createOwnedItem` (which
- * rewrites `system.weightless` from a top-level field and would otherwise quietly
- * un-petty a scroll). The invariant used to pin a scroll unequipped as well; a
- * scroll can be equipped since 2026-11-21 (user ruling, for the book badge —
- * SCROLL_PINNED in item.js).
+ * writes `system.weightless` from the caller's `weightless`, top level first, and
+ * would otherwise quietly un-petty a scroll handed over without one). The
+ * invariant used to pin a scroll unequipped as well; a scroll can be equipped
+ * since 2026-11-21 (user ruling, for the book badge — SCROLL_PINNED in item.js).
  *
  * `uses.value` stays free so a player can mark a scroll spent; only `max` is
  * pinned.

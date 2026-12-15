@@ -128,8 +128,8 @@ complicated it is. `art-picker.js` sits at tier 8 and is 309 lines of code.
 | **2** | `utils.js`, `connections.js`, `welcome.js` |
 | **3** | `combat.js`, `game-time.js`, `glog.js` |
 | **4** | `calendar-events.js`, `gear.js` |
-| **5** | `item/item.js`, `macros.js`, `marketplace.js`, `party-pile.js`, `vald-calendar.js`, `weather-log.js` |
-| **6** | `actor/actor.js`, `grimoire.js`, `item-offer.js`, `party-sheet.js`, `watch-clock.js` |
+| **5** | `grimoire.js`, `item/item.js`, `macros.js`, `marketplace.js`, `party-pile.js`, `vald-calendar.js`, `weather-log.js` |
+| **6** | `actor/actor.js`, `item-offer.js`, `party-sheet.js`, `watch-clock.js` |
 | **7** | `character-generator.js` |
 | **8** | `art-picker.js`, `damage.js`, `encounters.js`, `faction-generator.js`, `kettlewright-import.js`, `monster-generator.js`, `take-over.js` |
 | **9** | `actor/actor-sheet.js`, `item/item-sheet.js`, `table-banner.js`, `warden-damage.js` |
@@ -156,9 +156,9 @@ learning:
 | 10 | `character-generator.js` | generation, and the helpers other features borrow from it |
 | 8 | `glog.js` | the GLoG hack's two switches (`glogEnabled`, `grimoiresEnabled`) and its conversion |
 | 8 | `icons.js` | the class-art table, and the Kind and role vocabulary the shop, generation and `mounts.mjs` share (`TRANSPORT_KINDS`, `ROLE_OF_KIND`, `KIND_OF_ROLE`) |
-| 8 | `item/item.js` | the Item document class |
 | 7 | `config.js` | `CONFIG.Cairn`: the declared tables and dice tiers |
 | 7 | `data-models.js` | the schemas, the named role lists (`NPC_ROLES` and its three subsets) and each role's label key (`ROLE_LABEL_KEYS`) |
+| 7 | `item/item.js` | the Item document class |
 | 6 | `game-time.js` | watches and the calendar |
 
 These are static imports, counted the same way as the tiers. Three rows also
@@ -200,7 +200,7 @@ Six things carry roughly half the logic, and nothing routes around them.
    where Foundry's document model has to be understood properly rather than
    worked around.
 
-5. **`module/actor/actor-sheet.js` — the actor sheet.** 2,773 code lines,
+5. **`module/actor/actor-sheet.js` — the actor sheet.** 2,759 code lines,
    about 15% of all the logic in the system, in one class, and since
    2026-11-20 the one sheet every actor type and role opens in. It is the
    largest single thing to learn and the one most changes touch.
@@ -278,7 +278,7 @@ them line by line wastes days.
   four Create buttons), and `VALD_CALENDAR_CONFIG` in
   `game-time.js` is a calendar written out as data.
 
-The inverse also holds. `item-offer.js` is only 559 code lines and is one of
+The inverse also holds. `item-offer.js` is only 557 code lines and is one of
 the hardest things here.
 
 ---

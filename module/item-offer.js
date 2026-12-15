@@ -221,6 +221,9 @@ const sanitizeDelivery = (data) => {
   if (isGrimoireBook(data) || data.system?.bound) return null;
   if (data.name === FATIGUE_NAME) return null;
   delete data._id;
+  // An Item has no top-level `weightless`, and createOwnedItem would let one
+  // outrank `system.weightless`, the value the capacity verdict is judged on.
+  delete data.weightless;
   data.sort = 0;
   data.system = { ...(data.system ?? {}), equipped: false, quantity: 1 };
   if (data.flags?.[SCOPE]) {
@@ -838,12 +841,9 @@ const deliverNow = async (target, rawData, consent) => {
     await stack.update({ "system.quantity": (stack.system.quantity ?? 1) + 1 });
     return stack;
   }
-  // weightless threaded top-level: createOwnedItem rebuilds system.weightless
-  // from it and would clobber the real value with undefined otherwise.
-  const [created] = (await target.createOwnedItem(
-    { ...data, weightless: data.system.weightless },
-    { ignoreCapacity: true },
-  )) ?? [];
+  // Petty rides inside `system`, which createOwnedItem reads when no
+  // top-level `weightless` is there (sanitizeDelivery drops any that is).
+  const [created] = (await target.createOwnedItem(data, { ignoreCapacity: true })) ?? [];
   return created ?? null;
 };
 

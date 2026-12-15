@@ -1,7 +1,7 @@
 import { CairnActor } from "./actor/actor.js";
 import { Cairn } from "./config.js";
 import { rollTablePlainText } from "./compendium.js";
-import { getGameIconManifest, customPoolFor, promptCreation, clearHandBuilt, abilitiesAtFull } from "./character-generator.js";
+import { getGameIconManifest, customPoolFor, promptCreation, clearHandBuilt, abilitiesAtFull, MONSTER_RESET } from "./character-generator.js";
 // Aliased: the tier config is locally `t` throughout generateMonster.
 import { t as tr } from "./i18n-content.js";
 
@@ -243,11 +243,9 @@ const monsterToActorData = (m) => ({
     hp: { value: m.hp, max: m.hp },
     abilities: abilitiesAtFull(m.abilities),
     description: m.description,
-    armor: null,
-    armorOverride: null,
-    critical: false,
-    deprived: false,
-    panicked: false,
+    // No `gold` in it (see MONSTER_RESET); a new monster's purse starts at the
+    // schema's 0.
+    ...MONSTER_RESET,
   },
   items: m.items,
   // The pack convention for every shipped monster: hostile, unlinked, STR and
@@ -349,7 +347,8 @@ export const createMonster = async ({ folder = null, tier = "random" } = {}) => 
 /**
  * Full re-roll of an existing monster at a chosen tier: new stats, attack,
  * armor and description. Keeps the name, portrait and token art — the update
- * omits them (regenerateNpc's keep-by-omission rule).
+ * omits them (regenerateNpc's keep-by-omission rule) — and its gold, which
+ * MONSTER_RESET leaves out.
  * @param {CairnActor} actor
  * @param {"standard"|"hardier"|"serious"|"random"} tierChoice
  * @returns {Promise<CairnActor>}
@@ -369,15 +368,10 @@ export const regenerateMonster = async (actor, tierChoice) => {
       hp: { value: m.hp, max: m.hp },
       abilities: abilitiesAtFull(m.abilities),
       description: m.description,
-      critical: false,
-      // Reset the whole defensive/status set the create payload (monsterToActorData)
-      // writes: a regenerated monster is a NEW creature. `armor` in particular is a
-      // FLOOR the sheet honours (`_prepareCharacterData`), so omitting it left the previous
-      // creature's protection stapled to the new statblock.
-      armor: null,
-      armorOverride: null,
-      deprived: false,
-      panicked: false,
+      // The same reset the create payload (monsterToActorData) sets: a
+      // regenerated monster is a NEW creature. It keeps its gold, though (see
+      // MONSTER_RESET).
+      ...MONSTER_RESET,
     },
   }, {
     // A regenerated monster is a NEW creature, not one that pulled through, so the

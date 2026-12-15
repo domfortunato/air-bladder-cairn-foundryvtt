@@ -20,7 +20,6 @@
  * here too (`transmuteToPage`), beside the casts, and shares the spent
  * scroll's one-copy split (`splitOneOff`).
  */
-import { FATIGUE_NAME } from "./item/item.js";
 import { findTableByName, resultText } from "./compendium.js";
 import { t, speakerDisplayName } from "./i18n-content.js";
 import { cleanDescription, concealSecrets, formatCount } from "./utils.js";
@@ -846,10 +845,12 @@ export const bindGrimoireFatigueButton = (message, html) => {
     const count = Math.min(MAX_MAGIC_DICE, Math.max(1, Number(btn.dataset.count) || 1));
     fatigueApplyInFlight.add(message.id);
     try {
-      // Fatigue is a COST, never refused — the one thing ignoreCapacity is for.
-      // ONE batched create for all N (createOwnedItem's count), not N awaits that
-      // each wrote a document and re-rendered the sheet.
-      await actor.createOwnedItem({ name: FATIGUE_NAME, type: "item" }, { ignoreCapacity: true, count });
+      // Fatigue is a COST, never refused for load: addFatigue takes it with
+      // ignoreCapacity, all N in ONE batched create (its `count`), not N awaits
+      // that each wrote a document and re-rendered the sheet. It refuses a
+      // thing, which only a crafted card names; the card is stamped either
+      // way, as before, and whether a refusal should leave it live is unruled.
+      await actor.addFatigue({ count });
       await message.setFlag("air-bladder", "fatigueApplied", true);
     } finally {
       fatigueApplyInFlight.delete(message.id);

@@ -1,5 +1,5 @@
 import { dieIconOrGeneric } from "../utils.js";
-import { drawBond, bondRecordFrom, withGrantSource, bondEntitlement, bondsEnabled, backgroundDescriptionText, resolveRefs, replaceGrantedContainers, promptBackground, changeBackground, promptFailedCareer, rollFailedCareerName, buildFailedCareerItem, getPortraitManifest, pairedTokenFor, randomPortraitInSameFolder, portraitCategoryFor, regenerateNpc, regenerateHireling, rerollNpcBackground, rerollHirelingCareer, rerollNpcName, rerollNpcFaction, promptHirelingCareer, promptNpcBackground, promptNpcFaction, promptPickOmen, promptPickBond, promptPickQuestionOption, promptPickName, findOmensTable, rollNameFromTable, rollAge, rollTextItems, effectiveAgeFormula, effectivePcAbilityFormula, effectivePcGoldFormula, effectivePcHpFormula, rollPcHitProtection, resolveActorBackground, redealBackgroundGear, redealBarebonesKit, rerollAllBonds, reorderInventory, postGenerationRolls, isHandBuilt, clearHandBuilt, isBackgroundDisabled, equipIfArms, failedCareerActive, FLAG_SCOPE } from "../character-generator.js";
+import { drawBond, bondRecordFrom, withGrantSource, bondEntitlement, bondsEnabled, backgroundDescriptionText, resolveRefs, replaceGrantedContainers, promptBackground, changeBackground, promptFailedCareer, rollFailedCareerName, buildFailedCareerItem, getPortraitManifest, pairedTokenFor, randomPortraitInSameFolder, portraitCategoryFor, regenerateNpc, regenerateHireling, rerollNpcBackground, rerollHirelingCareer, rerollNpcName, rerollNpcFaction, promptHirelingCareer, promptNpcBackground, promptNpcFaction, promptPickOmen, promptPickBond, promptPickQuestionOption, promptPickName, rollCharacterName, findOmensTable, rollAge, rollTextItems, effectiveAgeFormula, effectivePcAbilityFormula, effectivePcGoldFormula, effectivePcHpFormula, rollPcHitProtection, resolveActorBackground, redealBackgroundGear, redealBarebonesKit, rerollAllBonds, reorderInventory, postGenerationRolls, isHandBuilt, clearHandBuilt, isBackgroundDisabled, equipIfArms, failedCareerActive, FLAG_SCOPE } from "../character-generator.js";
 import { promptMonsterTier, regenerateMonster } from "../monster-generator.js";
 import { openMarketplace, TRANSPORTS_CATEGORY } from "../marketplace.js";
 import { evaluateFormula, cairnSavePasses, cleanDescription, enrichForDisplay, concealSecrets, holdsProse, bindEditorClickAwaySave, formatCount, sourceLabel, askDamageQuality, damageFormulaFor, damageQualityLabel, damageQualityKind, d20CardBody, d20CardFlavor, D20_CARD_ABILITIES, combatOption, combatDamageFormula, settleKeptPool, askImprovisedAttack, askAttack, IMPROVISED_FORMULA, IMPROVISED_ID, nameEditorToggles,
@@ -4162,15 +4162,10 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       update["system.traits"] = await rollTextItems(CONFIG.Cairn?.characterGenerator2e?.biography?.items);
     }
     if (parts.name) {
-      // The die's own sources, read AFTER any background swap so a 2e name
-      // suits the new background (#onRollName's character half).
-      let name = null;
-      if (is2e && actor.system.backgroundUuid) {
-        const newBg = await fromUuid(actor.system.backgroundUuid);
-        const names = newBg?.system?.names ?? [];
-        if (names.length) name = names[Math.floor(Math.random() * names.length)];
-      }
-      if (!name) name = await rollNameFromTable(CONFIG.Cairn?.barebonesGenerator?.name, actor.name);
+      // The die's own roll (rollCharacterName), read AFTER any background swap
+      // so a 2e name suits the new background. It's handed this method's
+      // `is2e`, which isn't quite the die's test (see rollCharacterName).
+      const name = await rollCharacterName(actor, { is2e });
       if (name && name !== actor.name) update.name = name;
     }
     // A re-dealt loadout derives its own Armor, as at generation.
@@ -4275,8 +4270,10 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    *
    * 2e names come from the CURRENT background's example-name list (so the name
    * still suits the background after it has been changed); Barebones falls back
-   * to its spark table. Active tokens are renamed too, as regeneration does,
-   * so a token on the canvas never keeps the discarded name.
+   * to its spark table. Both through rollCharacterName, the roll the Roll
+   * Character checklist's Name box shares; the write stays here. Active tokens
+   * are renamed too, as regeneration does, so a token on the canvas never keeps
+   * the discarded name.
    * @this {CairnActorSheet}
    */
   static async #onRollName(event) {
@@ -4285,15 +4282,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       await rerollNpcName(this.actor);
       return;
     }
-    let name = null;
-    if (this.actor.system.contentSource === "2e" && this.actor.system.backgroundUuid) {
-      const bg = await fromUuid(this.actor.system.backgroundUuid);
-      const names = bg?.system?.names ?? [];
-      if (names.length) name = names[Math.floor(Math.random() * names.length)];
-    }
-    if (!name) {
-      name = await rollNameFromTable(CONFIG.Cairn?.barebonesGenerator?.name, this.actor.name);
-    }
+    const name = await rollCharacterName(this.actor);
     if (!name || name === this.actor.name) return;
     // The tokens follow through CairnActor's rename rule (every scene, only
     // the ones still wearing the old name) — this used to rename the ACTIVE

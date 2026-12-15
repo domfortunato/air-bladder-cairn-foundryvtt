@@ -1,7 +1,7 @@
 // Import Modules
 import { CairnActor, localizeStatusCard, localizeChangeLogCard } from "./actor/actor.js";
 import { CairnActorSheet } from "./actor/actor-sheet.js";
-import { CairnItem, FATIGUE_NAME, SPELLSCROLL_NAME } from "./item/item.js";
+import { CairnItem, SPELLSCROLL_NAME } from "./item/item.js";
 import { CairnItemSheet } from "./item/item-sheet.js";
 import { createCharacter, createActorInteractive, requestPcGeneration, enabledContentSources, FLAG_SCOPE, awaitDiceAnimation, findGenerationRollMessage, localizeGenerationCard, prewarmGenerationPacks } from "./character-generator.js";
 import * as characterGenerator from "./character-generator.js";
@@ -4574,10 +4574,12 @@ Hooks.on("renderChatMessageHTML", (message, html, data) => {
           //
           // `system.critical` is deliberately NOT written. Taking the Fatigue
           // INSTEAD of Critical Damage is the whole point of the choice.
-          await critActor.createOwnedItem(
-            { name: FATIGUE_NAME, type: "item" },
-            { ignoreCapacity: true },
-          );
+          //
+          // `addFatigue` is the one way Fatigue is taken, and it refuses a
+          // thing, which only a crafted card could name here (the button is
+          // offered to a character alone). The card is sealed below either
+          // way, as before; whether a refusal should leave it live is unruled.
+          await critActor.addFatigue();
           b.setAttribute("disabled", "disabled");
           seal();
           markChoiceTaken(fatigueBtn);

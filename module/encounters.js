@@ -75,6 +75,20 @@ export const ENCOUNTER_SPAWNED_FLAG = "encounterSpawned";
  *  `.Actor.` segment is what no other document type's uuid can carry. */
 const ACTOR_LINK = /@UUID\[((?:[^\]]*\.)?Actor\.[^\]\s]+)\](?:\{([^}]*)\})?/;
 
+/** The same test on a bare uuid: a document row's `documentUuid`, and the
+ *  links `drawnTable` reads off the card. */
+const ACTOR_UUID = /(^|\.)Actor\./;
+
+/** A stored description as plain text: tags and `&nbsp;` (any case) become
+ *  spaces, runs of whitespace one space, trimmed. Both row shapes read their
+ *  quantity off this, so a row the editor saved with a leading `&nbsp;` counts
+ *  the same either way. */
+const plainOf = (html) =>
+  String(html ?? "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
+
+/** The quantity term (`1d6` or `3`) that LEADS plain text, or null. */
+const leadingQty = (plain) => plain.match(/^(\d+[dD]\d+|\d+)\b/)?.[1] ?? null;
+
 /**
  * Parse one stored result description. Returns `{ qty, uuid, label }` for an
  * actor row, `{ qty, npc: true }` for a random-NPC row, null for plain text.
@@ -85,8 +99,8 @@ const ACTOR_LINK = /@UUID\[((?:[^\]]*\.)?Actor\.[^\]\s]+)\](?:\{([^}]*)\})?/;
  */
 export const parseEncounterText = (stored) => {
   const text = String(stored ?? "");
-  const plain = text.replace(/<[^>]*>/g, " ").replace(/&nbsp;/gi, " ").replace(/\s+/g, " ").trim();
-  const qty = plain.match(/^(\d+[dD]\d+|\d+)\b/)?.[1] ?? null;
+  const plain = plainOf(text);
+  const qty = leadingQty(plain);
   const link = text.match(ACTOR_LINK);
   if (qty && link) return { qty, uuid: link[1], label: link[2] ?? "" };
   if (/\brandom\s+npc\b/i.test(plain)) return { qty: qty ?? "1", npc: true };
@@ -96,9 +110,8 @@ export const parseEncounterText = (stored) => {
 /** Spec for one drawn TableResult, or null when the row is plain text. */
 const resultSpec = (result) => {
   const stored = result.description ?? "";
-  if (result.type === "document" && /(^|\.)Actor\./.test(result.documentUuid ?? "")) {
-    const plain = stored.replace(/<[^>]*>/g, " ").trim();
-    const qty = plain.match(/^(\d+[dD]\d+|\d+)\b/)?.[1] ?? "1";
+  if (result.type === "document" && ACTOR_UUID.test(result.documentUuid ?? "")) {
+    const qty = leadingQty(plainOf(stored)) ?? "1";
     return { qty, uuid: result.documentUuid, label: result.name ?? "" };
   }
   return parseEncounterText(stored);
@@ -161,7 +174,7 @@ const drawnTable = async (message, tableId, total) => {
   const tpl = document.createElement("template");
   tpl.innerHTML = String(message.content ?? "");
   const shown = [...tpl.content.querySelectorAll(".table-results a[data-uuid]")]
-    .map((a) => a.dataset.uuid).filter((u) => /(^|\.)Actor\./.test(u)).sort().join("|");
+    .map((a) => a.dataset.uuid).filter((u) => ACTOR_UUID.test(u)).sort().join("|");
   return candidates.find((tbl) => actorKey(rowsAt(tbl, total).map(resultSpec).filter(Boolean)) === shown)
     ?? candidates[0];
 };
