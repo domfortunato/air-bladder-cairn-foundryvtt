@@ -25,10 +25,23 @@
  *
  *   5. a monster sheet's Description and Notes and an item sheet's Description,
  *      editor closed: the Warden reads their own note, an observer does not.
+ *      The same on a character (refactor survey 2026-12-14, SHEETCTX-7): its
+ *      Notes, Growth and Description (prose, so the holdsProse gate shows it)
+ *      and its background's line in the sheet header. That line's Secret block
+ *      follows the BACKGROUND item's owner, not the character's, so a second
+ *      character the player OWNS, on a background they only observe, shows them
+ *      the note in its Notes and not in its header.
+ *   6. the printed page, which carries no Secret block, the Warden's own
+ *      included. Core hands enrichHTML's options on to an @Embed, and an
+ *      embedded journal page reads a missing `secrets` as its own owner test,
+ *      so the print page (which passed no `secrets`) printed the block inside a
+ *      page the printer owned. Read on the Warden's client, against the same
+ *      Description on the sheet as its control.
  *
- * Every surface is read on a PLAYER's client, where the viewer owns none of
- * the documents. Two controls run on the Warden's client, who owns them all:
- * the note must be THERE, or the player legs pass for the wrong reason.
+ * Every surface but the paper is read on a PLAYER's client, where the viewer owns none of
+ * the documents under test (the shopper and leg 5's second character are
+ * theirs on purpose). The controls run on the Warden's client, who owns them
+ * all: the note must be THERE, or the player legs pass for the wrong reason.
  * Concealment, not protection — the raw text is on every client that holds the
  * document, as it is under core.
  *
@@ -39,7 +52,9 @@ import { chromium } from "playwright";
 import { VIEWPORT, joinAs, joinAsGM, watchErrors, watchdog, withSettings } from "./lib.mjs";
 
 const browser = await chromium.launch();
-watchdog(300000, "secret blocks probe", () => browser.close());
+// A bound on a hang, not a timing claim. Leg 5 reads six more surfaces on each
+// client since SHEETCTX-7, and four of them wait up to 10s on a red.
+watchdog(420000, "secret blocks probe", () => browser.close());
 const gm = await browser.newPage({ viewport: VIEWPORT });
 const gmErrors = watchErrors(gm);
 let player = null;
@@ -52,10 +67,16 @@ const FIXTURE = "secret-blocks";
 const PUBLIC = "ZZ SECRET PUBLIC";
 const NOTE = "ZZ WARDEN NOTE";
 const SECRET = `<p>${PUBLIC}</p><section class="secret" id="secret-zzprobe"><p>${NOTE}</p></section>`;
+// Leg 6's embedded journal page, in words of its own so the paper can tell its
+// Secret block from the description's.
+const EMBED_PUBLIC = "ZZ EMBED PUBLIC";
+const EMBED_NOTE = "ZZ EMBED NOTE";
+const PRINT_LEAD = "ZZ PRINT LEAD";
 
 const sweep = () => gm.evaluate(async (fixture) => {
   const stamped = (d) => d.getFlag("air-bladder", "probeFixture") === fixture;
   for (const m of game.messages.filter(stamped)) await m.delete();
+  for (const j of game.journal.filter(stamped)) await j.delete();
   for (const t of game.tables.filter(stamped)) await t.delete();
   for (const a of game.actors.filter(stamped)) await a.delete();
   for (const i of game.items.filter(stamped)) await i.delete();
@@ -67,7 +88,7 @@ try {
   await joinAsGM(gm);
   await withSettings(gm, async () => {
     await sweep();
-    const fx = await gm.evaluate(async ({ fixture, SECRET }) => {
+    const fx = await gm.evaluate(async ({ fixture, SECRET, EMBED_PUBLIC, EMBED_NOTE, PRINT_LEAD }) => {
       const flags = { "air-bladder": { probeFixture: fixture } };
       const NS = "air-bladder";
       await game.settings.set(NS, "allow-player-marketplace", true);
@@ -111,13 +132,36 @@ try {
         ownership: { default: 2 }, system: { description: SECRET, notes: SECRET } });
       const relic = await Item.create({ name: "ZZ Secret Relic", type: "item", flags,
         ownership: { default: 2 }, system: { description: SECRET } });
+      // And on a character (SHEETCTX-7): a world background the player only
+      // OBSERVES, the note in its description; a character they observe with
+      // the note in Notes, Growth and Description, on that background; and one
+      // they OWN on the same background, the note in its Notes. The owned one
+      // is what tells the background's owner test from the character's.
+      const origin = await Item.create({ name: "ZZ Secret Origin", type: "background", flags,
+        ownership: { default: 2 }, system: { source: "2e", description: SECRET } });
+      const hero = await Actor.create({ name: "ZZ Secret Hero", type: "character", flags,
+        ownership: { default: 2 }, system: { background: origin.name, backgroundUuid: origin.uuid,
+          notes: SECRET, growth: SECRET, description: SECRET } });
+      const ownHero = await Actor.create({ name: "ZZ Secret Own Hero", type: "character", flags,
+        ownership: { default: 0, [pc.id]: 3 }, system: { background: origin.name, backgroundUuid: origin.uuid,
+          notes: SECRET } });
+      // Leg 6: a journal page only the Warden owns, with a Secret block of its
+      // own, embedded in a character's Description; the Notes hold the plain
+      // SECRET.
+      const lore = await JournalEntry.create({ name: "ZZ Secret Lore", flags, ownership: { default: 0 },
+        pages: [{ name: "ZZ Secret Page", type: "text", text: { format: 1,
+          content: `<p>${EMBED_PUBLIC}</p><section class="secret" id="secret-zzembed"><p>${EMBED_NOTE}</p></section>` } }] });
+      const page = lore.pages.contents[0];
+      const printed = await Actor.create({ name: "ZZ Secret Printed", type: "character", flags,
+        ownership: { default: 0 }, system: {
+          description: `<p>${PRINT_LEAD}</p><p>@Embed[${page.uuid} inline]</p>`, notes: SECRET } });
       return { playerName: pc.name, mineId: mine.id, chestId: chest.id, castId: cast.id, bgUuid: bg.uuid,
-        keeperId: keeper.id, relicId: relic.id };
-    }, { fixture: FIXTURE, SECRET });
+        keeperId: keeper.id, relicId: relic.id, heroId: hero.id, ownHeroId: ownHero.id, printedId: printed.id };
+    }, { fixture: FIXTURE, SECRET, EMBED_PUBLIC, EMBED_NOTE, PRINT_LEAD });
     if (fx.error) { fail(`precondition: ${fx.error}`); return; }
     ok(`fixtures planted; the player is ${fx.playerName}`);
 
-    /** Read all four surfaces on one client. */
+    /** Read every surface on one client. */
     const readSurfaces = (pg, ids) => pg.evaluate(async ({ ids }) => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const until = async (fn, ms = 10000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = fn(); if (v) return v; await sleep(100); } return fn(); };
@@ -174,6 +218,21 @@ try {
       const relic = game.items.get(ids.relicId);
       out.itemDesc = await shown(relic, "system.description");
       await relic.sheet.close();
+      // The character's three closed editors, then its header's background
+      // line, which is plain markup and not an editor. Every page is in the
+      // DOM whichever one stands, so no tab is turned.
+      const headerLine = (doc) =>
+        doc.sheet.element?.querySelector(".background-description")?.textContent.replace(/\s+/g, " ").trim() ?? null;
+      const hero = game.actors.get(ids.heroId);
+      out.heroNotes = await shown(hero, "system.notes");
+      out.heroGrowth = await shown(hero, "system.growth");
+      out.heroDesc = await shown(hero, "system.description");
+      out.heroBg = headerLine(hero);
+      await hero.sheet.close();
+      const ownHero = game.actors.get(ids.ownHeroId);
+      out.ownNotes = await shown(ownHero, "system.notes");
+      out.ownBg = headerLine(ownHero);
+      await ownHero.sheet.close();
       return out;
     }, { ids: fx });
 
@@ -185,11 +244,70 @@ try {
     // Leg 5, the owner's half (review #36 S2): the sheets enriched without
     // `secrets`, so an owner's own Secret block was gone from the closed editor.
     for (const [label, text] of [["a monster sheet's Description", warden.sheetDesc],
-      ["a monster sheet's Notes", warden.sheetNotes], ["an item sheet's Description", warden.itemDesc]]) {
+      ["a monster sheet's Notes", warden.sheetNotes], ["an item sheet's Description", warden.itemDesc],
+      ["a character sheet's Notes", warden.heroNotes], ["a character sheet's Growth", warden.heroGrowth],
+      ["a character sheet's Description", warden.heroDesc],
+      ["a player's own character sheet's Notes", warden.ownNotes]]) {
       text?.includes(PUBLIC) && text.includes(NOTE)
         ? ok(`${label}: the Warden, who owns it, reads their own Secret block with the editor closed`)
         : fail(`${label} on the Warden's client lost the Secret block: ${JSON.stringify(text)}`);
     }
+    // The header line isn't an editor, and the Warden owns the background.
+    for (const [label, text] of [["a character sheet's background line", warden.heroBg],
+      ["a player's own character sheet's background line", warden.ownBg]]) {
+      text?.includes(PUBLIC) && text.includes(NOTE)
+        ? ok(`${label}: the Warden, who owns the background, reads its Secret block`)
+        : fail(`${label} on the Warden's client lost the Secret block: ${JSON.stringify(text)}`);
+    }
+
+    // Leg 6, the printed page (refactor survey 2026-12-14, SHEETCTX-7): paper
+    // doesn't carry a Secret block, the Warden's own included. The print page
+    // enriched with no `secrets` at all, which drops the description's own
+    // block, but core hands the same options on to an @Embed, and an embedded
+    // journal page reads a missing `secrets` as its own owner test
+    // (`JournalEntryPage#_embedTextPage`). So a Warden printing a sheet whose
+    // Description embeds a page they own put that page's Secret block on
+    // paper. The control is the same Description on the sheet, editor closed,
+    // where the Warden owns the character and so reads the embedded note:
+    // the embed renders and the note is in it. Print is stubbed and the popup
+    // closed, the way dev:print drives it.
+    const paper = await gm.evaluate(async ({ id }) => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const flat = (el) => el?.textContent.replace(/\s+/g, " ").trim() ?? null;
+      const actor = game.actors.get(id);
+      await actor.sheet.render(true);
+      for (let i = 0; i < 60 && !actor.sheet.element?.querySelector('prose-mirror[name="system.description"] .editor-content'); i++) await sleep(150);
+      const root = actor.sheet.element;
+      const out = { sheet: flat(root?.querySelector('prose-mirror[name="system.description"] .editor-content')) };
+      const origOpen = window.open;
+      let popup = null;
+      let printed = false;
+      try {
+        window.open = (...a) => {
+          popup = origOpen.apply(window, a);
+          Object.defineProperty(popup, "print", { configurable: true, value: () => { printed = true; } });
+          return popup;
+        };
+        root?.querySelector('[data-action="printSheet"]')?.click();
+        for (let i = 0; i < 60 && !printed; i++) await sleep(150);
+      } finally {
+        window.open = origOpen;
+        out.printed = printed;
+        out.paper = flat(popup?.document.body);
+        popup?.close();
+        await actor.sheet.close();
+      }
+      return out;
+    }, { id: fx.printedId });
+    paper.sheet?.includes(EMBED_PUBLIC) && paper.sheet.includes(EMBED_NOTE)
+      ? ok("CONTROL: on the sheet, the Warden reads the embedded page and its Secret block")
+      : fail(`CONTROL FAILED — the sheet's Description doesn't show the embedded page with its note, so the paper leg proves nothing: ${JSON.stringify(paper.sheet)}`);
+    paper.printed && paper.paper?.includes(PRINT_LEAD) && paper.paper.includes(EMBED_PUBLIC) && paper.paper.includes(PUBLIC)
+      ? ok("the printed page carries the Description, the embedded page and the Notes")
+      : fail(`the printed page is missing the Description, the embedded page or the Notes (printed: ${paper.printed}): ${JSON.stringify(paper.paper)}`);
+    paper.paper && !paper.paper.includes(EMBED_NOTE) && !paper.paper.includes(NOTE)
+      ? ok("the printed page carries no Secret block, not even one inside a page the Warden owns")
+      : fail(`the printed page carries a Secret block: ${JSON.stringify(paper.paper)}`);
 
     player = await browser.newPage({ viewport: VIEWPORT });
     playerErrors = watchErrors(player);
@@ -204,10 +322,23 @@ try {
     seen.bgRow
       ? check("the background picker's panel", seen.bg)
       : fail("the background picker offered no row for the world-pack background — the leg cannot read its panel");
-    // Leg 5, the observer's half: the same three editors, on sheets they don't own.
+    // Leg 5, the observer's half: the same editors and the character's background
+    // line, on sheets they don't own.
     check("an observed monster sheet's Description", seen.sheetDesc);
     check("an observed monster sheet's Notes", seen.sheetNotes);
     check("an observed item sheet's Description", seen.itemDesc);
+    check("an observed character sheet's Notes", seen.heroNotes);
+    check("an observed character sheet's Growth", seen.heroGrowth);
+    check("an observed character sheet's Description", seen.heroDesc);
+    check("an observed character sheet's background line", seen.heroBg);
+    // The player's own character: the Notes are theirs, so the note shows; the
+    // background isn't, so its line hides it. A background line that asked the
+    // character's owner test would show the note here, and Notes that asked
+    // whether the viewer is the Warden would hide it.
+    seen.ownNotes?.includes(PUBLIC) && seen.ownNotes.includes(NOTE)
+      ? ok("a player's own character sheet's Notes: the player, who owns it, reads its Secret block with the editor closed")
+      : fail(`a player's own character sheet's Notes on the player's client lost the Secret block: ${JSON.stringify(seen.ownNotes)}`);
+    check("a player's own character sheet's background line, on a background they only observe", seen.ownBg);
   });
 } catch (e) {
   fail(`${e.name}: ${e.message}`);

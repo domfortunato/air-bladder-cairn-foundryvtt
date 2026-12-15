@@ -57,6 +57,16 @@ const S = {
   edition: "ZZ-Cairn 2ª ed.",
 };
 
+// Fatigue's label (refactor survey 2026-12-14, SHEETCTX-16). Its own leg, with
+// its own shadow, below the rest: it reads every surface twice, once with
+// CAIRN.Fatigue shadowed and once without.
+const FATIGUE_SENTINEL = "ZZ-Fatiga";
+// Ties with the Fatigue on `sort`, so the display name orders the two: after
+// every shipped language's own label (Danish and Polish sort theirs after an
+// "M") and before the sentinel.
+const MIDPOINT = "ZY Probe Midpoint";
+const FATIGUE_FIXTURE = "i18n-render-fatigue";
+
 let out = {};
 try {
   await joinAsGM(page);
@@ -292,16 +302,154 @@ try {
   is(out.slotOne, "ZZ-1 espacio", "the same for slots, whose plural key the gold rows share");
   is(out.goldRowTag, "ZZ-1 base-slot",
     "the gold row's TAG rides formatCount — a base-key-only language gets the base form, never the literal key text");
+
+  // ---- Fatigue's label on every surface that names it (SHEETCTX-16) ------
+  // Fatigue is stored in English (FATIGUE_NAME) and relabelled from
+  // CAIRN.Fatigue in four places: the inventory row, the sort that places
+  // it, the printed row and deleteOwnedItem's confirm. On an English client
+  // the label and the stored name are the same word, so a site that reads the
+  // stored name looks right. This reads all four, then shadows the key in
+  // page with a sentinel and reads them again: each half is the other's
+  // control. A sort keyed on the stored name leaves the Fatigue above the
+  // midpoint row under the shadow too, and a row, print or confirm that names
+  // the stored document reads "Fatigue" there.
+  const fat = await page.evaluate(async ({ SENTINEL, MID, FIXTURE }) => {
+    const settle = (ms = 400) => new Promise((res) => setTimeout(res, ms));
+    const text = (el) => el?.textContent.replace(/\s+/g, " ").trim() ?? null;
+    const stamped = (a) => a.getFlag("air-bladder", "probeFixture") === FIXTURE;
+    // Whatever a killed run left, by stamp.
+    for (const a of game.actors.filter(stamped)) await a.delete();
+    const hero = await Actor.implementation.create({ name: "ZZ Probe Fatigue Hero", type: "character",
+      flags: { "air-bladder": { probeFixture: FIXTURE } } });
+    // The module's own way in: the sheet's + and the Party page both call it.
+    const fatigue = await hero.addFatigue();
+    if (!fatigue) return { error: "addFatigue made no Fatigue on a fresh character" };
+    // An explicit non-zero sort, which CairnItem leaves where it is: a tie.
+    const [mid] = await hero.createEmbeddedDocuments("Item", [{ name: MID, type: "item", sort: fatigue.sort }]);
+    const r = { plain: game.i18n.localize("CAIRN.Fatigue"), tied: !!fatigue.sort && mid.sort === fatigue.sort };
+    // The confirm's whole sentence for a name, as the dialog shows it as text.
+    const sentence = (name) => {
+      const d = document.createElement("div");
+      d.innerHTML = game.i18n.format("CAIRN.Notify.ConfirmDeleteNamed", { name });
+      return text(d);
+    };
+
+    /** The sheet's row and order, the printed row names, and the confirm. */
+    const readPass = async () => {
+      const p = {};
+      await hero.sheet.render(true);
+      for (let i = 0; i < 30 && !hero.sheet.element; i++) await settle(150);
+      await settle(400);
+      const root = hero.sheet.element;
+      const rows = [...(root?.querySelectorAll(".cairn-page-items .cairn-items-list-row[data-item-id]") ?? [])];
+      const ids = rows.map((row) => row.dataset.itemId);
+      p.row = text(rows.find((row) => row.dataset.itemId === fatigue.id)?.querySelector(".cairn-item-title"));
+      p.rowFirst = ids.includes(fatigue.id) && ids.includes(mid.id)
+        ? ids.indexOf(fatigue.id) < ids.indexOf(mid.id) : null;
+
+      // The printed page, driven the way dev:print drives it: window.open
+      // wrapped before the click, print stubbed before the page can call it.
+      const origOpen = window.open;
+      let popup = null;
+      let printed = false;
+      try {
+        window.open = (...a) => {
+          popup = origOpen.apply(window, a);
+          Object.defineProperty(popup, "print", { configurable: true, value: () => { printed = true; } });
+          return popup;
+        };
+        root?.querySelector('[data-action="printSheet"]')?.click();
+        for (let i = 0; i < 60 && !printed; i++) await settle(150);
+      } finally {
+        window.open = origOpen;
+      }
+      p.printed = printed;
+      // Each row's name, without its notes.
+      p.printNames = [...(popup?.document.querySelectorAll("ul.inv li") ?? [])].map((li) => {
+        const copy = li.cloneNode(true);
+        copy.querySelector(".notes")?.remove();
+        return text(copy);
+      });
+      popup?.close();
+
+      // deleteOwnedItem's confirm, opened and CANCELLED, never answered:
+      // confirmDelete passes rejectClose: false, so closing resolves null and
+      // nothing is deleted. The dialog is the DialogV2 that wasn't open before.
+      const before = new Set(foundry.applications.instances.keys());
+      const pending = hero.deleteOwnedItem(fatigue.id);
+      for (let i = 0; i < 30 && p.confirm === undefined; i++) {
+        const dlg = [...foundry.applications.instances.values()]
+          .find((a) => !before.has(a.id) && a instanceof foundry.applications.api.DialogV2);
+        const body = dlg?.element?.querySelector(".dialog-content");
+        if (body) {
+          p.confirm = text(body);
+          await dlg.close();
+        } else await settle(100);
+      }
+      // Bounded: with no dialog found, the promise has nothing to settle it.
+      await Promise.race([pending, settle(3000)]);
+      p.stillThere = hero.items.has(fatigue.id);
+      return p;
+    };
+
+    r.control = await readPass();
+    r.confirmPlain = sentence(r.plain);
+    const original = game.i18n.translations;
+    try {
+      game.i18n.translations = foundry.utils.mergeObject(
+        foundry.utils.deepClone(original), { "CAIRN.Fatigue": SENTINEL }, { inplace: false });
+      r.shadow = await readPass();
+      r.confirmShadow = sentence(SENTINEL);
+    } finally {
+      game.i18n.translations = original;
+    }
+    r.restored = game.i18n.localize("CAIRN.Fatigue") === r.plain;
+    await hero.sheet.close();
+    return r;
+  }, { SENTINEL: FATIGUE_SENTINEL, MID: MIDPOINT, FIXTURE: FATIGUE_FIXTURE });
+
+  if (fat.error) {
+    fail(`Fatigue leg precondition: ${fat.error}`);
+  } else {
+    fat.tied
+      ? ok("the Fatigue and the midpoint row share one sort, so the display name orders them")
+      : fail("Fatigue leg precondition: the midpoint row's sort doesn't tie with the Fatigue's, so the order checks prove nothing");
+    for (const [half, p, label, other, first, want] of [
+      ["without the shadow", fat.control, fat.plain, FATIGUE_SENTINEL, true, fat.confirmPlain],
+      ["with CAIRN.Fatigue shadowed", fat.shadow, FATIGUE_SENTINEL, fat.plain, false, fat.confirmShadow],
+    ]) {
+      is(p.row, label, `${half}, the Fatigue's inventory row reads the label`);
+      p.rowFirst === first
+        ? ok(`${half}, the inventory sorts it ${first ? "before" : "after"} ${JSON.stringify(MIDPOINT)}`)
+        : fail(`${half}, the inventory should sort the Fatigue ${first ? "before" : "after"} ${JSON.stringify(MIDPOINT)}; fatigue-first was ${JSON.stringify(p.rowFirst)}`);
+      const at = p.printNames.indexOf(label);
+      const midAt = p.printNames.indexOf(MIDPOINT);
+      p.printed && at >= 0 && midAt >= 0 && !p.printNames.includes(other) && (at < midAt) === first
+        ? ok(`${half}, the printed row reads ${JSON.stringify(label)}, ${first ? "before" : "after"} the midpoint row`)
+        : fail(`${half}, the printed rows (print ${p.printed ? "called" : "never called"}): ${JSON.stringify(p.printNames)}`);
+      is(p.confirm, want, `${half}, deleteOwnedItem's confirm names the label`);
+      p.stillThere
+        ? ok(`${half}, cancelling the confirm deleted nothing`)
+        : fail(`${half}, the Fatigue is gone after the confirm was cancelled`);
+    }
+    fat.restored
+      ? ok("the shadow is off again: CAIRN.Fatigue reads the client's own label")
+      : fail("CAIRN.Fatigue still reads the sentinel after the leg's finally");
+  }
 } catch (e) {
   fail(`${e.name}: ${e.message}`);
 } finally {
   // Every actor this run created, generated children included (review #34
   // findings 150, 256, 259) — whatever a leg threw.
   await sweepCreatedActors(page);
-  await page.evaluate(async (c) => {
+  await page.evaluate(async ({ c, fixture }) => {
     try { await game.actors.get(c?.actorId)?.delete(); } catch { /* gone */ }
     try { await game.items.get(c?.bgItemId)?.delete(); } catch { /* gone */ }
-  }, out.cleanup ?? {});
+    // The Fatigue leg's character, by stamp, should the recorder have missed it.
+    for (const a of game.actors.filter((x) => x.getFlag("air-bladder", "probeFixture") === fixture)) {
+      try { await a.delete(); } catch { /* gone */ }
+    }
+  }, { c: out.cleanup ?? {}, fixture: FATIGUE_FIXTURE });
   if (errors.length) { console.error("\nconsole errors:"); errors.slice(0, 10).forEach((e) => console.error("  " + e)); failed = true; }
   await browser.close();
 }
