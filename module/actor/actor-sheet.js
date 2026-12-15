@@ -10,7 +10,7 @@ import { SETTINGS_NS } from "../settings.js";
 import { CONTAINER_ART_CHOICES, CONTAINER_CLASSES } from "../icons.js";
 import { NPC_ROLES, PERSON_ROLES, CONTAINER_LINE_ROLES, ROLE_LABEL_KEYS, roleLabelKey } from "../data-models.js";
 import { atConnectionLimit, maxConnections, connectionsUiEnabled, brokenOwnershipShape, OWNERSHIP_SYNC_FLAG, worldActorByUuid } from "../connections.js";
-import { findMatchingStack, capacityVerdict, landingNeed, isHoldableLight, isHeldLight, isHoldableBook, isHeldBook, isHeldShield, handsFull, handsBlock, lightingRefusal, castRefusal } from "../gear.js";
+import { findMatchingStack, capacityVerdict, landingNeed, isHoldableLight, isHeldLight, isHoldableBook, isHeldBook, isHeldShield, handsFull, handsBlock, lightingRefusal, castRefusal, isGrimoireBook } from "../gear.js";
 import {
   canOfferItem, promptOfferTarget, createItemOffer, offerFromDrop,
   canReceiveOffer, settleOwnOffer,
@@ -18,7 +18,7 @@ import {
 import { actorDisplayName, localizeNameDesc, sourceOf, t, itemNamespaces } from "../i18n-content.js";
 import { dropItemToPile, isDroppedPile, buildWhereField, cleanDropNote, pileDisplayName, mayQueryWarden } from "../party-pile.js";
 import { FATIGUE_NAME, itemRowName, confirmBroken } from "../item/item.js";
-import { castFromGrimoire, castScroll, castSpellbook, grimoiresOn, pagesOfGrimoire, ensureGrimoireKey,
+import { castFromGrimoire, castScroll, castSpellbook, grimoiresOn, pagesOfGrimoire, transmuteToPage,
   groupPagesUnderBooks } from "../grimoire.js";
 import { grimoiresEnabled } from "../glog.js";
 import { pickArt } from "../art-picker.js";
@@ -4741,81 +4741,18 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   }
 
   /**
-   * Transmute a spellbook or spellscroll into the carried Grimoire: the item
-   * becomes a BOUND PAGE (weightless, grouped under the book, no way back —
-   * CairnItem holds the invariant). The row control is the affordance; every
-   * precondition is re-derived here because a sheet rendered before the book
-   * filled up, or before the book left, must not be a way through. The scroll's
-   * conversion is the hack's paid one — 50gp and 6 hours — and the cost STAYS
-   * PROSE in the confirm (no automation of mechanical text; trust players).
+   * The Transmute control on a spellbook or spellscroll row: bind it into the
+   * carried Grimoire as a page. Everything real — the refusals, the confirm,
+   * the bind, the one-copy split off a stack — lives in module/grimoire.js
+   * (`transmuteToPage`), beside the casts; the guards re-derive there, so a
+   * stale row control can't bind into a book that has filled up or left.
    * @this {CairnActorSheet}
    */
   static async #onPageTransmute(event, target) {
     event.preventDefault();
     const row = CairnActorSheet.#row(target);
     const item = this.actor.getOwnedItem(row?.dataset.itemId);
-    if (!item || item.type !== "spellbook" || item.system.bound) return;
-    if (this.actor.type !== "character") return;
-    // The hack's gesture, gated as castScroll is (review #34 finding 223), and
-    // on its Grimoires option (2026-11-20): the row control is the affordance,
-    // this is the enforcement.
-    if (!grimoiresEnabled()) return;
-    const grimoire = grimoiresOn(this.actor)[0];
-    // A broken Grimoire takes no new page (review #35), whatever a stale row
-    // offered.
-    if (!grimoire || grimoire.system.broken) return;
-    const pageCount = pagesOfGrimoire(this.actor, grimoire).length;
-    if (pageCount >= (grimoire.system.grimoirePages ?? 0)) {
-      ui.notifications.warn("CAIRN.Notify.GrimoireFull",
-        { format: { name: t("item.name", grimoire.name) } });
-      return;
-    }
-    // Names go into dialog HTML and are user-authored text.
-    //
-    // Both are shipped Items — the Grimoire out of the Reliquary, the spell out
-    // of a spellbook pack — so both read through the content overlay, exactly as
-    // the page picker two files over does (grimoire.js). Without it a Spanish
-    // player clicks Transmute on a row reading "Cuerda" and is asked to bind
-    // "Rope": the same item wearing two names in one gesture. Translate first,
-    // escape second — the overlay is keyed on the authored English, and escaping
-    // first would hand it entity-mangled text that can never match.
-    const esc = foundry.utils.escapeHTML;
-    const proceed = await foundry.applications.api.DialogV2.confirm({
-      renderOptions: { window: { windowId: this.window?.windowId } },   // see _confirmAction
-      // A TITLE (review #34 finding 60; the Drop confirm's, review #33): the
-      // row control's own label, so the window names the gesture that opened it.
-      window: { title: game.i18n.localize("CAIRN.GrimoireTransmute") },
-      content: game.i18n.format(
-        item.system.scroll ? "CAIRN.GrimoireTransmuteScrollQ" : "CAIRN.GrimoireTransmuteQ",
-        { spell: esc(t("item.name", item.name)), book: esc(t("item.name", grimoire.name)) }),
-      rejectClose: false,
-      modal: true,
-    });
-    if (!proceed) return;
-    // The page names ITS book (issue #17). The key is minted here if the book
-    // predates the field, so a legacy Grimoire acquires an identity the first
-    // time a page needs to name it rather than waiting for the migration.
-    const boundTo = await ensureGrimoireKey(grimoire);
-    // ONE copy binds, not the row (review #34 finding 213). Scrolls stack
-    // (findMatchingStack) and the confirm offers one scroll for one
-    // conversion's cost, but a ×2 row became one page carrying quantity 2 —
-    // counted as one page, the other copy no longer castable. The stack
-    // shrinks and one copy splits off as the page, the way castScroll splits
-    // a cast scroll off its stack; the item seam pins the arriving page.
-    const quantity = Math.max(1, Number(item.system.quantity) || 1);
-    if (quantity > 1) {
-      await item.update({ "system.quantity": quantity - 1 });
-      const page = item.toObject();
-      delete page._id;
-      page.system.quantity = 1;
-      page.system.bound = true;
-      page.system.boundTo = boundTo;
-      // The page splitting off is no "Item added" — castScroll's split, the
-      // same flag (review #34 finding 235): the stack's "2 → 1" is the card.
-      await this.actor.createEmbeddedDocuments("Item", [page], { abNoStatusCard: true });
-    } else {
-      await item.update({ "system.bound": true, "system.boundTo": boundTo });
-    }
+    await transmuteToPage(this.actor, item, { windowId: this.window?.windowId });
   }
 
   /**
@@ -6713,9 +6650,9 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // The enforcement is CairnItem._preCreate, which refuses the same create
     // whatever UI produced it (two layers, the Fatigue precedent: removing
     // either alone must not look like a landed change).
-    if (originalItem.type === "item" && originalItem.system?.grimoire
+    if (isGrimoireBook(originalItem)
         && this.actor.type === "character"
-        && this.actor.items.some((i) => i.type === "item" && i.system?.grimoire)) {
+        && this.actor.items.some(isGrimoireBook)) {
       ui.notifications.warn(game.i18n.localize("CAIRN.Notify.GrimoireOnlyOne"));
       return null;
     }
@@ -6857,8 +6794,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // answer"). Asked afterwards, a two-book shelf would look like a one-book
     // shelf and hand over exactly the pages issue #17 was about, and a one-book
     // shelf would look like none and hand over nothing.
-    const travellingPages = originalActor
-      && originalItem.type === "item" && originalItem.system?.grimoire
+    const travellingPages = originalActor && isGrimoireBook(originalItem)
       ? pagesOfGrimoire(originalActor, originalItem)
       : [];
 

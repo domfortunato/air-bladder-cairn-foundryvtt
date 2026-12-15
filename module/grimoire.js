@@ -16,6 +16,9 @@
  * Three ways in, one back half (`reportCast`): a Grimoire's page (Grimoires
  * on), a spellscroll (spent by the cast), and since 2026-11-20 a SPELLBOOK
  * cast from its own row while Grimoires are off (not spent: it is a book).
+ * The Transmute that binds a book or scroll into the Grimoire as a page lives
+ * here too (`transmuteToPage`), beside the casts, and shares the spent
+ * scroll's one-copy split (`splitOneOff`).
  */
 import { FATIGUE_NAME } from "./item/item.js";
 import { findTableByName, resultText } from "./compendium.js";
@@ -23,14 +26,14 @@ import { t, speakerDisplayName } from "./i18n-content.js";
 import { cleanDescription, concealSecrets, formatCount } from "./utils.js";
 import { SETTINGS_NS } from "./settings.js";
 import { grimoiresEnabled } from "./glog.js";
-import { castRefusal } from "./gear.js";
+import { castRefusal, isGrimoireBook } from "./gear.js";
 
 /**
  * Both hands (2026-11-21, user ruling, gear.js `castRefusal`): the book,
  * scroll or Grimoire must be equipped, and no shield or light. Warns and
  * answers true when the cast is refused. Every cast asks it after its own
- * refusals, and again once its dice window is answered: the window isn't
- * modal, so the book may have been put away meanwhile.
+ * refusals, and again once its dice window is answered (`stillInHand`): the
+ * window isn't modal, so the book may have been put away meanwhile.
  * @param {Actor} actor
  * @param {Item} item
  * @returns {Boolean}
@@ -41,6 +44,25 @@ const refusedForHands = (actor, item) => {
   // neither, the hands refusal showed its raw key (review #37).
   if (why) ui.notifications.warn(why.key, why.format ? { format: why.format } : { localize: true });
   return !!why;
+};
+
+/**
+ * The second hands check, once a cast's dice window is answered: is the book,
+ * scroll or Grimoire still on `actor`, and still castable in hand? Reads the
+ * LIVE item, since the window isn't modal and the one the cast started from
+ * may have been put away, dropped or given away meanwhile. A gone item answers
+ * false with nothing said; one that's still there but no longer in hand gets
+ * the hands refusal (`refusedForHands`). Each cast asks it after its own
+ * post-answer checks (castScroll's ScrollSpent comes first). A book that's
+ * been marked Broken or bound as a page meanwhile is refused here too, because
+ * neither can be equipped (CairnItem's prepareData and _preUpdate).
+ * @param {Actor} actor
+ * @param {Item} item
+ * @returns {Boolean}
+ */
+const stillInHand = (actor, item) => {
+  const live = actor.items.get(item.id);
+  return !!live && !refusedForHands(actor, live);
 };
 
 /** The shipped Mishaps table's stored English name (tables-glog). "GLoG"
@@ -56,7 +78,7 @@ export const MISHAPS_TABLE_NAME = "GLoG Magic: Mishaps";
  * @returns {CairnItem[]}
  */
 export const grimoiresOn = (actor) =>
-  actor ? actor.items.filter((i) => i.type === "item" && i.system?.grimoire) : [];
+  actor ? actor.items.filter(isGrimoireBook) : [];
 
 /**
  * The pages belonging to ONE book (issue #17, fsmalecho, 2026-08-16).
@@ -234,6 +256,23 @@ const MAX_MAGIC_DICE = 4;
  */
 const magicDice = (actor) =>
   Math.min(MAX_MAGIC_DICE, Math.max(0, (actor.system.slotsMax ?? 0) - (actor.system.slotsUsed ?? 0)));
+
+/**
+ * The Magic Dice a cast can offer (`magicDice`), or 0 once it has warned that
+ * there are none. The one spelling of that refusal for all three casts; each
+ * asks `< 1` and stops. The toast names the CASTER, raw: a character's name is
+ * never localized.
+ * @param {CairnActor} actor
+ * @returns {Number}
+ */
+const diceFor = (actor) => {
+  const maxDice = magicDice(actor);
+  if (maxDice < 1) {
+    ui.notifications.warn("CAIRN.Notify.GrimoireNoDice", { format: { name: actor.name } });
+    return 0;
+  }
+  return maxDice;
+};
 
 /**
  * Where the public cast card keeps its ENGLISH source. Read by
@@ -445,70 +484,25 @@ export const castFromGrimoire = async (actor, { windowId } = {}) => {
   // the book (pagesOfGrimoire, the capacity count), but it is not cast.
   const pages = pagesOfGrimoire(actor, book).filter((p) => !p.system.broken);
   if (!pages.length) {
-    // Through the overlay, like the page names in the picker below — this
-    // refusal and that list name the same book. The two dice refusals under it
-    // name the CASTER and stay raw: a character's name is never localized.
+    // Through the overlay, like the page names in the dice window's picker
+    // (askMagicDice): this refusal and that list name the same book. The
+    // no-dice refusal under it (diceFor) names the CASTER and stays raw.
     ui.notifications.warn("CAIRN.Notify.GrimoireNoPages",
       { format: { name: t("item.name", book.name) } });
     return null;
   }
-  const maxDice = magicDice(actor);
-  if (maxDice < 1) {
-    ui.notifications.warn("CAIRN.Notify.GrimoireNoDice", { format: { name: actor.name } });
-    return null;
-  }
+  const maxDice = diceFor(actor);
+  if (maxDice < 1) return null;
   if (refusedForHands(actor, book)) return null;
 
-  const L = (k) => game.i18n.localize(k);
-  // Display names through the overlay; the VALUE stays the item id.
-  const pageOptions = pages.map((p) =>
-    `<option value="${esc(p.id)}">${esc(t("item.name", p.name))}</option>`).join("");
-  const powerOptions = Array.from({ length: maxDice }, (_, i) =>
-    `<option value="${i + 1}">${i + 1}</option>`).join("");
-  const picked = await foundry.applications.api.DialogV2.wait({
-    // The launching sheet's own window when it is popped out (review #34
-    // finding 1; the reasoning is at `_confirmAction` in actor-sheet.js).
-    renderOptions: { window: { windowId } },
-    window: {
-      title: game.i18n.format("CAIRN.GrimoireCastFrom", { book: t("item.name", book.name) }),
-      icon: "fas fa-hand-sparkles",
-    },
-    position: { width: 400 },
-    content: `
-      <div class="form-group">
-        <label>${L("CAIRN.GrimoireCastSpell")}</label>
-        <select name="page">${pageOptions}</select>
-      </div>
-      <div class="form-group">
-        <label>${game.i18n.format("CAIRN.GrimoireCastPick", { max: maxDice })}</label>
-        <select name="dice">${powerOptions}</select>
-      </div>`,
-    buttons: [
-      {
-        action: "cast", label: L("CAIRN.GrimoireCast"), icon: "fas fa-hand-sparkles", default: true,
-        callback: (_ev, button) => ({
-          pageId: String(button.form?.elements?.page?.value ?? ""),
-          dice: Number(button.form?.elements?.dice?.value) || 1,
-        }),
-      },
-      // `false`, never `null`: DialogV2 resolves a button as
-      // `(await callback(...)) ?? button.action` (dialog.mjs:273), so `null` is
-      // indistinguishable from NO callback and falls through to the string
-      // "cancel" — truthy at every call site. The kettlewright-import options
-      // dialog was fixed for this in review #9 and the same line was written
-      // three more times afterwards; `false` survives the `??` and reads as the
-      // refusal it is. Here the damage was masked ("cancel".pageId is
-      // undefined, so the guard below bailed by accident), which is exactly how
-      // it survived to be copied into castScroll, where it was not masked.
-      { action: "cancel", label: L("CAIRN.Cancel"), callback: () => false },
-    ],
-    rejectClose: false,
+  const picked = await askMagicDice({
+    title: game.i18n.format("CAIRN.GrimoireCastFrom", { book: t("item.name", book.name) }),
+    maxDice, windowId, pages,
   });
   if (!picked) return null;
   const page = actor.items.get(picked.pageId);
   if (!page) return null;
-  const bookNow = actor.items.get(book.id);
-  if (!bookNow || refusedForHands(actor, bookNow)) return null;
+  if (!stillInHand(actor, book)) return null;
 
   return reportCast(actor, page, picked.dice);
 };
@@ -539,14 +533,14 @@ export const castScroll = async (actor, scroll, { windowId } = {}) => {
     ui.notifications.warn(game.i18n.localize("CAIRN.Notify.ScrollSpent"));
     return null;
   }
-  const maxDice = magicDice(actor);
-  if (maxDice < 1) {
-    ui.notifications.warn("CAIRN.Notify.GrimoireNoDice", { format: { name: actor.name } });
-    return null;
-  }
+  const maxDice = diceFor(actor);
+  if (maxDice < 1) return null;
   if (refusedForHands(actor, scroll)) return null;
 
-  const picked = await askMagicDice(scroll, maxDice, windowId);
+  const picked = await askMagicDice({
+    title: game.i18n.format("CAIRN.GrimoireCastTitle", { spell: t("item.name", scroll.name) }),
+    maxDice, windowId,
+  });
   if (!picked) return null;
   // Re-asked: the dialog is seconds wide and NOT modal (review #34 finding
   // 133). A second press on the row's Cast opened a second dialog on the same
@@ -558,37 +552,56 @@ export const castScroll = async (actor, scroll, { windowId } = {}) => {
     ui.notifications.warn(game.i18n.localize("CAIRN.Notify.ScrollSpent"));
     return null;
   }
-  if (refusedForHands(actor, actor.items.get(scroll.id))) return null;
+  if (!stillInHand(actor, scroll)) return null;
   if (scrollCastInFlight.has(scroll.uuid)) return null;
   scrollCastInFlight.add(scroll.uuid);
   try {
-    return await spendScrollCast(actor, scroll, picked);
+    return await spendScrollCast(actor, scroll, picked.dice);
   } finally {
     scrollCastInFlight.delete(scroll.uuid);
   }
 };
 
 /**
- * The dice window one spell's cast asks — how many Magic Dice, 1..`maxDice` —
- * shared by the scroll's and the book's Cast so the two cannot drift. Resolves
- * the count, or `false` on Cancel, ×, or Escape.
- * @param {CairnItem} spell
- * @param {Number} maxDice
- * @param {String} [windowId]  the launching sheet's window, when popped out
- * @returns {Promise<Number|false|null>}
+ * The dice window every cast asks: how many Magic Dice, 1..`maxDice`, and for
+ * a Grimoire which page first. ONE window for all three casts so they can't
+ * drift: the Grimoire passes its castable `pages` and gets the page picker
+ * above the dice, while a scroll or a spellbook passes none and gets the dice
+ * alone. The caller words the title, because the Grimoire's names the book
+ * and the other two name the spell.
+ *
+ * Resolves `{pageId, dice}`, with `pageId` "" when no pages were offered, or a
+ * refusal: `false` from Cancel, `null` when the window is closed with × or
+ * Escape (core's dismissal, `DialogV2.wait` with `rejectClose: false`). Every
+ * caller reads both refusals the same way, `if (!picked)`.
+ * @param {object} ask
+ * @param {String} ask.title
+ * @param {Number} ask.maxDice
+ * @param {String} [ask.windowId]  the launching sheet's window, when popped out
+ * @param {CairnItem[]} [ask.pages]  a Grimoire's castable pages
+ * @returns {Promise<{pageId: String, dice: Number}|false|null>}
  */
-const askMagicDice = (spell, maxDice, windowId) => {
+const askMagicDice = ({ title, maxDice, windowId, pages }) => {
   const L = (k) => game.i18n.localize(k);
+  // Display names through the overlay; the VALUE stays the item id.
+  const pageOptions = (pages ?? []).map((p) =>
+    `<option value="${esc(p.id)}">${esc(t("item.name", p.name))}</option>`).join("");
+  const pagePicker = pages ? `
+      <div class="form-group">
+        <label>${L("CAIRN.GrimoireCastSpell")}</label>
+        <select name="page">${pageOptions}</select>
+      </div>` : "";
   const powerOptions = Array.from({ length: maxDice }, (_, i) =>
     `<option value="${i + 1}">${i + 1}</option>`).join("");
+  // Looked up on every ask, never cached: dev:glog-flags counts dialogs by
+  // stubbing `wait` on the class.
   return foundry.applications.api.DialogV2.wait({
-    renderOptions: { window: { windowId } },   // see castFromGrimoire
-    window: {
-      title: game.i18n.format("CAIRN.GrimoireCastTitle", { spell: t("item.name", spell.name) }),
-      icon: "fas fa-hand-sparkles",
-    },
+    // The launching sheet's own window when it is popped out (review #34
+    // finding 1; the reasoning is at `_confirmAction` in actor-sheet.js).
+    renderOptions: { window: { windowId } },
+    window: { title, icon: "fas fa-hand-sparkles" },
     position: { width: 400 },
-    content: `
+    content: `${pagePicker}
       <div class="form-group">
         <label>${game.i18n.format("CAIRN.GrimoireCastPick", { max: maxDice })}</label>
         <select name="dice">${powerOptions}</select>
@@ -596,16 +609,26 @@ const askMagicDice = (spell, maxDice, windowId) => {
     buttons: [
       {
         action: "cast", label: L("CAIRN.GrimoireCast"), icon: "fas fa-hand-sparkles", default: true,
-        callback: (_ev, button) => Number(button.form?.elements?.dice?.value) || 1,
+        callback: (_ev, button) => ({
+          pageId: String(button.form?.elements?.page?.value ?? ""),
+          dice: Number(button.form?.elements?.dice?.value) || 1,
+        }),
       },
-      // `false`, never `null` — see castFromGrimoire above for why. THIS is the
-      // site where it bit: the answer is read as the dice count with no shape
-      // test, so Cancel resolved "cancel", passed the caller's guard, and
-      // reached `new Roll("canceld6")` — which throws `Unresolved StringTerm`
-      // into an action handler core never awaits, so the player saw a dialog
-      // close and nothing else, with the error only in their console. A
-      // scroll's charge survived by its ordering (the spend follows the card),
-      // not by any guard.
+      // `false`, never `null`: DialogV2 resolves a button as
+      // `(await callback(...)) ?? button.action` (dialog.mjs:273), so `null` is
+      // indistinguishable from NO callback and falls through to the string
+      // "cancel", truthy at every call site. The kettlewright-import options
+      // dialog was fixed for this in review #9 and the same line was written
+      // three more times afterwards; `false` survives the `??` and reads as the
+      // refusal it is. While the Grimoire had its own copy of this window the
+      // damage there was masked ("cancel".pageId is undefined, so its page
+      // lookup bailed by accident), which is how it survived to be copied into
+      // the scroll's window, where it bit: that answer was read as the dice
+      // count with no shape test, so Cancel reached `new Roll("canceld6")`,
+      // which throws `Unresolved StringTerm` into an action handler core never
+      // awaits. The player saw a dialog close and nothing else, with the error
+      // only in their console. A scroll's charge survived by its ordering (the
+      // spend follows the card), not by any guard.
       { action: "cancel", label: L("CAIRN.Cancel"), callback: () => false },
     ],
     rejectClose: false,
@@ -616,10 +639,10 @@ const askMagicDice = (spell, maxDice, windowId) => {
  * Cast a SPELLBOOK from its own row: GLOG Magic WITHOUT Grimoires (2026-11-20,
  * user ask: spellbooks "should instead stay spell books but use the GloG magic
  * dice"). The whole cast machinery runs — Magic Dice up to min(4, free slots),
- * the resolved card, Fatigue, Mishaps — through the scroll's dice window and
- * the one `reportCast`, and nothing is spent: a book is not a scroll. A
- * carried book is not petty, so it costs a Magic Die like anything else in a
- * slot; that is the hack's own arithmetic.
+ * the resolved card, Fatigue, Mishaps — through the shared dice window
+ * (`askMagicDice`, as a scroll asks it) and the one `reportCast`, and nothing
+ * is spent: a book is not a scroll. A carried book is not petty, so it costs a
+ * Magic Die like anything else in a slot; that is the hack's own arithmetic.
  *
  * With Grimoires on there is no such cast (books there are scrolls, pages or
  * Transmute fodder); the row control is the affordance, every guard is here.
@@ -631,51 +654,149 @@ export const castSpellbook = async (actor, book, { windowId } = {}) => {
   if (actor?.type !== "character") return null;
   if (!game.settings.get(SETTINGS_NS, "enable-glog-magic") || grimoiresEnabled()) return null;
   if (book?.type !== "spellbook" || book.system.scroll || book.system.bound || book.system.broken) return null;
-  const maxDice = magicDice(actor);
-  if (maxDice < 1) {
-    ui.notifications.warn("CAIRN.Notify.GrimoireNoDice", { format: { name: actor.name } });
-    return null;
-  }
+  const maxDice = diceFor(actor);
+  if (maxDice < 1) return null;
   if (refusedForHands(actor, book)) return null;
-  const picked = await askMagicDice(book, maxDice, windowId);
+  const picked = await askMagicDice({
+    title: game.i18n.format("CAIRN.GrimoireCastTitle", { spell: t("item.name", book.name) }),
+    maxDice, windowId,
+  });
   if (!picked) return null;
-  if (!actor.items.get(book.id)) return null;
-  if (refusedForHands(actor, actor.items.get(book.id))) return null;
-  return reportCast(actor, book, picked);
+  if (!stillInHand(actor, book)) return null;
+  return reportCast(actor, book, picked.dice);
 };
 
 /** Scrolls whose cast is between its answer and its spend on this client,
  *  keyed by uuid — castScroll's twin of fatigueApplyInFlight below. */
 const scrollCastInFlight = new Set();
 
-/** castScroll's report and spend, once the cast is answered and claimed. */
-const spendScrollCast = async (actor, scroll, picked) => {
-  const card = await reportCast(actor, scroll, picked);
+/** castScroll's report and spend, once the cast is answered and claimed, for
+ *  the `dice` invested. */
+const spendScrollCast = async (actor, scroll, dice) => {
+  const card = await reportCast(actor, scroll, dice);
   // The spend, AFTER the report so a failed card never eats the scroll.
   // `_preUpdate`'s scroll pin deliberately leaves `uses.value` alone, which is
   // exactly what lets this stick.
   //
-  // ONE scroll is spent, not the row. Scrolls stack (findMatchingStack), and a
-  // bare `uses.value: 0` on a stack of two spent both (review #34 finding 95).
-  // A spent scroll is kept, not deleted (castScroll's docblock), so it splits off
-  // as its own row and the rest stay castable. The stack shrinks FIRST: if the
-  // create then fails, a scroll is gone — which is what the rule does to a
-  // scroll anyway — where the other order could leave one cast for free.
-  const quantity = Math.max(1, Number(scroll.system.quantity) || 1);
-  if (quantity > 1) {
-    await scroll.update({ "system.quantity": quantity - 1 });
-    const spent = scroll.toObject();
-    delete spent._id;
-    spent.system.quantity = 1;
-    spent.system.uses = { ...spent.system.uses, value: 0 };
-    // abNoStatusCard: the spent copy splitting off is the system's bookkeeping,
-    // not an "Item added" (review #34 finding 235) — the stack's "2 → 1" is the
-    // cast's one ledger card, as "1 → 0" is a single scroll's.
-    await actor.createEmbeddedDocuments("Item", [spent], { abNoStatusCard: true });
-  } else {
-    await scroll.update({ "system.uses.value": 0 });
-  }
+  // ONE scroll is spent, not the row: a bare `uses.value: 0` on a stack of two
+  // spent both (review #34 finding 95). A spent scroll is kept, not deleted
+  // (castScroll's docblock), so `splitOneOff` splits it off as its own row and
+  // the rest stay castable. If the split's create fails, a scroll is gone,
+  // which is what the rule does to a scroll anyway.
+  await splitOneOff(scroll, { "system.uses.value": 0 });
   return card;
+};
+
+/**
+ * Write `diff` to ONE copy of `item`. Scrolls and spellbooks stack
+ * (findMatchingStack), so a write meant for one copy would land on the whole
+ * row: on a stack, the stack shrinks by one and one copy splits off carrying
+ * `diff`, written over the item's own data at the same dotted paths. A single
+ * copy takes `diff` in place. The two gestures that change one copy share it:
+ * the spent scroll (spendScrollCast) and the page a Transmute binds, from a
+ * book or a scroll (transmuteToPage). They
+ * used to be two copies kept in step by hand: the Transmute's split (review
+ * #34 finding 213) copied the scroll's (finding 95), and the card fix
+ * (finding 235) had to land in both.
+ *
+ * The stack shrinks FIRST: if the create then fails, a copy is gone, where the
+ * other order could leave one for free (a cast that spent nothing, a page
+ * that cost nothing). The copy lands on the item's own actor (`parent`).
+ *
+ * abNoStatusCard on the create only (review #34 finding 235): the copy
+ * splitting off is the system's bookkeeping, not an "Item added". The stack's
+ * "2 → 1" is the gesture's one ledger card, as a single copy's own update is
+ * (a scroll's "1 → 0", a page's "Bound into the Grimoire"), so the shrink
+ * keeps its card.
+ * @param {CairnItem} item  one of an actor's items, one copy or a stack
+ * @param {Object} diff     the update for that one copy, as dotted paths
+ * @returns {Promise<void>}
+ */
+const splitOneOff = async (item, diff) => {
+  const quantity = Math.max(1, Number(item.system.quantity) || 1);
+  if (quantity > 1) {
+    await item.update({ "system.quantity": quantity - 1 });
+    const copy = item.toObject();
+    delete copy._id;
+    copy.system.quantity = 1;
+    for (const [key, value] of Object.entries(diff)) foundry.utils.setProperty(copy, key, value);
+    await item.parent.createEmbeddedDocuments("Item", [copy], { abNoStatusCard: true });
+  } else {
+    await item.update(diff);
+  }
+};
+
+/**
+ * Transmute a spellbook or spellscroll into `actor`'s carried Grimoire: the
+ * item becomes a BOUND PAGE (weightless, grouped under the book, no way back —
+ * CairnItem holds the invariant). The sheet's row control is the affordance,
+ * and its pageTransmute action calls this. Every precondition is re-derived
+ * here because a sheet rendered before the book filled up, or before the book
+ * left, must not be a way through. The scroll's conversion is the hack's paid
+ * one — 50gp and 6 hours — and the cost STAYS PROSE in the confirm (no
+ * automation of mechanical text; trust players).
+ *
+ * Unlike a cast after its dice window, nothing is read again once the confirm
+ * is answered: the confirm is modal, so only another client can change the
+ * book meanwhile.
+ * @param {CairnActor} actor
+ * @param {CairnItem} item  the row's item, one of `actor`'s
+ * @param {object} [options]
+ * @param {String} [options.windowId]  the launching sheet's window, when popped out
+ * @returns {Promise<void>}
+ */
+export const transmuteToPage = async (actor, item, { windowId } = {}) => {
+  if (!item || item.type !== "spellbook" || item.system.bound) return;
+  if (actor?.type !== "character") return;
+  // The hack's gesture, gated as castScroll is (review #34 finding 223), and
+  // on its Grimoires option (2026-11-20): the row control is the affordance,
+  // this is the enforcement.
+  if (!grimoiresEnabled()) return;
+  const grimoire = grimoiresOn(actor)[0];
+  // A broken Grimoire takes no new page (review #35), whatever a stale row
+  // offered.
+  if (!grimoire || grimoire.system.broken) return;
+  const pageCount = pagesOfGrimoire(actor, grimoire).length;
+  if (pageCount >= (grimoire.system.grimoirePages ?? 0)) {
+    ui.notifications.warn("CAIRN.Notify.GrimoireFull",
+      { format: { name: t("item.name", grimoire.name) } });
+    return;
+  }
+  // Names go into dialog HTML and are user-authored text (esc).
+  //
+  // Both are shipped Items — the Grimoire out of the Reliquary, the spell out
+  // of a spellbook pack — so both read through the content overlay, exactly as
+  // the page picker in askMagicDice does. Without it a Spanish player clicks
+  // Transmute on a row reading "Cuerda" and is asked to bind "Rope": the same
+  // item wearing two names in one gesture. Translate first, escape second —
+  // the overlay is keyed on the authored English, and escaping first would
+  // hand it entity-mangled text that can never match.
+  //
+  // Looked up on every ask, never cached: dev:glog-flags and dev:grimoire
+  // answer it by stubbing `confirm` on the class.
+  const proceed = await foundry.applications.api.DialogV2.confirm({
+    renderOptions: { window: { windowId } },   // see _confirmAction in actor-sheet.js
+    // A TITLE (review #34 finding 60; the Drop confirm's, review #33): the
+    // row control's own label, so the window names the gesture that opened it.
+    window: { title: game.i18n.localize("CAIRN.GrimoireTransmute") },
+    content: game.i18n.format(
+      item.system.scroll ? "CAIRN.GrimoireTransmuteScrollQ" : "CAIRN.GrimoireTransmuteQ",
+      { spell: esc(t("item.name", item.name)), book: esc(t("item.name", grimoire.name)) }),
+    rejectClose: false,
+    modal: true,
+  });
+  if (!proceed) return;
+  // The page names ITS book (issue #17). The key is minted here if the book
+  // predates the field, so a legacy Grimoire acquires an identity the first
+  // time a page needs to name it rather than waiting for the migration.
+  const boundTo = await ensureGrimoireKey(grimoire);
+  // ONE copy binds, not the row (review #34 finding 213). Books and scrolls
+  // stack (findMatchingStack) and the confirm offers one copy for one
+  // conversion's cost, but a ×2 row became one page carrying quantity 2 —
+  // counted as one page, the other copy no longer castable. `splitOneOff`
+  // shrinks the stack and splits one copy off as the page, as it does a spent
+  // scroll; the item seam pins the arriving page.
+  await splitOneOff(item, { "system.bound": true, "system.boundTo": boundTo });
 };
 
 /** Cast whispers whose Fatigue button is currently running on this client,

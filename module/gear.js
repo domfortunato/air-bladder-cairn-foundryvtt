@@ -219,6 +219,18 @@ export const handsBlock = (item) => {
 export const isHeldLight = (item) => isHoldableLight(item) && item.system?.equipped === true && !item.system?.broken;
 
 /**
+ * Is this a GLoG Grimoire: an `item` wearing the `grimoire` flag? ItemData's
+ * comment in data-models.js says why it's a flag and not a type. The one test
+ * the Grimoire checks share, on a document or on plain item data. Two keep
+ * their own spelling: cairn.js `migrateGrimoirePages` (a migration stays as it
+ * was written) and light-sources.js `bookKind` (that file imports nothing, and
+ * this one imports it).
+ * @param {Item|Object} x
+ * @returns {Boolean}
+ */
+export const isGrimoireBook = (x) => x?.type === "item" && !!x.system?.grimoire;
+
+/**
  * A book a creature can EQUIP (2026-11-21, user asks: a badge on page 1
  * showing "if a spell book, grimoire or scroll is equipped", and scrolls and
  * the Grimoire made equippable): a spellbook or scroll that is not a bound
@@ -228,7 +240,7 @@ export const isHeldLight = (item) => isHoldableLight(item) && item.system?.equip
  * @returns {Boolean}
  */
 export const isHoldableBook = (item) => (item?.type === "spellbook" && !item.system?.bound)
-  || (item?.type === "item" && item.system?.grimoire === true);
+  || isGrimoireBook(item);
 
 /** Is this item a book equipped right now (and not broken)? */
 export const isHeldBook = (item) => isHoldableBook(item) && item.system?.equipped === true && !item.system?.broken;
@@ -950,7 +962,7 @@ export const findMatchingStack = (actor, itemLike) =>
     (it) => it.name === itemLike.name && it.type === itemLike.type
       && !!it.system?.scroll === !!itemLike.system?.scroll
       && !!it.system?.bound === !!itemLike.system?.bound
-      && !it.system?.grimoire && !itemLike.system?.grimoire
+      && !isGrimoireBook(it) && !isGrimoireBook(itemLike)
       && isSpentScroll(it) === isSpentScroll(itemLike)
       // A broken item and an intact one are different things for the same
       // reason (review #35): the merge only adds quantity, so an intact unit

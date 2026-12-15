@@ -152,7 +152,7 @@ learning:
 | 20 | `utils.js` | dice formulas, damage helpers, the Attack window and the "which one?" picker |
 | 19 | `settings.js` | every behavioural switch |
 | 13 | `compendium.js` | every lookup into a compendium pack |
-| 12 | `gear.js` | gear resolution, loadout order, capacity verdicts, and what's in hand: held shields, lights and books, Hands full, lighting and its chat card |
+| 13 | `gear.js` | gear resolution, loadout order, capacity verdicts, and what's in hand: held shields, lights and books, Hands full, lighting and its chat card; and what a Grimoire is (`isGrimoireBook`) |
 | 10 | `character-generator.js` | generation, and the helpers other features borrow from it |
 | 8 | `glog.js` | the GLoG hack's two switches (`glogEnabled`, `grimoiresEnabled`) and its conversion |
 | 8 | `icons.js` | the class-art table, and the Kind and role vocabulary the shop, generation and `mounts.mjs` share (`TRANSPORT_KINDS`, `ROLE_OF_KIND`, `KIND_OF_ROLE`) |

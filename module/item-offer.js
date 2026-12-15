@@ -47,7 +47,7 @@
 
 import { t, actorDisplayName, itemNamespaces } from "./i18n-content.js";
 import { FATIGUE_NAME } from "./item/item.js";
-import { findMatchingStack, capacityVerdict, slotsNeeded, landingNeed } from "./gear.js";
+import { findMatchingStack, capacityVerdict, slotsNeeded, landingNeed, isGrimoireBook } from "./gear.js";
 import { windowIdOf, isBulky } from "./utils.js";
 import { PERSON_ROLES } from "./data-models.js";
 
@@ -132,7 +132,7 @@ export const canOfferItem = (item) => {
   // in play.
   if (item.actor.pack) return { ok: false, reason: "CAIRN.Notify.OfferNotYourActor" };
   if (item.name === FATIGUE_NAME) return { ok: false, reason: "CAIRN.Notify.OfferNoFatigue" };
-  if ((item.type === "item" && item.system?.grimoire) || item.system?.bound) {
+  if (isGrimoireBook(item) || item.system?.bound) {
     return { ok: false, reason: "CAIRN.Notify.OfferNoGrimoire" };
   }
   return { ok: true };
@@ -218,7 +218,7 @@ const sanitizeDelivery = (data) => {
   // The list stays explicit so garbage on the wire is still refused; a new
   // item type must be added here or its offers hit that loop.
   if (!["item", "weapon", "armor", "spellbook", "object", "background", "transport"].includes(data.type)) return null;
-  if ((data.type === "item" && data.system?.grimoire) || data.system?.bound) return null;
+  if (isGrimoireBook(data) || data.system?.bound) return null;
   if (data.name === FATIGUE_NAME) return null;
   delete data._id;
   data.sort = 0;

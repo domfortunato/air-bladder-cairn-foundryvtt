@@ -34,6 +34,7 @@
 import { t } from "./i18n-content.js";
 import { itemSlotCost, formatCount } from "./utils.js";
 import { isWardenJournal } from "./calendar-events.js";
+import { isGrimoireBook } from "./gear.js";
 
 /**
  * The flag scope, DECLARED HERE rather than imported, and that is the one piece
@@ -624,7 +625,7 @@ const moveClaimedPileItem = async (actor, item, { announce = false, place = "", 
   // An unkeyed legacy book's pages are stamped with it.
   if (pages.length) {
     const key = copies[0].system?.grimoireKey ?? "";
-    const taken = pile.items.some((i) => i.type === "item" && i.system?.grimoire && i.system.grimoireKey === key);
+    const taken = pile.items.some((i) => isGrimoireBook(i) && i.system.grimoireKey === key);
     if (!key || taken) {
       const fresh = foundry.utils.randomID();
       copies[0].system.grimoireKey = fresh;

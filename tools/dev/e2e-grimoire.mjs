@@ -286,7 +286,7 @@ try {
 
   // The EMPTY-book refusal, while the book is still empty. It names the book,
   // so it goes through the content overlay like every other name a player reads
-  // (review #16) -- the picker two lines below it in grimoire.js always did.
+  // (review #16) -- the page picker in grimoire.js (askMagicDice) always did.
   // Reached the stale-sheet way, since the control the guard answers is exactly
   // the one this state does not render: a sheet drawn while the book had pages,
   // clicked after they left.
@@ -1458,10 +1458,12 @@ try {
   // Cancel really cancels (review #15). DialogV2 resolves a button as
   // `(await callback(...)) ?? button.action` (dialog.mjs:273), so a callback
   // returning `null` is indistinguishable from NO callback and falls through to
-  // the STRING "cancel" — truthy, past `if (!picked)`, into
-  // `new Roll("canceld6")`, which throws `Unresolved StringTerm` into an action
-  // handler core never awaits. The player saw the dialog close and nothing at
-  // all; the error reached only their console. Run BEFORE the cast leg below,
+  // the STRING "cancel" — truthy, past `if (!picked)`, into the cast with no
+  // real dice count (`"cancel".dice` is undefined, so `new Roll("undefinedd6")`;
+  // `"canceld6"` back when the window answered a bare number), which throws
+  // `Unresolved StringTerm` into an action handler core never awaits. The
+  // player saw the dialog close and nothing at all; the error reached only
+  // their console. Run BEFORE the cast leg below,
   // while the scroll is still unspent, so "it kept its charge" is an assertion
   // rather than a tautology about an already-spent scroll.
   const cancelRun = await gm.evaluate(async (id) => {

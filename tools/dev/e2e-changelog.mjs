@@ -671,8 +671,9 @@ const run = async () => {
 
       since = await messageIds(gm);
       await leg("a book bound into the Grimoire → 'Bound into the Grimoire'", async () => {
-        // Transmute's single-book write (#onPageTransmute) is this update; the
-        // ledger is hook-driven, so the write itself is the action under test.
+        // Transmute's single-book write (grimoire.js transmuteToPage, through
+        // splitOneOff) is this update; the ledger is hook-driven, so the write
+        // itself is the action under test.
         await alice.evaluate((id) => game.actors.get(id).items.find((i) => i.name === "Probe Tome")
           .update({ "system.bound": true, "system.boundTo": "zzledger" }), created.witness);
         const logs = await logsSince(gm, since);

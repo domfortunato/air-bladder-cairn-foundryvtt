@@ -1,7 +1,7 @@
 import { SETTINGS_NS } from "../settings.js";
 import { grantSourceLabel, isBulky } from "../utils.js";
 import { iconForItem, SPELLBOOK_ICON, SPELLSCROLL_ICON } from "../icons.js";
-import { isHoldableLight } from "../gear.js";
+import { isHoldableLight, isGrimoireBook } from "../gear.js";
 import { glogEnabled, grimoiresEnabled, glogConversionDiff, glogTextCached } from "../glog.js";
 import { repointWholeWrite } from "../art-paths.js";
 import { t, itemNamespaces } from "../i18n-content.js";
@@ -196,7 +196,7 @@ export const arrivingItemSources = async (sources, actorType) => {
     ? await glogTextCached()
     : null;
   for (const source of sources) {
-    if (source?.type === "item" && source.system?.grimoire) {
+    if (isGrimoireBook(source)) {
       if (actorType === "character" && keys.size) { surplus += 1; changed = true; continue; }
       const key = source.system.grimoireKey;
       if (key && !keys.has(key)) { keys.add(key); items.push(source); continue; }
@@ -341,14 +341,13 @@ export class CairnItem extends Item {
    * @returns {false|void} false when the splice left nothing to create
    */
   static #enforceOneBook(documents, parent) {
-    const isGrimoire = (d) => d?.type === "item" && d?.system?.grimoire;
     // Seeded from the parent for completeness only: a book arriving at a
     // character who already has one was refused one seam up and is not in
     // `documents` to begin with.
-    let seen = parent.items.some(isGrimoire);
+    let seen = parent.items.some(isGrimoireBook);
     const surplus = [];
     for (const doc of documents) {
-      if (!isGrimoire(doc)) continue;
+      if (!isGrimoireBook(doc)) continue;
       if (seen) surplus.push(doc);
       else seen = true;
     }
@@ -387,9 +386,9 @@ export class CairnItem extends Item {
     // This half answers "does the character ALREADY have one". It cannot answer
     // "does this batch contain two" — see `_preCreateOperation` below, which is
     // the only seam that can.
-    if (this.type === "item" && this.system.grimoire
+    if (isGrimoireBook(this)
         && this.parent?.type === "character"
-        && this.parent.items.some((i) => i.type === "item" && i.system?.grimoire)) {
+        && this.parent.items.some(isGrimoireBook)) {
       ui.notifications.warn(game.i18n.localize("CAIRN.Notify.GrimoireOnlyOne"));
       return false;
     }
@@ -403,10 +402,10 @@ export class CairnItem extends Item {
     // A key already worn by a book on the SAME parent is a DUPLICATE, not a
     // move — nothing is in two places on one actor — and gets a fresh one, or
     // the copy and the original would share one library between them.
-    if (this.type === "item" && this.system.grimoire) {
+    if (isGrimoireBook(this)) {
       const key = this.system.grimoireKey;
       const clash = key && this.parent?.items.some((i) =>
-        i !== this && i.type === "item" && i.system?.grimoire && i.system.grimoireKey === key);
+        i !== this && isGrimoireBook(i) && i.system.grimoireKey === key);
       if (!key || clash) {
         this.updateSource({ system: { grimoireKey: foundry.utils.randomID() } });
       }
@@ -449,11 +448,12 @@ export class CairnItem extends Item {
     // It also unblocked the scroll art. `_preUpdate` only re-arts an item whose
     // image is still ours to change, and a bag was not — so ticking Scroll on a
     // dialog-created spellbook silently left the bag in place.
+    //
+    // The art is `getDefaultArtwork`'s, the rule the schema seam uses, so the
+    // two can't drift. It reads `_source`, which already holds what the blocks
+    // above wrote: a book that just became a scroll gets the scroll's picture.
     if (!this.img || this.img === this.constructor.DEFAULT_ICON) {
-      const art = this.type === "spellbook" && this.system.scroll
-        ? SPELLSCROLL_ICON
-        : iconForItem(this.type, this.name);
-      this.updateSource({ img: art });
+      this.updateSource({ img: this.constructor.getDefaultArtwork(this._source).img });
     }
 
     if (this.type !== "spellbook" || !this.system.scroll) return;
@@ -492,7 +492,7 @@ export class CairnItem extends Item {
     // book wears. Stripped rather than refused, the scroll-pin precedent: the
     // rest of the edit lands and the clearing silently does not. The sheet
     // offers no control; only an API write can even try. (Review #15.)
-    if (this.type === "item" && this.system.grimoire && this.system.grimoireKey
+    if (isGrimoireBook(this) && this.system.grimoireKey
         && changed.system && "grimoireKey" in changed.system
         && isClearing(changed.system.grimoireKey)) {
       delete changed.system.grimoireKey;
@@ -640,7 +640,7 @@ export class CairnItem extends Item {
     // the book badge); a bound Grimoire page never is.
     this.system.isEquipable =
       (["weapon", "armor", "spellbook"].includes(this.type) || isHoldableLight(this)
-        || (this.type === "item" && this.system.grimoire === true)) &&
+        || isGrimoireBook(this)) &&
       !this.system.bound &&
       !this.system.broken &&
       !this.actor?.isThing;
@@ -692,7 +692,7 @@ export class CairnItem extends Item {
     // canDrop and canReceiveOffer already draw for the target.
     this.system.canGive = !!this.actor?.isOwner && !this.actor?.pack
       && !this.system.isFatigue
-      && !(this.type === "item" && this.system.grimoire)
+      && !isGrimoireBook(this)
       && !this.system.bound;
 
     // Grant-source chip (Background / Bond / Question) shown beside the item's

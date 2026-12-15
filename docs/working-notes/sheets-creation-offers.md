@@ -5,7 +5,9 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
 ## Item sheets, GLoG
 
 - GLoG sheet flags render only while `enable-glog-magic` is on: `showGrimoire` =
-  hack on AND already a Grimoire (no item offers to become one). Spellbook GLoG box
+  Grimoires on AND already a Grimoire (no item offers to become one). One test says
+  what a Grimoire is, everywhere but the key migration and `bookKind`:
+  `isGrimoireBook` (gear.js, beside `isHoldableBook`). Spellbook GLoG box
   only while on; Scroll always. `rerenderItemSheets` rides the onChange.
   `spellbookCompact` / `.plain-item` grid variants. Gate `dev:glog-flags`.
 - The GLoG hack is one-way for a campaign.
@@ -17,7 +19,7 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   Grimoire box). Off: `glogConversionDiff` swaps WORDING only, a canon book stays a
   book (create seam and Actor.create payload alike), generation rebuilds the GLoG
   pack's scroll-form spells as books (`spellbookItem`, gear.js), and a book's row
-  offers Cast (`castSpellbook`, the scroll's `askMagicDice` window, the one
+  offers Cast (`castSpellbook`, the shared `askMagicDice` window, the one
   `reportCast`, nothing spent). A world that had GLoG on keeps Grimoires
   (`seedGlogGrimoires`, marker `glog-grimoires-seeded`, before the ready hook's GLoG
   resume). Gate `dev:glog-books`; the probes that shadow GLoG on shadow Grimoires on
@@ -366,10 +368,10 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   scroll or Grimoire casts only while EQUIPPED, and never with a shield or
   light equipped: `castRefusal` (gear.js), asked by all three casts in
   grimoire.js after their own refusals and again once the dice window is
-  answered, and by the sheet, which greys the row's Cast (`castBlocked`,
-  `.cast-blocked`, "Equip it first to cast.") but keeps its press so a click
-  gives the refusal in full. `registerBothHands` (gear.js, on `init` in
-  cairn.js) puts away the shield and light when a book becomes equipped, and
+  answered (`stillInHand`), and by the sheet, which greys the row's Cast
+  (`castBlocked`, `.cast-blocked`, "Equip it first to cast.") but keeps its
+  press so a click gives the refusal in full. `registerBothHands` (gear.js, on
+  `init` in cairn.js) puts away the shield and light when a book becomes equipped, and
   the book when either does, on the changing client, by every route (user
   pick: put away, never refuse). A light put away so goes out through
   `registerHeldLightSync`. Casting is character-only, so the refusals have no

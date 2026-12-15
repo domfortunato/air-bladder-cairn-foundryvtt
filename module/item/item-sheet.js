@@ -1,4 +1,4 @@
-import { resolveGearItem } from "../gear.js";
+import { resolveGearItem, isGrimoireBook } from "../gear.js";
 import { previewBackground, duplicateBackgroundToWorld } from "../character-generator.js";
 import { t, itemNamespaces } from "../i18n-content.js";
 import { TRANSPORT_KINDS } from "../icons.js";
@@ -351,7 +351,7 @@ export class CairnItemSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
     // a mis-tick made that rope the character's one permitted book. Since
     // 2026-11-20 the Grimoire box is the GRIMOIRES option's, not GLOG's alone.
     context.glogEnabled = glogEnabled();
-    context.showGrimoire = grimoiresEnabled() && !!this.item.system?.grimoire;
+    context.showGrimoire = grimoiresEnabled() && isGrimoireBook(this.item);
     // A spellbook that is neither a scroll nor under GLOG has FOUR counters —
     // two rows — where the spellbook grid declares three counter rows for the
     // five or six it was laid out for; without this the third row sat empty
