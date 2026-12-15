@@ -2067,6 +2067,400 @@ try {
   check("control: createOwnedItem with weightless false inside system makes an ordinary item",
     petty.direct?.notPetty === false, JSON.stringify(petty.direct));
 
+  /* ---- Z. the hand-over protocol (refactor survey 2026-12-14, SHEETACT-6, OFFER-7) */
+  console.log("\nthe hand-over protocol: the wire's strip, the type wall, who may answer");
+  // Four legs written ahead of a refactor of item-offer.js that mustn't change
+  // what it does (one strip for every hand-over route, one "may this user
+  // answer" test), so each has to pass on the code before it and after it.
+  // Every actor here is planted on the GM's client, stamped, and read by the id
+  // it was given; each card is one these legs post, read by its own id. Every
+  // shadow, hook and ownership change is put back in this section's finally,
+  // and the run's teardown sweeps the actors and cards.
+  //
+  // Z1 and Z2 share one card, and its giver's client is made hostile in page:
+  // Alice's own game.socket.emit is wrapped so the offerRelease she sends for
+  // that card carries crafted item data. That's all a hostile giver needs,
+  // since the release is built and sent on the giver's client. It reaches
+  // sanitizeDelivery's own strip on Bob's client, which nothing else probes:
+  // an honest release has already been stripped by buildOfferItemData before
+  // it leaves. Bob's target records what reaches its createOwnedItem (a
+  // recorder that forwards every argument untouched), and that's the only
+  // place a planted _id can be seen at all, because the server gives a created
+  // document a fresh id unless keepId is asked for (server-backend.mjs
+  // `_createDocuments`), so no landed copy ever shows one.
+  const STRIP_FIELDS = ["_id", "sort", "equipped", "quantity", "weightless", "grantSource", "droppedAt"];
+  // What a hand-over payload (the wire's, or what reached the create door)
+  // still carries that the strip owes away.
+  const payloadLeaks = (d) => {
+    const scope = d?.flags?.["air-bladder"] ?? {};
+    return [
+      !!d && "_id" in d && "_id",
+      d?.sort !== 0 && "sort",
+      d?.system?.equipped !== false && "equipped",
+      d?.system?.quantity !== 1 && "quantity",
+      !!d && "weightless" in d && "weightless",
+      "grantSource" in scope && "grantSource",
+      "droppedAt" in scope && "droppedAt",
+    ].filter(Boolean);
+  };
+  // The same, read off a landed item's source. A landed item always has an
+  // _id, so it's the planted one that's looked for, and Petty is whatever
+  // system.weightless says.
+  const landedLeaks = (s, plantedId) => {
+    const scope = s?.flags?.["air-bladder"] ?? {};
+    return [
+      s?._id === plantedId && "_id",
+      s?.sort === 999 && "sort",
+      s?.system?.equipped === true && "equipped",
+      s?.system?.quantity !== 1 && "quantity",
+      s?.system?.weightless === true && "petty",
+      "grantSource" in scope && "grantSource",
+      "droppedAt" in scope && "droppedAt",
+    ].filter(Boolean);
+  };
+  // What the create door keeps of the crafted payload when nothing strips it
+  // first: every field but the _id, which the server replaces, with the
+  // top-level weightless showing up as Petty.
+  const DOOR_CARRIES = ["sort", "equipped", "quantity", "petty", "grantSource", "droppedAt"];
+  const zFix = await gm.evaluate(async ({ giverId, stamp }) => {
+    const L = CONST.DOCUMENT_OWNERSHIP_LEVELS;
+    const bobU = game.users.getName("Bob");
+    const flags = { "air-bladder": { probeFixture: stamp } };
+    // Bob's, and visible to Alice so she can offer to it: the target shape
+    // every player leg here uses.
+    const person = (name) => Actor.implementation.create({
+      name, type: "character", flags, ownership: { default: L.LIMITED, [bobU.id]: L.OWNER },
+    });
+    const strip = await person("ZZ Offer Strip Target");
+    const gone = await person("ZZ Offer Gone Target");
+    const stale = await person("ZZ Offer Stale Target");
+    // Z1's control: nobody's, and never offered to.
+    const control = await Actor.implementation.create({ name: "ZZ Offer Strip Control", type: "character", flags });
+    // One row per card on the run's giver, each given its id up front and
+    // read back by it.
+    const ids = { strip: foundry.utils.randomID(), gone: foundry.utils.randomID(), stale: foundry.utils.randomID() };
+    const giver = game.actors.get(giverId);
+    await giver.createEmbeddedDocuments("Item", [
+      { _id: ids.strip, name: "ZZ Strip Twine", type: "item", flags },
+      { _id: ids.gone, name: "ZZ Gone Lantern", type: "item", flags },
+      { _id: ids.stale, name: "ZZ Stale Whistle", type: "item", flags },
+    ], { keepId: true });
+    return {
+      bobId: bobU.id,
+      rows: Object.values(ids).every((id) => giver.items.get(id)?.system.quantity === 1),
+      strip: { id: strip.id, uuid: strip.uuid, items: strip.items.map((i) => i.id) },
+      gone: { id: gone.id, uuid: gone.uuid },
+      stale: { id: stale.id, uuid: stale.uuid, name: stale.name },
+      controlId: control.id,
+      itemIds: ids,
+    };
+  }, { giverId: fix.giverId, stamp: "item-offer-protocol" });
+  /** Alice offers the giver's row `itemId` to `targetUuid`; resolves to the
+   *  card's id once Bob's copy of it has Accept, or null. */
+  const protocolOffer = async (itemId, targetUuid) => {
+    const id = await alice.evaluate(async ({ giverId, itemId, targetUuid }) => {
+      const { createItemOffer } = await import(`/systems/${game.system.id}/module/item-offer.js`);
+      let giver = null, item = null, target = null;
+      for (let i = 0; i < 60 && !(item && target); i++) {
+        giver = game.actors.get(giverId);
+        item = giver?.items.get(itemId) ?? null;
+        target = foundry.utils.fromUuidSync(targetUuid);
+        if (!(item && target)) await new Promise((r) => setTimeout(r, 100));
+      }
+      if (!item || !target) return null;
+      return (await createItemOffer(giver, item, target))?.id ?? null;
+    }, { giverId: fix.giverId, itemId, targetUuid });
+    if (!id) return null;
+    const ready = await poll(bob, (id) =>
+      document.querySelector(`.chat-message[data-message-id="${id}"] .cairn-offer-accept`) ? true : null, id);
+    return ready ? id : null;
+  };
+  // A STALE BUTTON: this client's own render of the card, made now and kept
+  // for a later press. bindOfferCard binds the same handler on it as on the
+  // row in the chat log, and nothing re-renders it, where the log redraws a
+  // row whenever its message changes. So it's exactly the button a player
+  // still has on screen after the world moved under it.
+  const keepStaleButton = (page, id, cls) => page.evaluate(async ({ id, cls }) => {
+    const message = game.messages.get(id);
+    const btn = message ? (await message.renderHTML()).querySelector(`.${cls}`) : null;
+    window.__protocolStale = btn ?? null;
+    return !!btn;
+  }, { id, cls });
+  // Press the kept button, recording every warning this client is shown (a
+  // fresh recorder per press, so nothing earlier is read), until a warning
+  // comes or the card's state moves, for up to fifteen seconds. The recorder
+  // goes in the finally.
+  const pressStale = (page, id) => page.evaluate(async (id) => {
+    const state = () => game.messages.get(id)?.getFlag("air-bladder", "itemOffer")?.state ?? null;
+    const before = state();
+    const warns = [];
+    const N = ui.notifications;
+    const own = Object.hasOwn(N, "warn");
+    const orig = N.warn;
+    N.warn = function (m, ...rest) {
+      const o = rest[0] ?? {};
+      warns.push({ key: String(m), target: o.format?.target ?? null,
+        text: o.format ? game.i18n.format(String(m), o.format) : game.i18n.localize(String(m)) });
+      return orig.call(this, m, ...rest);
+    };
+    try {
+      const btn = window.__protocolStale;
+      if (!btn) return { pressed: false, before, warns, after: state() };
+      btn.click();
+      for (let i = 0; i < 150 && !warns.length && state() === before; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return { pressed: true, before, warns, after: state(), mask: game.i18n.localize("CAIRN.Offer.HiddenTarget") };
+    } finally {
+      if (own) N.warn = orig;
+      else delete N.warn;
+    }
+  }, id);
+  // Every state a card passes through, as the Warden's client sees it, for
+  // telling a round that ended from one that hasn't.
+  await gm.evaluate(() => {
+    window.__protocolStates = {};
+    window.__protocolStatesHook = Hooks.on("updateChatMessage", (doc) => {
+      const f = doc.getFlag("air-bladder", "itemOffer");
+      if (f) (window.__protocolStates[doc.id] ??= []).push(f.settled ? "settled" : f.state);
+    });
+  });
+
+  try {
+    // Z1 + Z2. One card to Bob's empty person, accepted five times: four
+    // releases typed as nothing the system registers (refused, so the card
+    // reopens), then the same crafted release typed as an item, which lands.
+    const c1 = zFix.rows ? await protocolOffer(zFix.itemIds.strip, zFix.strip.uuid) : null;
+    if (c1) {
+      await alice.evaluate((id) => {
+        const sock = game.socket;
+        window.__protocolEmitOwn = Object.hasOwn(sock, "emit");
+        window.__protocolOrigEmit = sock.emit;
+        window.__protocolPlantedId = foundry.utils.randomID();
+        window.__protocolWireType = null;
+        window.__protocolWire = [];
+        sock.emit = function (event, payload, ...rest) {
+          if (payload?.action === "offerRelease" && payload.messageId === id && payload.itemData) {
+            const honest = payload.itemData;
+            const crafted = {
+              ...honest,
+              _id: window.__protocolPlantedId,
+              type: window.__protocolWireType ?? honest.type,
+              sort: 999,
+              weightless: true,
+              system: { ...honest.system, equipped: true, quantity: 5, weightless: false },
+              flags: { ...honest.flags, "air-bladder": { ...honest.flags?.["air-bladder"],
+                grantSource: "background", droppedAt: "ZZ planted note" } },
+            };
+            window.__protocolWire.push(JSON.parse(JSON.stringify(crafted)));
+            payload = { ...payload, itemData: crafted };
+          }
+          return window.__protocolOrigEmit.call(this, event, payload, ...rest);
+        };
+      }, c1);
+      await bob.evaluate((targetId) => {
+        const live = game.actors.get(targetId);
+        const real = live.createOwnedItem;
+        window.__protocolDoor = [];
+        live.createOwnedItem = function (data, ...rest) {
+          window.__protocolDoor.push(JSON.parse(JSON.stringify(data ?? null)));
+          return real.call(this, data, ...rest);
+        };
+      }, zFix.strip.id);
+      // One round: arm the wire type, press Bob's Accept once his copy is open
+      // with the button drawn, then wait for the Warden's client to see the
+      // card accepted and then reopened or settled.
+      const stripRound = async (wireType) => {
+        await alice.evaluate((t) => { window.__protocolWireType = t; }, wireType);
+        await gm.evaluate((id) => { window.__protocolStates[id] = []; }, c1);
+        const clicked = await poll(bob, (id) => {
+          const open = game.messages.get(id)?.getFlag("air-bladder", "itemOffer")?.state === "open";
+          const btn = document.querySelector(`.chat-message[data-message-id="${id}"] .cairn-offer-accept`);
+          if (!open || !btn) return null;
+          btn.click();
+          return true;
+        }, c1);
+        const states = clicked ? await poll(gm, (id) => {
+          const s = window.__protocolStates[id] ?? [];
+          return s.includes("accepted") && ["settled", "open"].includes(s.at(-1)) ? s.slice() : null;
+        }, c1, 20000) : null;
+        return {
+          clicked: !!clicked, states,
+          wireType: await alice.evaluate(() => window.__protocolWire.at(-1)?.type ?? null),
+          door: await bob.evaluate(() => window.__protocolDoor.length),
+          landed: await gm.evaluate(({ targetId, had }) =>
+            game.actors.get(targetId)?.items.filter((i) => !had.includes(i.id)).length ?? -1,
+          { targetId: zFix.strip.id, had: zFix.strip.items }),
+        };
+      };
+      // "base" is core's own name for an untyped document. "constructor" is a
+      // key every object inherits, so a test of whether the type is a key of
+      // the registered models has to ask for an own key to refuse it. And
+      // ["item"] is an array holding a registered type: a key test turns a key
+      // that isn't a string into one, so it reads that as "item" unless it
+      // asks for a string first.
+      const refused = [];
+      for (const type of ["base", "zz-probe", "constructor", ["item"]]) refused.push({ type, ...(await stripRound(type)) });
+      const giverKept = await gm.evaluate(({ giverId, itemId }) =>
+        game.actors.get(giverId)?.items.get(itemId)?.system.quantity ?? 0, { giverId: fix.giverId, itemId: zFix.itemIds.strip });
+      const landing = await stripRound(null);
+      const door = await bob.evaluate(() => window.__protocolDoor.slice());
+      const raw = await alice.evaluate(() => window.__protocolWire.at(-1) ?? null);
+      const plantedId = await alice.evaluate(() => window.__protocolPlantedId);
+      const landed = await gm.evaluate(({ targetId, had }) =>
+        game.actors.get(targetId)?.items.filter((i) => !had.includes(i.id)).map((i) => i.toObject()) ?? null,
+      { targetId: zFix.strip.id, had: zFix.strip.items });
+      // Z1's control for the landed copy: the very payload Alice sent, handed
+      // straight to the create door on an actor of the leg's own, skipping
+      // only sanitizeDelivery. What survives there is what the strip has to
+      // take away for the copy above to read clean.
+      const doorOnly = raw ? await gm.evaluate(async ({ controlId, raw }) => {
+        const [made] = (await game.actors.get(controlId)?.createOwnedItem(raw, { ignoreCapacity: true })) ?? [];
+        return made?.toObject() ?? null;
+      }, { controlId: zFix.controlId, raw }) : null;
+
+      check("an offer release whose wire type isn't a registered item type never reaches the create door, and its card reopens",
+        giverKept === 1 && refused.every((r) => r.clicked && JSON.stringify(r.wireType) === JSON.stringify(r.type)
+          && r.states?.at(-1) === "open" && r.door === 0 && r.landed === 0),
+        JSON.stringify({ giverKept, refused }));
+      check("...while the same release typed as an item reaches it once and lands (the control)",
+        landing.clicked && landing.wireType === "item" && landing.states?.at(-1) === "settled"
+          && landing.door === 1 && landing.landed === 1,
+        JSON.stringify(landing));
+      check("control: the crafted release carries every field the strip owes away, and the check reads each one",
+        payloadLeaks(raw).join() === STRIP_FIELDS.join(), JSON.stringify({ leaks: payloadLeaks(raw), raw }));
+      check("control: handed straight to createOwnedItem, that payload lands with each of them",
+        !!doorOnly && DOOR_CARRIES.every((f) => landedLeaks(doorOnly, plantedId).includes(f)),
+        JSON.stringify({ leaks: landedLeaks(doorOnly, plantedId), doorOnly }));
+      check("sanitizeDelivery strips a crafted release before the create door: no _id, sort 0, unequipped, one unit, no top-level weightless, no grantSource, no droppedAt",
+        door.length === 1 && payloadLeaks(door[0]).length === 0, JSON.stringify({ leaks: payloadLeaks(door[0]), door }));
+      check("...and the copy that lands has a fresh id, is appended, unequipped and one unit, isn't Petty because system.weightless says so, and has neither flag",
+        landed?.length === 1 && landedLeaks(landed[0], plantedId).length === 0 && landed[0].sort > 0,
+        JSON.stringify({ leaks: landedLeaks(landed?.[0], plantedId), landed }));
+    } else fail("the wire-strip leg's fixtures did not stand up", JSON.stringify({ c1, zFix }));
+
+    // Z3. Who may decline a card whose target has been deleted. Bob's and the
+    // Warden's copies both draw Decline while the target exists; then the
+    // Warden deletes it. Bob, a player, is refused as not his to answer (the
+    // control: the same card, the opposite answer), and the Warden's Decline
+    // stamps it, because the Warden may answer any card whether or not its
+    // target still exists.
+    const c3 = zFix.rows ? await protocolOffer(zFix.itemIds.gone, zFix.gone.uuid) : null;
+    const drawn3 = c3 ? { bob: await keepStaleButton(bob, c3, "cairn-offer-decline"),
+      gm: await keepStaleButton(gm, c3, "cairn-offer-decline") } : null;
+    if (c3 && drawn3.bob && drawn3.gm) {
+      const deleted = await gm.evaluate(async (id) => {
+        await game.actors.get(id)?.delete();
+        return !game.actors.get(id);
+      }, zFix.gone.id);
+      const goneForBob = await poll(bob, (uuid) => !foundry.utils.fromUuidSync(uuid) || null, zFix.gone.uuid);
+      const bobPress = await pressStale(bob, c3);
+      // Refused means nothing goes to the giver either: a decline that got
+      // through would come back stamped within a round trip.
+      const movedAfterBob = await poll(gm, (id) => {
+        const s = game.messages.get(id)?.getFlag("air-bladder", "itemOffer")?.state;
+        return s !== "open" ? (s ?? "gone") : null;
+      }, c3, 2500);
+      const wardenPress = await pressStale(gm, c3);
+      check("precondition: Bob's and the Warden's copies of an open card both draw Decline, then its target is deleted on both clients",
+        deleted === true && goneForBob === true, JSON.stringify({ drawn3, deleted, goneForBob }));
+      check("control: Bob's Decline on that card is refused as not his to answer, naming the masked target, and the card stays open",
+        bobPress.pressed && bobPress.before === "open" && bobPress.after === "open" && movedAfterBob === null
+          && bobPress.warns.some((w) => w.key === "CAIRN.Notify.OfferNotYours" && w.target === bobPress.mask),
+        JSON.stringify({ bobPress, movedAfterBob }));
+      check("the Warden's Decline on an open card whose target has been deleted stamps it declined",
+        wardenPress.pressed && wardenPress.before === "open" && wardenPress.after === "declined"
+          && wardenPress.warns.length === 0,
+        JSON.stringify(wardenPress));
+    } else fail("the deleted-target leg's fixtures did not stand up", JSON.stringify({ c3, drawn3 }));
+
+    // Z4. A stale Accept after the recipient's ownership is revoked. Bob's
+    // copy draws Accept while he owns the target; the Warden then lowers him
+    // to Limited, so he still sees the target but no longer owns it. Alice's
+    // client counts the accepts it hears for this card.
+    const c4 = zFix.rows ? await protocolOffer(zFix.itemIds.stale, zFix.stale.uuid) : null;
+    const drawn4 = c4 ? await keepStaleButton(bob, c4, "cairn-offer-accept") : false;
+    if (c4 && drawn4) {
+      await alice.evaluate((id) => {
+        window.__protocolHeard = 0;
+        window.__protocolEar = (m) => { if (m?.action === "offerAccept" && m.messageId === id) window.__protocolHeard++; };
+        game.socket.on(`system.${game.system.id}`, window.__protocolEar);
+      }, c4);
+      const before4 = await gm.evaluate(async ({ id, targetId, bobId }) => {
+        const a = game.actors.get(targetId);
+        const snap = {
+          flag: JSON.stringify(game.messages.get(id)?.getFlag("air-bladder", "itemOffer") ?? null),
+          items: a.items.map((i) => i.id),
+        };
+        await a.update({ [`ownership.${bobId}`]: CONST.DOCUMENT_OWNERSHIP_LEVELS.LIMITED });
+        return snap;
+      }, { id: c4, targetId: zFix.stale.id, bobId: zFix.bobId });
+      const revoked = await poll(bob, (uuid) => {
+        const a = foundry.utils.fromUuidSync(uuid);
+        return (a && !a.testUserPermission(game.user, "OWNER")) || null;
+      }, zFix.stale.uuid);
+      const stalePress = await pressStale(bob, c4);
+      // Watched from the Warden's client for two and a half seconds, far
+      // longer than the round trip a write would take: the card's flag as it
+      // was, nothing new on the target, the giver's row still there. Null
+      // means nothing moved.
+      const movedAfterStale = await poll(gm, ({ id, targetId, giverId, itemId, before }) => {
+        const flag = JSON.stringify(game.messages.get(id)?.getFlag("air-bladder", "itemOffer") ?? null);
+        const landed = game.actors.get(targetId)?.items.filter((i) => !before.items.includes(i.id)).length ?? -1;
+        const rowKept = !!game.actors.get(giverId)?.items.get(itemId);
+        return flag !== before.flag || landed !== 0 || !rowKept ? { flagSame: flag === before.flag, landed, rowKept } : null;
+      }, { id: c4, targetId: zFix.stale.id, giverId: fix.giverId, itemId: zFix.itemIds.stale, before: before4 }, 2500);
+      const heardStale = await alice.evaluate(() => window.__protocolHeard);
+      // The control: the same button, once Bob owns the target again.
+      await gm.evaluate(async ({ targetId, bobId }) => {
+        await game.actors.get(targetId)?.update({ [`ownership.${bobId}`]: CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER });
+      }, { targetId: zFix.stale.id, bobId: zFix.bobId });
+      const restored = await poll(bob, (uuid) =>
+        foundry.utils.fromUuidSync(uuid)?.testUserPermission(game.user, "OWNER") || null, zFix.stale.uuid);
+      const controlPress = await pressStale(bob, c4);
+      const settled4 = await poll(gm, ({ id, targetId, had }) => {
+        const f = game.messages.get(id)?.getFlag("air-bladder", "itemOffer");
+        const landed = game.actors.get(targetId)?.items.filter((i) => !had.includes(i.id)).length ?? 0;
+        return f?.settled && landed === 1 ? { state: f.state, landed } : null;
+      }, { id: c4, targetId: zFix.stale.id, had: before4.items }, 20000);
+      const heardControl = await alice.evaluate(() => window.__protocolHeard);
+      check("precondition: Bob's copy of an open card draws Accept, then he's lowered to Limited on its target",
+        revoked === true, JSON.stringify({ drawn4, revoked }));
+      check("a stale Accept after the recipient's ownership is revoked warns that it isn't his to answer, naming the target",
+        stalePress.pressed && stalePress.before === "open" && stalePress.after === "open"
+          && stalePress.warns.some((w) => w.key === "CAIRN.Notify.OfferNotYours" && w.target === zFix.stale.name),
+        JSON.stringify(stalePress));
+      check("...and sends and writes nothing: the giver hears no accept, the card's flag is unchanged and nothing lands",
+        movedAfterStale === null && heardStale === 0, JSON.stringify({ movedAfterStale, heardStale }));
+      check("control: the same button, once ownership is back, reaches the giver and lands the item",
+        restored === true && controlPress.pressed && controlPress.warns.length === 0
+          && settled4?.state === "accepted" && settled4?.landed === 1 && heardControl === 1,
+        JSON.stringify({ restored, controlPress, settled4, heardControl }));
+    } else fail("the stale-accept leg's fixtures did not stand up", JSON.stringify({ c4, drawn4 }));
+  } finally {
+    await alice.evaluate(() => {
+      if (window.__protocolOrigEmit) {
+        if (window.__protocolEmitOwn) game.socket.emit = window.__protocolOrigEmit;
+        else delete game.socket.emit;
+      }
+      if (window.__protocolEar) game.socket.off(`system.${game.system.id}`, window.__protocolEar);
+      for (const k of ["__protocolOrigEmit", "__protocolEmitOwn", "__protocolEar"]) delete window[k];
+    }).catch(() => {});
+    await bob.evaluate((targetId) => {
+      const live = game.actors.get(targetId);
+      if (live && Object.hasOwn(live, "createOwnedItem")) delete live.createOwnedItem;
+      delete window.__protocolStale;
+    }, zFix.strip.id).catch(() => {});
+    await gm.evaluate(async ({ targetId, bobId }) => {
+      if (window.__protocolStatesHook !== undefined) Hooks.off("updateChatMessage", window.__protocolStatesHook);
+      delete window.__protocolStatesHook;
+      delete window.__protocolStale;
+      const a = game.actors.get(targetId);
+      const OWNER = CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER;
+      if (a && a.ownership?.[bobId] !== OWNER) await a.update({ [`ownership.${bobId}`]: OWNER });
+    }, { targetId: zFix.stale.id, bobId: zFix.bobId }).catch(() => {});
+  }
+
   const allErrors = [...gmErrors, ...alErrors, ...bobErrors].filter((e) => !/ZZ /.test(e));
   check("zero console errors", allErrors.length === 0, allErrors.slice(0, 3).join(" | "));
 } finally {
