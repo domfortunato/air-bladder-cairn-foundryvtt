@@ -112,6 +112,42 @@ it references, so re-arting an item leaves every table that lists it stale.
 upstream's: the SRD price list is names and numbers with no flavour text, and
 Fighter/Wizard/Thief appear nowhere in the 2e text at all.
 
+## What the importers share
+
+`lib.mjs` holds what the offline importers used to copy into every file:
+`idFor` (a seed hashed into a document `_id`, with its `ALPHA`), `y` (the YAML
+scalar quoter), `embeddedStats` (the `_stats` lines every journal page and table
+row carries), the journal builders `page` and `journalShell`, and
+`spellTableId`. `cairn-rules.mjs`, `glog-content.mjs`, `system-docs.mjs`,
+`spell-tables.mjs` and `mounts.mjs` import from it. The other two shared files
+are `uuid.mjs` (`packUuid`, for the table importers) and `svg-size.mjs` (for the
+two icon importers).
+
+Two things to know before you edit it:
+
+- **It has to stay side-effect-free.** Importing it mustn't read a file, look
+  at argv or write anything. An importer does its work the moment it's loaded,
+  so one importer can't import another, and that's why what they share lives in
+  a file of its own.
+- **It makes shipped `_id`s.** Change `idFor`, `ALPHA` or a seed and documents
+  ship under new ids, and every uuid a world has stored for them stops
+  resolving. No gate reads importer code. Prove an edit in two scratch clones,
+  one without it and one with it: run every importer that uses the file in each,
+  in the order above, and compare a hash of everything they write. An importer
+  writes into the checkout its own file sits in (its root comes from
+  `import.meta.url`), not the current directory, so run each clone's own copy
+  and never this tree's.
+
+The network importers that copy these helpers (`barebones.mjs`,
+`marketplace.mjs`, `reliquary.mjs`, `backgrounds-2e.mjs` and `vald.mjs`) still
+keep their own copies. Proving a move
+for them means fetching `yochaigal/cairn` twice with nothing changing upstream
+in between. `vald.mjs`'s journal builders aren't these ones anyway: its pages
+show their titles, its festival pages carry the flags the calendar reads, and
+its `journalShell` takes a sort. And
+`class-backgrounds.mjs` and `glog-spells.mjs` make their ids another way
+(`stableId`), so moving them onto `idFor` would change every id they ship.
+
 ## The Warden tables have no importer either
 
 `warden-encounters`, `warden-travel`, `warden-npcs`, `warden-monsters` — 26

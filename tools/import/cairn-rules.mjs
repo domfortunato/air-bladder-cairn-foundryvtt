@@ -26,69 +26,11 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { idFor, journalShell, page } from "./lib.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const dry = process.argv.includes("--dry");
-
-const ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-const idFor = (seed) => [...crypto.createHash("sha256").update(seed).digest().subarray(0, 16)]
-  .map((b) => ALPHA[b % ALPHA.length]).join("");
-const y = (s) => {
-  const str = String(s);
-  if (str === "") return "''";
-  if (/[:#{}\[\],&*?|<>=!%@`'"]/.test(str) || /^\s|\s$/.test(str) || /^[-?]/.test(str)) {
-    return `'${str.replace(/'/g, "''")}'`;
-  }
-  return str;
-};
-
-const page = (ownerId, pageId, name, content, sort) => [
-  `  - _id: ${pageId}`,
-  `    name: ${y(name)}`,
-  "    type: text",
-  "    title:",
-  "      show: false",
-  "      level: 1",
-  "    text:",
-  `      content: ${y(content)}`,
-  "      format: 1",
-  `    sort: ${sort}`,
-  "    ownership:",
-  "      default: -1",
-  "    flags: {}",
-  // `_stats` on every embedded record, in Foundry's own extract form (review
-  // #34 finding 13): without it the server reads the record as pre-V10 and
-  // migrates it on the first world launch after every install.
-  "    _stats:",
-  "      coreVersion: '14.365'",
-  "      systemId: null",
-  "      systemVersion: null",
-  "      createdTime: null",
-  "      modifiedTime: null",
-  "      lastModifiedBy: null",
-  "      compendiumSource: null",
-  "      duplicateSource: null",
-  "      exportSource: null",
-  `    _key: '!journal.pages!${ownerId}.${pageId}'`,
-].join("\n");
-const journalShell = (id, name, pages) => [
-  `_id: ${id}`,
-  `name: ${y(name)}`,
-  "pages:",
-  ...pages,
-  "folder: null",
-  "sort: 0",
-  "ownership:",
-  "  default: 0",
-  "flags: {}",
-  "_stats:",
-  "  systemId: air-bladder",
-  "  coreVersion: '14.365'",
-  `_key: '!journal!${id}'`,
-  "",
-].join("\n");
 
 /* --------------------------- Overview & Principles (verbatim, 2026-08-10) */
 const OVERVIEW_NAME = "Overview & Principles";

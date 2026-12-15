@@ -32,10 +32,14 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { packUuid } from "./uuid.mjs";
+// The table id's prefix lives in lib.mjs's `spellTableId`, because
+// glog-content.mjs needs the GLoG table's id too and importing this script
+// would run it. The pool keys in TABLES below are the rest of the seed, and
+// glog-content.mjs writes "glog" again: change it in both places or not at all.
+import { embeddedStats, idFor, spellTableId, y } from "./lib.mjs";
 
 const require = createRequire(import.meta.url);
 const yaml = require("js-yaml");
@@ -43,26 +47,6 @@ const load = yaml.load;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const dry = process.argv.includes("--dry");
-
-// Same emitters as marketplace.mjs — a bareword-safe scalar quoter and the
-// sha-derived 16-char id every generator here uses.
-const y = (s) => {
-  const str = String(s);
-  if (str === "") return "''";
-  if (/[:#{}\[\],&*?|<>=!%@`'"]/.test(str) || /^\s|\s$/.test(str) || /^[-?]/.test(str)) {
-    return `'${str.replace(/'/g, "''")}'`;
-  }
-  return str;
-};
-const ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-const idFor = (seed) => [...crypto.createHash("sha256").update(seed).digest().subarray(0, 16)]
-  .map((b) => ALPHA[b % ALPHA.length]).join("");
-
-/** The table's stable id for one pool. glog-content.mjs derives the GLOG one
- *  from the same seed to spare that file when it wipes tables-glog — derived,
- *  not imported, because importing this script runs it. Change the seed in
- *  both places or not at all. */
-const spellTableId = (seed) => idFor(`air-bladder-spell-table:${seed}`);
 
 /** One entry per pool: the declaration in module/config.js names the same
  *  pack and table, and dev:spell-pool holds the two in step. The description
@@ -122,19 +106,7 @@ for (const spec of TABLES) {
       "    drawn: false",
       `    documentUuid: ${packUuid(s.pack, s.id)}`,
       "    flags: {}",
-      // `_stats` on every embedded record, in Foundry's own extract form (review
-      // #34 finding 13): without it the server reads the record as pre-V10 and
-      // migrates it on the first world launch after every install.
-      "    _stats:",
-      "      coreVersion: '14.365'",
-      "      systemId: null",
-      "      systemVersion: null",
-      "      createdTime: null",
-      "      modifiedTime: null",
-      "      lastModifiedBy: null",
-      "      compendiumSource: null",
-      "      duplicateSource: null",
-      "      exportSource: null",
+      ...embeddedStats("    "),
       `    _key: '!tables.results!${tid}.${rid}'`,
     ].join("\n");
   });

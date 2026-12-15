@@ -39,26 +39,14 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { embeddedStats, idFor, journalShell, page, spellTableId, y } from "./lib.mjs";
 
 const YAML = createRequire(import.meta.url)("js-yaml");
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const dry = process.argv.includes("--dry");
-
-const ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-const idFor = (seed) => [...crypto.createHash("sha256").update(seed).digest().subarray(0, 16)]
-  .map((b) => ALPHA[b % ALPHA.length]).join("");
-const y = (s) => {
-  const str = String(s);
-  if (str === "") return "''";
-  if (/[:#{}\[\],&*?|<>=!%@`'"]/.test(str) || /^\s|\s$/.test(str) || /^[-?]/.test(str)) {
-    return `'${str.replace(/'/g, "''")}'`;
-  }
-  return str;
-};
 
 /* ------------------------------------------------ the Mishaps table, 2–24 */
 // VERBATIM from the page. Key: the [sum]; value: the entry's full text.
@@ -107,19 +95,7 @@ const tableResults = MISHAPS.map(([sum, text]) => {
     `      - ${sum}`,
     "    drawn: false",
     "    flags: {}",
-    // `_stats` on every embedded record, in Foundry's own extract form (review
-    // #34 finding 13): without it the server reads the record as pre-V10 and
-    // migrates it on the first world launch after every install.
-    "    _stats:",
-    "      coreVersion: '14.365'",
-    "      systemId: null",
-    "      systemVersion: null",
-    "      createdTime: null",
-    "      modifiedTime: null",
-    "      lastModifiedBy: null",
-    "      compendiumSource: null",
-    "      duplicateSource: null",
-    "      exportSource: null",
+    ...embeddedStats("    "),
     `    _key: '!tables.results!${tid}.${rid}'`,
   ].join("\n");
 });
@@ -237,51 +213,6 @@ const MISHAPS_PAGE = [
     + "</tbody></table>",
   p("<em>Mishap text: GLOG Magic, cairnrpg.com/hacks/glog-magic/ — CC BY-SA 4.0. The odds annotations and the risk table are Air Bladder's.</em>"),
 ].join("");
-const page = (ownerId, pageId, name, content, sort) => [
-  `  - _id: ${pageId}`,
-  `    name: ${y(name)}`,
-  "    type: text",
-  "    title:",
-  "      show: false",
-  "      level: 1",
-  "    text:",
-  `      content: ${y(content)}`,
-  "      format: 1",
-  `    sort: ${sort}`,
-  "    ownership:",
-  "      default: -1",
-  "    flags: {}",
-  // `_stats` on every embedded record, in Foundry's own extract form (review
-  // #34 finding 13): without it the server reads the record as pre-V10 and
-  // migrates it on the first world launch after every install.
-  "    _stats:",
-  "      coreVersion: '14.365'",
-  "      systemId: null",
-  "      systemVersion: null",
-  "      createdTime: null",
-  "      modifiedTime: null",
-  "      lastModifiedBy: null",
-  "      compendiumSource: null",
-  "      duplicateSource: null",
-  "      exportSource: null",
-  `    _key: '!journal.pages!${ownerId}.${pageId}'`,
-].join("\n");
-const journalShell = (id, name, pages) => [
-  `_id: ${id}`,
-  `name: ${y(name)}`,
-  "pages:",
-  ...pages,
-  "folder: null",
-  "sort: 0",
-  "ownership:",
-  "  default: 0",
-  "flags: {}",
-  "_stats:",
-  "  systemId: air-bladder",
-  "  coreVersion: '14.365'",
-  `_key: '!journal!${id}'`,
-  "",
-].join("\n");
 const journalYaml = journalShell(jid, JOURNAL_NAME, [
   page(jid, pid, JOURNAL_NAME, HANDOUT, 0),
   page(jid, mpid, "Magical Mishaps", MISHAPS_PAGE, 100),
@@ -317,13 +248,13 @@ const tableFile = `${TABLE_NAME.replace(/[^A-Za-z0-9]/g, "_")}_${tid}.yml`;
 const journalFile = `${JOURNAL_NAME.replace(/[^A-Za-z0-9]/g, "_")}_${jid}.yml`;
 const spellsJournalFile = `${SPELLS_JOURNAL_NAME.replace(/[^A-Za-z0-9]/g, "_")}_${sjid}.yml`;
 if (!dry) {
-  // tables-glog also holds "Spells — GLOG", written by spell-tables.mjs and
+  // tables-glog also holds "Spells — GLoG", written by spell-tables.mjs and
   // spared here by its stable id: that importer runs AFTER this one, and a
   // wipe that took its table would leave the GLOG spell pool with no shipped
-  // fallback until somebody remembered to run it. The seed is that script's
-  // `spellTableId("glog")`, derived here rather than imported — importing a
-  // script that writes files on load would run it.
-  const spared = new Set([idFor("air-bladder-spell-table:glog")]);
+  // fallback until somebody remembered to run it. Both scripts take that id
+  // from lib.mjs's `spellTableId`, but the pool key "glog" is written here and
+  // in spell-tables.mjs's TABLES: change it in both places or not at all.
+  const spared = new Set([spellTableId("glog")]);
   for (const dir of [tableDir, journalDir]) {
     fs.mkdirSync(dir, { recursive: true });
     for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".yml"))) {

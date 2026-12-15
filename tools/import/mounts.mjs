@@ -87,12 +87,12 @@
  *
  * Game text: CC BY-SA 4.0, Yochai Gal (attribution required; see README).
  */
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { packUuid } from "./uuid.mjs";
+import { embeddedStats, idFor, y } from "./lib.mjs";
 import { containerClass, iconForTransport, kindFromName, ROLE_OF_KIND, FUNERAL_WAGON_ICON } from "../../module/icons.js";
 
 const require = createRequire(import.meta.url);
@@ -188,19 +188,6 @@ const backgroundContainers = () => {
       ? `Granted by the ${list(b.from)} backgrounds. Carries ${b.slots} slots.`
       : `From the ${b.from[0]} background. ${b.prose}`,
   }));
-};
-
-const ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-const idFor = (seed) => [...crypto.createHash("sha256").update(seed).digest().subarray(0, 16)]
-  .map((b) => ALPHA[b % ALPHA.length]).join("");
-
-const y = (s) => {
-  const str = String(s);
-  if (str === "") return "''";
-  if (/[:#{}\[\],&*?|<>=!%@`'"]/.test(str) || /^\s|\s$/.test(str) || /^[-?]/.test(str)) {
-    return `'${str.replace(/'/g, "''")}'`;
-  }
-  return str;
 };
 
 /** "8 HP, 1 Armor, 5 STR, 16 DEX" -> {hp, armor, STR, DEX, WIL}. Absent is
@@ -331,19 +318,7 @@ const tableYaml = (refs) => {
       "    drawn: false",
       `    documentUuid: ${packUuid("air-bladder.mounts-transports", ref.documentId)}`,
       "    flags: {}",
-      // `_stats` on every embedded record, in Foundry's own extract form (review
-      // #34 findings 13 and 176): without it the server reads the record as
-      // pre-V10 and migrates it on the first world launch after every install.
-      "    _stats:",
-      "      coreVersion: '14.365'",
-      "      systemId: null",
-      "      systemVersion: null",
-      "      createdTime: null",
-      "      modifiedTime: null",
-      "      lastModifiedBy: null",
-      "      compendiumSource: null",
-      "      duplicateSource: null",
-      "      exportSource: null",
+      ...embeddedStats("    "),
       `    _key: '!tables.results!${tid}.${rid}'`,
     ].join("\n");
   });

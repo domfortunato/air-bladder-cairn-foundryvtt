@@ -100,8 +100,10 @@ const y = (s) => {
   return str;
 };
 
-// The cairn-rules.mjs emitters, with one difference: `show: true` — these
-// pages carry their section titles, the entry name carries only "Vald".
+// lib.mjs's page and journalShell (the offline importers share them), with
+// three differences: `show: true`, because these pages carry their section
+// titles and the entry name carries only "Vald"; page's `flags`, for the
+// festival pages the calendar reads; and journalShell's `sort`.
 const page = (ownerId, pageId, name, content, sort, flags = null) => [
   `  - _id: ${pageId}`,
   `    name: ${y(name)}`,
