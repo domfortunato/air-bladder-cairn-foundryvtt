@@ -200,7 +200,7 @@ Six things carry roughly half the logic, and nothing routes around them.
    where Foundry's document model has to be understood properly rather than
    worked around.
 
-5. **`module/actor/actor-sheet.js` — the actor sheet.** 2,759 code lines,
+5. **`module/actor/actor-sheet.js` — the actor sheet.** 2,757 code lines,
    about 15% of all the logic in the system, in one class, and since
    2026-11-20 the one sheet every actor type and role opens in. It is the
    largest single thing to learn and the one most changes touch.
@@ -278,7 +278,7 @@ them line by line wastes days.
   four Create buttons), and `VALD_CALENDAR_CONFIG` in
   `game-time.js` is a calendar written out as data.
 
-The inverse also holds. `item-offer.js` is only 557 code lines and is one of
+The inverse also holds. `item-offer.js` is only 542 code lines and is one of
 the hardest things here.
 
 ---
@@ -317,11 +317,11 @@ the hardest things here.
    a reading of the code. The hardest pure logic here.
 
 Add `item-offer.js` to that list. It is a two-client protocol with a
-single-writer state machine, and it has the lowest comment ratio of the large
-files. Its automated probe also has a recorded intermittent failure that was
-investigated, left unattributed, and written down rather than papered over —
-the header of `tools/dev/e2e-item-offer.mjs` records what was tried and what
-each attempt did.
+single-writer state machine, and it has one of the lowest comment ratios of
+the large files. Its automated probe also has a recorded intermittent failure
+that was investigated, left unattributed, and written down rather than papered
+over — the header of `tools/dev/e2e-item-offer.mjs` records what was tried and
+what each attempt did.
 
 ---
 

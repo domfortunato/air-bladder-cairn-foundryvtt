@@ -26,7 +26,8 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   (`buildWhereField`, shared with the Fatigue drop); state `width: 400`; Drop is the
   default. Note stored `flags.air-bladder.droppedAt` → `system.droppedAt` (TOTAL
   assignment), clamped on the GM side, rendered only on the pile's sheet. Blank
-  removes an old note.
+  removes an old note: every copy goes through `handOverData` (utils.js), the
+  strip Give and the drag share, before the typed note goes on.
 - Drop icon `fa-down-to-line`; the hand means only "give to a person". Verify FA
   glyphs against the font — FA5-era names (`fa-map-marker-alt`).
 - **The move runs on the active GM** via `User#query`

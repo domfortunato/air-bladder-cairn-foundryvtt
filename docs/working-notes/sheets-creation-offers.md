@@ -451,10 +451,22 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   bind on npc sheets.
 - Giving: `canGive`/`canOfferItem` use `isOwner`. One-click settle only when
   nobody ELSE could answer (`answerersFor`, which folds `ownership.default`).
+  Who may press Accept or Decline is a different question, asked by the card's
+  buttons, both clicks and the giver's socket branch alike: `mayAnswer(user,
+  target)`, user first, so the Warden can still decline a card whose target was
+  deleted. The socket passes the server-authenticated sender, never `game.user`.
   Unlinked tokens can give; missing giver reads `CAIRN.Offer.HiddenGiver`, never
   `speaker.alias`. Picker's checked radio follows its filter.
+- One strip for every hand-over: `handOverData` (utils.js) — sort 0, unequipped,
+  no `droppedAt`, no `grantSource`. Give's builder and `sanitizeDelivery` add one
+  unit and no id; the drag passes `grant: false` and strips the tag after its
+  create, from another actor's item only; the pile's Drop takes the whole stack.
+  The drag's travelling Grimoire pages skip it (copied as they are); the pile's
+  pages go through it. `sanitizeDelivery` admits the types in `ITEM_DATA_MODELS`
+  as the file loads (`WIRE_ITEM_TYPES`), so a module's own item type stays out.
 - One row may sit on several open cards. Each accept holds a unit of the row for
   its hand-off (`holdGiverUnit`, in memory, taken before the first await); an
   accept the stock can't cover is answered `busy`. `removeGiverHalf` runs one at a
-  time per row and `settled` is written only when a unit came off. Not closed: a
-  Warden's local fast path racing a player's accept through the giver.
+  time per row, as deliveries do per target (`serialBy`, utils.js), and `settled`
+  is written only when a unit came off. Not closed: a Warden's local fast path
+  racing a player's accept through the giver.

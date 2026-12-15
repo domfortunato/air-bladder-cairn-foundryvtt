@@ -48,11 +48,16 @@
 import { t, actorDisplayName, itemNamespaces } from "./i18n-content.js";
 import { FATIGUE_NAME } from "./item/item.js";
 import { findMatchingStack, capacityVerdict, slotsNeeded, landingNeed, isGrimoireBook } from "./gear.js";
-import { windowIdOf, isBulky } from "./utils.js";
-import { PERSON_ROLES } from "./data-models.js";
+import { windowIdOf, isBulky, handOverData, serialBy } from "./utils.js";
+import { PERSON_ROLES, ITEM_DATA_MODELS } from "./data-models.js";
 
 const SCOPE = "air-bladder";
 const FLAG = "itemOffer";
+// The item types this system registers, read once as this file loads, before
+// any init hook runs. cairn.js hands this same object to CONFIG.Item.dataModels,
+// and a module that adds its own item type writes into it there, so reading it
+// at accept time would admit types the wire has always refused.
+const WIRE_ITEM_TYPES = new Set(Object.keys(ITEM_DATA_MODELS));
 
 /** The reasons a refusal may carry — anything else is dropped unread. */
 const REFUSAL_TOASTS = {
@@ -181,25 +186,15 @@ export const canReceiveOffer = (actor, giver = null) =>
 /**
  * The create payload for the recipient — built FRESH at accept time on the
  * giver's client, so a torch burned down mid-offer travels at its current
- * uses. One unit, unequipped, appended (sort 0 lets #appendSort place it),
- * and the grant tag stripped: the recipient's background/bond/question
- * re-roll sweeps delete tagged items with no provenance check, so a donated
- * "background" item would be eaten by someone else's re-roll.
+ * uses. One unit with no id of its own, and otherwise the hand-over strip
+ * every route shares (`handOverData`, utils.js): appended, unequipped, no
+ * grant tag and no pile note.
  * @param {CairnItem} item
  */
-export const buildOfferItemData = (item) => {
-  const data = item.toObject();
+const buildOfferItemData = (item) => {
+  const data = handOverData(item.toObject());
   delete data._id;
-  data.sort = 0;
-  data.system = { ...data.system, equipped: false, quantity: 1 };
-  if (data.flags?.[SCOPE]) {
-    delete data.flags[SCOPE].grantSource;
-    // The pile's "Where?" note (review #34 finding 157): written only by the
-    // pile's own Drop, never carried in. A gift to the pile kept the place an
-    // earlier drop left on the item, or a note of any length its owner wrote
-    // on it, past the Drop's clamp.
-    delete data.flags[SCOPE].droppedAt;
-  }
+  data.system.quantity = 1;
   return data;
 };
 
@@ -207,6 +202,7 @@ export const buildOfferItemData = (item) => {
  * Re-sanitize a payload that crossed the wire — defense in depth on the
  * acceptor's side, mirroring grantActors' rebuild-don't-trust rule. The wire
  * peer is the giver's own client, but a socket message is a socket message.
+ * Every refusal comes before the strip.
  * @param {Object} data
  * @returns {Object|null}  null = refused
  */
@@ -215,21 +211,22 @@ const sanitizeDelivery = (data) => {
   // Every REGISTERED item type (ruled 2026-09-07, review #23 finding 3:
   // "admit at the wire") — the give affordance never gated on type, so the
   // wire matches it rather than looping a background offer failed -> reopen.
-  // The list stays explicit so garbage on the wire is still refused; a new
-  // item type must be added here or its offers hit that loop.
-  if (!["item", "weapon", "armor", "spellbook", "object", "background", "transport"].includes(data.type)) return null;
+  // The list is this system's own models, snapshotted at load
+  // (WIRE_ITEM_TYPES), so garbage on the wire is still refused, a module's
+  // own item type is too, and a new system item type is admitted once it's in
+  // ITEM_DATA_MODELS. The string test is belt and braces: a Set never reads
+  // `["item"]` as "item", but a plain-object lookup would.
+  if (typeof data.type !== "string" || !WIRE_ITEM_TYPES.has(data.type)) return null;
   if (isGrimoireBook(data) || data.system?.bound) return null;
   if (data.name === FATIGUE_NAME) return null;
   delete data._id;
   // An Item has no top-level `weightless`, and createOwnedItem would let one
   // outrank `system.weightless`, the value the capacity verdict is judged on.
   delete data.weightless;
-  data.sort = 0;
-  data.system = { ...(data.system ?? {}), equipped: false, quantity: 1 };
-  if (data.flags?.[SCOPE]) {
-    delete data.flags[SCOPE].grantSource;
-    delete data.flags[SCOPE].droppedAt;   // see buildOfferItemData
-  }
+  // The giver's buildOfferItemData made this strip already. It's made again
+  // here because this payload crossed the wire.
+  handOverData(data);
+  data.system.quantity = 1;
   return data;
 };
 
@@ -263,6 +260,32 @@ const sanitizeDelivery = (data) => {
  */
 const answerersFor = (actor) =>
   game.users.filter((u) => !u.isGM && actor.testUserPermission(u, "OWNER", { exact: false }));
+
+/**
+ * May this user answer (Accept or Decline) a card that offers to `target`? The
+ * Warden always may; anyone else must own the target. ONE test for the card's
+ * buttons (bindOfferCard), both clicks (onAcceptClick, onDeclineClick) and the
+ * giver's socket branch, which passes the server-authenticated sender, never
+ * `game.user`.
+ *
+ * THE USER IS TESTED FIRST, and the order matters: the Warden may decline a
+ * card whose target has been deleted, and a test that asked for the target
+ * first would refuse them. Accept and the socket branch turn a gone target
+ * away before they get here, each with its own answer.
+ *
+ * `?.` on the permission test: the target comes off a flag the giver's client
+ * wrote, and a uuid that resolves to something with no permission API (a
+ * compendium index entry) must read as no, not throw (in bindOfferCard, a
+ * render-hook throw).
+ *
+ * Not `answerersFor`, which is a different question: which non-GM users can
+ * answer at all, for the picker, the waiting line and the shortcut.
+ * @param {User|null} user
+ * @param {CairnActor|Object|null} target
+ * @returns {Boolean}
+ */
+const mayAnswer = (user, target) =>
+  !!user && (user.isGM || !!target?.testUserPermission?.(user, "OWNER"));
 
 const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
 
@@ -605,12 +628,11 @@ export const bindOfferCard = (message, html) => {
     <div class="cairn-offer-state">${stateKey ? esc(game.i18n.format(stateKey, names)) : ""}</div>`;
   if (offer.state !== "open") return;
 
-  // `?.` on the permission test: the flag is player-writable data, and a uuid
-  // that resolves to something with no permission API (a compendium index
-  // entry) must degrade to no-buttons-for-you, not a render-hook throw.
+  // A gone target gets no Accept or Decline drawn. mayAnswer doesn't test for
+  // one itself: a button drawn before the target went still lets the Warden
+  // decline.
   const target = foundry.utils.fromUuidSync(offer.targetActorUuid);
-  const canAnswer = !!target && authorGives(message, offer)
-    && (game.user.isGM || !!target.testUserPermission?.(game.user, "OWNER"));
+  const canAnswer = !!target && authorGives(message, offer) && mayAnswer(game.user, target);
   const canCancel = game.user.isGM || message.isAuthor;
   if (!canAnswer && !canCancel) return;
   const actions = document.createElement("div");
@@ -675,9 +697,10 @@ const onAcceptClick = async (message, { windowId } = {}) => {
       { format: { target: game.i18n.localize("CAIRN.Offer.HiddenGiver") } });
     return;
   }
-  if (!(game.user.isGM || target.testUserPermission(game.user, "OWNER"))) {
-    // `names.target`, computed three lines up and unused on this branch until
-    // review #26. It matters twice: the overlay, and the MASK. This line is
+  if (!mayAnswer(game.user, target)) {
+    // `names.target`, computed at the top of this handler (offerNames) and
+    // unused on this branch until review #26. It matters twice: the overlay,
+    // and the MASK. This line is
     // reached only by someone who is neither the Warden nor an owner — exactly
     // the reader `offerNames` hides a target from — so printing the stored name
     // here handed back the name of an actor the card had just refused to show
@@ -752,7 +775,8 @@ const onDeclineClick = async (message) => {
     return;
   }
   const target = foundry.utils.fromUuidSync(offer.targetActorUuid);
-  if (!(game.user.isGM || (target && target.testUserPermission(game.user, "OWNER")))) {
+  // A gone target refuses a player here and still lets the Warden decline.
+  if (!mayAnswer(game.user, target)) {
     // Through offerNames, for the overlay and the mask both — see the twin of
     // this refusal in onAcceptClick.
     ui.notifications.warn("CAIRN.Notify.OfferNotYours", { format: { target: offerNames(message, offer).target } });
@@ -796,18 +820,14 @@ const onCancelClick = async (message) => {
  *  @param {Object} rawData
  *  @param {{targetUuid: string, overburden: boolean}} consent  what the
  *    acceptor's click agreed to (onAcceptClick) */
-const deliverItem = (target, rawData, consent) => {
+const deliverItem = (target, rawData, consent) =>
   // ONE AT A TIME PER TARGET on this client (review #34 finding 135), so each
   // delivery judges the load the one before it left: two accepts answered
   // back to back release two deliveries, and the second read the target's
   // slots before the first had landed.
-  const key = target?.uuid ?? "";
-  const run = (deliveryChains.get(key) ?? Promise.resolve()).then(() => deliverNow(target, rawData, consent));
-  deliveryChains.set(key, run.catch(() => null));
-  return run;
-};
+  serialBy(deliveryChains, target?.uuid ?? "", () => deliverNow(target, rawData, consent));
 
-/** Deliveries running on this client, chained per target uuid — see deliverItem. */
+/** Deliveries queued on this client per target uuid (`serialBy`) — see deliverItem. */
 const deliveryChains = new Map();
 
 /** deliverItem's delivery, once it is this target's turn. */
@@ -856,14 +876,10 @@ const deliverNow = async (target, rawData, consent) => {
  *  @returns {Promise<Boolean>}  whether a unit came off. `false` means the
  *    row was already gone: the caller leaves the card at `settled: false`,
  *    the trace this file's header promises. */
-const removeGiverHalf = (giver, itemId) => {
-  const key = `${giver?.uuid ?? ""}:${itemId}`;
-  const run = (removalChains.get(key) ?? Promise.resolve()).then(() => removeNow(giver, itemId));
-  removalChains.set(key, run.catch(() => null));
-  return run;
-};
+const removeGiverHalf = (giver, itemId) =>
+  serialBy(removalChains, `${giver?.uuid ?? ""}:${itemId}`, () => removeNow(giver, itemId));
 
-/** Giver-side decrements running on this client, chained per row — see removeGiverHalf. */
+/** Giver-side decrements queued on this client per row (`serialBy`) — see removeGiverHalf. */
 const removalChains = new Map();
 
 /** removeGiverHalf's decrement, once it is this row's turn. */
@@ -956,7 +972,7 @@ export const handleOfferSocket = async (msg, senderId) => {
     }
     const target = foundry.utils.fromUuidSync(offer.targetActorUuid);
     if (!target) return answer("offerRefused", msg.messageId, { reason: "targetGone" }, senderId);
-    if (!sender || !(sender.isGM || target.testUserPermission(sender, "OWNER"))) {
+    if (!mayAnswer(sender, target)) {
       console.warn(`Air Bladder | ${sender?.name ?? senderId} answered an offer for ${target.name} they do not own`);
       return answer("offerRefused", msg.messageId, { reason: "notYours" }, senderId);
     }

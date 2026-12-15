@@ -4,7 +4,7 @@ import { promptMonsterTier, regenerateMonster } from "../monster-generator.js";
 import { openMarketplace, TRANSPORTS_CATEGORY } from "../marketplace.js";
 import { evaluateFormula, cairnSavePasses, cleanDescription, enrichForDisplay, concealSecrets, holdsProse, bindEditorClickAwaySave, formatCount, sourceLabel, askDamageQuality, damageFormulaFor, damageQualityLabel, damageQualityKind, d20CardBody, d20CardFlavor, D20_CARD_ABILITIES, combatOption, combatDamageFormula, settleKeptPool, askImprovisedAttack, askAttack, IMPROVISED_FORMULA, IMPROVISED_ID, nameEditorToggles,
   attackFormula, shieldDamage, isShield, handsFullHack, shieldWeaponHack, isTwoHanded, shieldPoolFormula, askWhichHeld, confirmYesNo,
-  bindEmptyEditorClick, warnNotEditable } from "../utils.js";
+  bindEmptyEditorClick, warnNotEditable, handOverData } from "../utils.js";
 import { lightIcon, lightRadiusText, LIGHT_ICON_NEUTRAL, bookIcon, BOOK_ICON_NEUTRAL } from "../light-sources.js";
 import { resultText, resultPlainText, compendiumInfoFromString } from "../compendium.js";
 import { SETTINGS_NS } from "../settings.js";
@@ -6684,8 +6684,9 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       // 248). ActorSheetV2#_onDropItem copies `toObject()` verbatim, so the
       // copy kept the giver's `sort` (#appendSort places only a sort of 0, so
       // it landed mid-list, in someone else's number space — a world item's
-      // is the sidebar's) and its `equipped`: worn armour arrived worn. Give
-      // builds sort 0 and equipped false; a drag is the same hand-over.
+      // is the sidebar's) and its `equipped`: worn armour arrived worn. A drag
+      // is the same hand-over as Give, so it makes the same strip
+      // (`handOverData`, utils.js): sort 0, unequipped, no pile note.
       // A world or compendium item arrives unequipped too (user ruling
       // 2026-11-24, review #37): the pack's Shield was stored equipped until
       // 2026-11-25, and worn on arrival it sat beside a held spellbook, which
@@ -6696,31 +6697,31 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       const data = originalItem.inCompendium
         ? game.items.fromCompendium(originalItem, { clearFolder: true, keepId })
         : originalItem.toObject();
-      data.sort = 0;
       // A drop that makes a new row lands unequipped, onto any actor (a unit
       // that joins a stack above takes that stack's state). A thing's rows
       // offer no hand to equip it: item.js derives isEquipable false there,
       // and the weapon, armor and spellbook sheets disable their box on it
       // (the plain item sheet's box isn't gated). A mount's barding arrives
       // unworn and the recipient puts it on.
-      foundry.utils.setProperty(data, "system.equipped", false);
       // The pile's "Where?" note is written only by the pile's own Drop
       // (review #34 finding 157), so a drag carries none in — off the pile, or
       // onto it by the Warden, where it showed an old place, or a note of any
       // length its owner wrote, past the Drop's clamp.
-      delete data.flags?.[FLAG_SCOPE]?.droppedAt;
+      // `grant: false` keeps the grant tag for now: it comes off after the
+      // create, below, and only from an item that came off another actor.
+      handOverData(data, { grant: false });
       created = (await Item.implementation.create(data, { parent: this.actor, keepId })) ?? null;
       if (!created) {
         ui.notifications.warn(game.i18n.localize("CAIRN.Notify.DropFailed"));
         return null;
       }
       const patch = { "system.quantity": 1 };
-      // HANDED OVER, NOT GRANTED (review #34 finding 172). Core creates the
-      // source's toObject() verbatim, grant tag included, and the recipient's
+      // HANDED OVER, NOT GRANTED (review #34 finding 172). The create above
+      // kept the source's grant tag (`grant: false`), and the recipient's
       // background/bond/question re-rolls delete tagged items with no
-      // provenance check. Give strips the tag (buildOfferItemData); a drag is
-      // the same operation, so it does too — in this one update, with v14's
-      // ForcedDeletion operator for removing a key.
+      // provenance check. Give strips the tag (`handOverData`); a drag is the
+      // same operation, so it does too, off another actor's item — in this one
+      // update, with v14's ForcedDeletion operator for removing a key.
       if (originalActor && originalActor !== this.actor && created.getFlag(FLAG_SCOPE, "grantSource")) {
         patch[`flags.${FLAG_SCOPE}.grantSource`] = new foundry.data.operators.ForcedDeletion();
       }

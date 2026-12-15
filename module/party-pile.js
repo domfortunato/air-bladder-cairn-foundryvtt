@@ -32,7 +32,7 @@
  */
 
 import { t } from "./i18n-content.js";
-import { itemSlotCost, formatCount } from "./utils.js";
+import { itemSlotCost, formatCount, handOverData } from "./utils.js";
 import { isWardenJournal } from "./calendar-events.js";
 import { isGrimoireBook } from "./gear.js";
 
@@ -594,26 +594,26 @@ const moveClaimedPileItem = async (actor, item, { announce = false, place = "", 
   const copies = [item, ...pages].map((doc, i) => {
     const data = doc.toObject();
     data._id = i === 0 && claimId ? claimId : foundry.utils.randomID();
-    foundry.utils.setProperty(data, "system.equipped", false);
+    // The hand-over strip Give and the drag make too (`handOverData`,
+    // utils.js). Stowed, since items inside a thing are never equipped.
     // Appended, like a gift (review #34 finding 248): sort 0 is what lets
-    // #appendSort place it at the bottom of the pile; the giver's own sort
-    // put it mid-list.
-    data.sort = 0;
-    // Handed over, not granted (review #34 finding 172): the grant tag goes,
-    // as Give strips it (buildOfferItemData), or whoever takes it back off the
-    // pile inherits a target for their own background/bond/question re-roll.
-    delete data.flags?.[FLAG_SCOPE]?.grantSource;
+    // #appendSort place it at the bottom of the pile; the giver's own sort put
+    // it mid-list. Handed over, not granted (review #34 finding 172): the
+    // grant tag goes, or whoever takes it back off the pile inherits a target
+    // for their own background/bond/question re-roll. No quantity pin: a Drop
+    // moves the whole stack.
+    handOverData(data);
     // WHERE it was put down, stamped onto the copy that lands in the pile.
     // Dropping the same thing again overwrites it — the note describes where
     // it is now, and there is no editing it afterwards by ruling.
     //
     // WRITTEN OR REMOVED, NEVER LEFT (review #33): `toObject()` carries
-    // whatever `droppedAt` the item already wore — the offer path and core's
-    // drag both keep flags — so a blank note used to let an item handed back
-    // and dropped again show its OLD place, and a long flag a player wrote on
-    // their own item walked past the clamp, which only ever saw the typed note.
+    // whatever `droppedAt` the item already wore, so a blank note used to let
+    // an item handed back and dropped again show its OLD place, and a long
+    // flag a player wrote on their own item walked past the clamp, which only
+    // ever saw the typed note. handOverData has just removed it; only a typed
+    // note goes back on, and only on the item itself, never on its pages.
     if (i === 0 && note) foundry.utils.setProperty(data, `flags.${FLAG_SCOPE}.${DROP_NOTE_FLAG}`, note);
-    else delete data.flags?.[FLAG_SCOPE]?.[DROP_NOTE_FLAG];
     return data;
   });
   // FILED UNDER THE BOOK THAT LANDS (review #34 finding 159). The pile holds a

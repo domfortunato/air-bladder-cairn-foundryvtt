@@ -2542,3 +2542,95 @@ export const bindEditorClickAwaySave = (root) => {
     saveSheetEditors(root);
   });
 };
+
+/* -------------------------------------------- */
+/*  Handing an item over                        */
+/* -------------------------------------------- */
+
+/**
+ * Make an item's data fit to land on someone else: appended, unequipped, no
+ * pile note, and no grant tag unless the caller keeps it.
+ *
+ * ONE STRIP for every route an item changes hands by: Give (both its builder,
+ * `buildOfferItemData`, and the acceptor's `sanitizeDelivery`, item-offer.js),
+ * the drag (`_onDropItem`, actor-sheet.js) and the pile's Drop
+ * (`moveClaimedPileItem`, party-pile.js). Review #34 found a field missing from
+ * one route or another three times over: `droppedAt` (finding 157),
+ * `grantSource` (finding 172), `sort` and `equipped` (finding 248). With one
+ * strip, a field added here reaches every route's item at once. Not the drag's
+ * travelling Grimoire pages, though: `_onDropItem` copies those as they are (a
+ * fresh id and the arrived book's key), while the pile's Drop puts its pages
+ * through this strip too.
+ *
+ * - `sort` 0, because #appendSort only places a sort of 0. The giver's own
+ *   number landed the copy mid-list, in someone else's number space (a world
+ *   item's is the sidebar's).
+ * - `system.equipped` false: worn armour arrived worn. A unit that joins a
+ *   stack takes that stack's state instead.
+ * - `flags.air-bladder.droppedAt` goes. The pile's "Where?" note
+ *   (`DROP_NOTE_FLAG`, party-pile.js) is written only by the pile's own Drop,
+ *   after this runs, and is never carried in: an item handed back and dropped
+ *   again showed its old place, and a note of any length its owner wrote on it
+ *   walked past the Drop's clamp.
+ * - `flags.air-bladder.grantSource` goes when `grant` is true. The recipient's
+ *   background, bond and question re-rolls delete tagged items with no
+ *   provenance check, so a donated "background" item would be eaten by
+ *   someone else's re-roll. The drag passes false: it takes the tag off after
+ *   its create, and only from an item that came off another actor.
+ *
+ * Left to the caller: `_id` (an offer drops it, the pile mints one, the drag
+ * keeps it when it can) and `system.quantity` (an offer and the drag land one
+ * unit, the pile moves the whole stack). `system` is replaced with a shallow
+ * copy rather than written into; on a toObject() copy the result is the same.
+ * @param {Object} data  item source data: toObject(), fromCompendium() or an
+ *   offer's wire payload. Changed in place.
+ * @param {{grant?: Boolean}} [options]  grant: strip the grant tag too (default true)
+ * @returns {Object}  `data`
+ */
+export const handOverData = (data, { grant = true } = {}) => {
+  data.sort = 0;
+  data.system = { ...(data.system ?? {}), equipped: false };
+  const flags = data.flags?.["air-bladder"];
+  if (flags) {
+    delete flags.droppedAt;
+    if (grant) delete flags.grantSource;
+  }
+  return data;
+};
+
+/* -------------------------------------------- */
+/*  One at a time per key                       */
+/* -------------------------------------------- */
+
+/**
+ * Run `fn` once everything queued before it under `key` has settled, and hand
+ * back its promise. The offers queue deliveries per target and decrements per
+ * giver row this way (`deliverItem`, `removeGiverHalf`, item-offer.js), so each
+ * one reads what the one before it wrote.
+ *
+ * - The caller gets `fn`'s own promise, UNCAUGHT: it resolves or rejects as
+ *   `fn` does, and handling a rejection is the caller's job.
+ * - The map keeps a CAUGHT copy as the key's tail, so one failure doesn't stop
+ *   the next call in line. That catch also counts as handling `fn`'s promise,
+ *   so a rejection the caller ignores is never reported as unhandled.
+ * - The key leaves the map when its tail settles, but only if that tail is
+ *   still the one stored. A call queued in the meantime has replaced it, and
+ *   that call's own tail prunes the key later, so a queue that's still running
+ *   is never cut. Nothing is left behind once everything's settled.
+ *
+ * Don't read `fn`'s argument. It's the result of the call still queued ahead
+ * of it (null if that failed), or undefined once the queue has emptied and
+ * been pruned, so what arrives depends on timing. The offers' callers ignore
+ * it. In memory, so it orders this client's work and nobody else's.
+ * @param {Map} map  one per queue, kept by the caller
+ * @param {*} key
+ * @param {Function} fn  returns a value or a promise
+ * @returns {Promise}  `fn`'s result
+ */
+export const serialBy = (map, key, fn) => {
+  const run = (map.get(key) ?? Promise.resolve()).then(fn);
+  const tail = run.catch(() => null);
+  map.set(key, tail);
+  tail.then(() => { if (map.get(key) === tail) map.delete(key); });
+  return run;
+};
