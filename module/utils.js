@@ -341,7 +341,7 @@ export const judgedDie = (formula) => {
  * kept die explodes, if it rolled its maximum (`explodeKeptPoolDie`) — the
  * order a `2d6kx` weapon already rolls in, so a losing die never explodes.
  * The maneuver line follows the KEPT die (`nameManeuverAvailable` in
- * cairn.js walks `PoolTerm#results` for it). Every term must be one
+ * damage-card.js walks `PoolTerm#results` for it). Every term must be one
  * `judgedDie` accepts; anything else is null and left as written.
  *
  * @param {String} formula
@@ -514,7 +514,7 @@ export const explosionCap = (faces) => Math.max(0, Math.floor(Number(faces) / 2)
  * - The maneuver option, if on and the formula is one the recogniser accepts,
  *   marks the card (`maneuver: true` → `data-maneuver`); a die that rolls its
  *   maximum then gets one line saying a maneuver is also possible
- *   (`nameManeuverAvailable`, cairn.js). With exploding OFF the roll is made as
+ *   (`nameManeuverAvailable`, damage-card.js). With exploding OFF the roll is made as
  *   `judgedDie`'s formula, so a `d6 + d6` weapon is rolled as `2d6k` and the
  *   card can judge one term.
  *
@@ -573,7 +573,7 @@ const DAMAGE_CARD_TEMPLATE = "systems/air-bladder/templates/chat/dmg-roll-card.h
  * parenthetical (the rule `_buildTraitSentence` follows too). The three PC
  * damage sites (`_postWeaponDamage`, `_postImprovisedDamage` and
  * `rollItemMacro`) build their card's line with it for `postDamageCard`, and
- * `relabelWeaponLine` (cairn.js) rebuilds a stored card's line with it per
+ * `relabelWeaponLine` (damage-card.js) rebuilds a stored card's line with it per
  * viewer, so the words a card is posted with and the words each viewer reads
  * come from one place.
  * @param {Object} o

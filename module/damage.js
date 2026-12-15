@@ -37,7 +37,7 @@ const damageApplyInFlight = new Set();
  * Flag on a DETAIL card naming where its damage came from.
  *
  * IDS AND A RAW WEAPON NAME, never a finished sentence. The line is built per
- * VIEWER at render time (nameDamageSource in cairn.js), which is what lets a
+ * VIEWER at render time (nameDamageSource in damage-card.js), which is what lets a
  * monster attacker's name go through the content overlay in a Spanish client
  * while a player-authored PC name is left alone — and what keeps every authored
  * name out of stored HTML, since this card renders in everyone's log.
@@ -95,7 +95,7 @@ const cardLine = (label, value) =>
  * `_showAbilityDetails`) when the card is posted, and `localizeDamageCard` when
  * any client renders it. That is the whole point: the card used to be
  * composed once, in the WARDEN'S language, and
- * stored. Apply-damage is Warden-only (cairn.js binds it under `isGM` and
+ * stored. Apply-damage is Warden-only (damage-card.js binds it under `isGM` and
  * REMOVES it from a player's copy) and the damage tool refuses a non-GM, so
  * every detail card that has ever existed was composed by the Warden — and the
  * attribution line above it was already rebuilt per viewer, which left a
@@ -484,7 +484,7 @@ export class Damage {
                 // which resolved a null token to the speaker's alias and printed
                 // "from <the Warden's login>" as the thing that hit the character.
                 // The roll card never had this bug because it tests the ATTRIBUTE
-                // (cairn.js, nameDamageTargets). Absent on every card already in a
+                // (damage-card.js, nameDamageTargets). Absent on every card already in a
                 // log, so those keep their old, correct behaviour.
                 isHazard: label?.dataset.hazard === "1",
                 // The Warden's own words for it — the card's label, still intact
@@ -509,7 +509,7 @@ export class Damage {
             // Only a GM reaches this line (the guard at the top), so the write
             // needs no socket relay. Token ids, not names: the summary is
             // rendered per VIEWER so it localizes and so a concealed token is
-            // never named -- see nameDamageTargets in cairn.js.
+            // never named -- see nameDamageTargets in damage-card.js.
             if (message && applied.length) {
                 await message.setFlag(FLAG_SCOPE, DAMAGE_APPLIED_FLAG, { applied });
             }
@@ -876,7 +876,8 @@ export class Damage {
         // A failed Critical Damage save means the character is taking Critical
         // Damage. STR was already reduced when the damage was applied, so this
         // only offers to flag the status (set by the button; not automatic, per
-        // house style). Wired in cairn.js renderChatMessageHTML.
+        // house style). Wired in damage-card.js (`bindSaveCardButtons`, called
+        // from cairn.js's renderChatMessageHTML hook).
         //
         // BUILT FROM THE SHARED d20 CARD, and flagged so every client rebuilds
         // it. This card is PUBLIC, so before the flag existed the whole table

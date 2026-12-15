@@ -1337,7 +1337,7 @@
     font-weight: 700;
 }
 
-/* "A d6 exploded!", one line per explosion on a damage card (module/cairn.js
+/* "A d6 exploded!", one line per explosion on a damage card (module/damage-card.js
    nameExplodedDice). Bold, its own full-width line, and since 2026-10-04 a RED
    GLOW (user ask: "The die exploded line needs to glow red") -- Mark Critical
    Damage's exact error red and 8px text glow, the colour the Explode the Die
@@ -1353,7 +1353,7 @@
 }
 
 /* "Maximum damage! You may also attempt a maneuver." (the maneuver option,
-   module/cairn.js nameManeuverAvailable). Under the explosion lines and dressed
+   module/damage-card.js nameManeuverAvailable). Under the explosion lines and dressed
    like them: information about the roll, not a control. It was a pair of
    buttons for a day, and a maneuver forwent the damage; since the night of
    2026-10-03 the damage stands and this line is all there is. Glows TEAL

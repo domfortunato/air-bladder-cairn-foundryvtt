@@ -85,7 +85,7 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
     hand-written mixed `+` weapon in as one member per die term (notation on), so it
     stays keep-highest. The hotbar macro refuses a player character's Broken weapon
     (`CAIRN.Macro.Broken`) and one Hands full blocks (`CAIRN.HandsFullNote`). The card's maneuver line and explosion lines follow the
-    KEPT member (`keptPoolOf` / `judgedCardDie` / `explodingDiceOf` in cairn.js),
+    KEPT member (`keptPoolOf` / `judgedCardDie` / `explodingDiceOf` in damage-card.js),
     user rulings.
   - **A `+` pool is judged only while `use-cairn-dice-notation` is on**
     (`judgedDie` returns null otherwise). `judgedDie` is the one recogniser, no

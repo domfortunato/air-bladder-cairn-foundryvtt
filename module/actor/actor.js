@@ -1361,7 +1361,7 @@ export class CairnActor extends Actor {
 
   /**
    * Take Fatigue, one by default: the sheet's +, the Party page's Add Fatigue
-   * (2026-11-21), the crit card's take-a-Fatigue-instead (cairn.js) and the
+   * (2026-11-21), the crit card's take-a-Fatigue-instead (damage-card.js) and the
    * grimoire card's Add-N-Fatigue (grimoire.js, `count` N) all come here, so
    * there is one way in. NEVER refused for load — Fatigue is a cost the rules
    * owe, so it is `ignoreCapacity` — but refused on a thing, which Fatigue never

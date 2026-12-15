@@ -66,7 +66,7 @@ export const PILE_DROP_QUERY = "air-bladder.pileDrop";
 /**
  * May this user send the Warden's client a query at all? Asked before every
  * `User#query` this system makes on a player's behalf (`dropItemToPile`, and
- * the chat cards' choice and STR-save records in cairn.js), because the throw
+ * the chat cards' choice and STR-save records in damage-card.js), because the throw
  * is otherwise indistinguishable from a Warden who never answered (review #36).
  * @return {Boolean}
  */

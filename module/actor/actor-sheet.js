@@ -279,7 +279,7 @@ const mayRandomize = (fn) => function (event, target) {
  * names one of its tokens on the viewed scene, the controlled one or else the
  * first, UNLINKED ones included (`getActiveTokens`). An unlinked token's actor
  * is its own synthetic one, so a monster's world sheet spoke as an arbitrary
- * token of it, and the save card's Mark Critical Damage (cairn.js
+ * token of it, and the save card's Mark Critical Damage (damage-card.js
  * `speakerActor` trusts a named token) marked that token and left the sheet
  * that rolled unmarked. A linked token IS the actor, and a token's own sheet
  * names its own token: both keep core's answer. Dropping the token leaves the
