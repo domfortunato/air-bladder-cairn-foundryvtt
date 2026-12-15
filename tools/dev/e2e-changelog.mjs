@@ -41,11 +41,18 @@
  *   audience    — Alice sees the card for HER actor, not the hidden actor's;
  *                 whisper ids are exactly the observers + Warden
  *   one-poster  — with both clients connected, exactly ONE card per change
+ *   order       — one write that kills and edits (STR 4 → 0) posts the public
+ *                 Dead card and the ledger card, and the Dead card comes first
+ *                 (refactor survey 2026-12-14, DOCS-1); its control holds the
+ *                 status card back in-page and the same order check goes red
  *   setting off — the change-log setting silences everything, live
  *
  * World state: creates three actors (witness character owned by Alice, a
  * hidden character, a throwaway npc) and deletes them plus every change-log
- * card in a Node-level finally; settings ride withSettings.
+ * card in a Node-level finally; settings ride withSettings. The order legs
+ * plant a character of their own, stamped `probeFixture`, and delete it and
+ * every card it spoke in their own finally; the Node-level sweep catches it
+ * too.
  */
 import { chromium } from "playwright";
 import {
@@ -55,6 +62,8 @@ import {
 const dog = watchdog(420000, "dev:changelog");
 
 const results = [];
+/** The `probeFixture` stamp on the order legs' planted character. */
+const ORDER_FIXTURE = "changelog-order";
 /**
  * Every main-frame navigation the Warden's page made, in order.
  *
@@ -838,6 +847,165 @@ const run = async () => {
           `a non-observer can see the ledger (visible=${aliceView})`);
       });
 
+      // ---- one write, two cards: the status card leads (DOCS-1) -----------
+      // Refactor survey 2026-12-14. A hand edit that drops STR to 0 fires both
+      // posters in one _onUpdate: #announceStatusChange's public Dead card
+      // (postStatusCard, no setting, gated only by the acting user, a
+      // compendium entry and abNoStatusCard) and then the ledger's whispered
+      // STR line (STR's value is an audited field; the change-log setting,
+      // which this probe turned on). The status card is meant to lead and
+      // the ledger card to follow it. These legs were written to hold that
+      // order across the change log's move out of actor.js, so they read only
+      // what doesn't depend on which file posts the ledger: the update, the
+      // two cards' flags (`statusCard`, a kind; `changeLog`, its entries) and
+      // the global ChatMessage.
+      //
+      // THE ORDER IS EACH CARD'S POSITION IN THE ACTING CLIENT'S
+      // game.messages. Nothing between the two posters and that collection
+      // can swap them:
+      //  - _onUpdate calls the status poster first and awaits neither.
+      //    postStatusCard is async, but it reaches ChatMessage.create before
+      //    its first await, so the status card's create starts first. The two
+      //    creates then await exactly the same steps on the way to the socket
+      //    (Document.create, DatabaseBackend#configureOperation,
+      //    ClientDatabaseBackend#preCreateDocumentArray, and
+      //    ChatMessage#_preCreate, with no inline roll in either body), so the
+      //    status card's request goes out first.
+      //  - The server hands each request to the messages database's
+      //    Semaphore(1) as it arrives (ServerDatabaseBackend#modifyDocument
+      //    has no await before `semaphore.add`) and runs them one at a time,
+      //    first in first out (common/utils/semaphore.mjs). The first card's
+      //    answer goes out a few microtasks after its write, while the second
+      //    is still waiting on a disk round trip of its own.
+      //  - ClientDatabaseBackend#handleCreateDocuments sets each message into
+      //    game.messages when its answer arrives, and a Collection keeps
+      //    insertion order.
+      // Two positions can't tie. The timestamp is checked as well, but never
+      // as the order: the server stamps it from the operation's modifiedTime
+      // (its ChatMessage#_preCreate), a Date.now() taken inside that same
+      // queue, so it doesn't run backwards between the two cards. It's in
+      // milliseconds, though, and two quick creates often share one, so that
+      // check is `<=`. It's what the chat log uses to place a late message
+      // (ChatLog#postOne), which is why it's worth holding at all.
+      //
+      // THE CONTROL holds the status card back IN-PAGE. Neither poster can be
+      // reached from outside: #announceStatusChange is private, and
+      // postStatusCard is a module export, a binding no page script can
+      // reassign. What postStatusCard calls is the global ChatMessage's static
+      // `create`, inherited from Document, so the shadow goes there as an own
+      // property. It holds a create carrying the `statusCard` flag with the
+      // planted character as speaker for 250 ms and passes everything else
+      // straight through, so the ledger card's create leaves first and the
+      // same order check has to go red. The finally deletes the own property,
+      // which brings the inherited method back (or puts back an own `create`
+      // something else had installed first).
+      /**
+       * Plant a living character, drop its STR 4 → 0 from the Warden's client
+       * in one plain update, and report the cards that write posted: by id
+       * difference from a snapshot taken after the plant, told apart by flag.
+       * `hold` is the control's shadow. The character and every card it spoke
+       * are deleted in the page's own finally, and so is the shadow.
+       */
+      const killAndEdit = (page, hold) => page.evaluate(async ({ fixture, hold }) => {
+        const NS = "air-bladder";
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const isStatus = (m) => typeof m.getFlag(NS, "statusCard") === "string";
+        const isLedger = (m) => Array.isArray(m.getFlag(NS, "changeLog")?.entries);
+        // A character an aborted run left behind goes first, with its cards.
+        for (const stale of game.actors.filter((a) => a.getFlag(NS, "probeFixture") === fixture)) {
+          const spoke = game.messages.filter((m) => m.speaker?.actor === stale.id).map((m) => m.id);
+          if (spoke.length) await ChatMessage.deleteDocuments(spoke);
+          await stale.delete();
+        }
+        const ownCreate = Object.hasOwn(ChatMessage, "create");
+        const realCreate = ChatMessage.create;
+        const holding = [];
+        let actor = null;
+        let before = new Set();
+        try {
+          actor = await getDocumentClass("Actor").create({
+            name: "ChangeLog Order", type: "character", ownership: { default: 0 },
+            system: { abilities: { STR: { value: 4, max: 10 } } },
+            flags: { [NS]: { probeFixture: fixture } },
+          }, { abNoStatusCard: true });
+          const id = actor.id;
+          before = new Set(game.messages.keys());
+          if (game.settings.get(NS, "change-log") !== true) {
+            throw new Error("PRECONDITION: the change-log setting is off, so the ledger half would post nothing");
+          }
+          if (!(Number(actor.system.abilities?.STR?.value) > 0)) {
+            throw new Error(`PRECONDITION: the planted character's STR is ${actor.system.abilities?.STR?.value}, so the write can't kill it`);
+          }
+          if (hold) {
+            ChatMessage.create = function (data, ...rest) {
+              if (data?.flags?.[NS]?.statusCard && data?.speaker?.actor === id) {
+                const late = sleep(250).then(() => realCreate.call(this, data, ...rest));
+                holding.push(late);
+                return late;
+              }
+              return realCreate.call(this, data, ...rest);
+            };
+          }
+          await actor.update({ "system.abilities.STR.value": 0 });
+          const mine = () => game.messages.contents.filter((m) => !before.has(m.id) && m.speaker?.actor === id);
+          const t0 = Date.now();
+          while (!(mine().some(isStatus) && mine().some(isLedger)) && Date.now() - t0 < 10000) await sleep(100);
+          // A doubled card (a second client of this user) lands inside this.
+          await sleep(500);
+          const list = game.messages.contents;
+          return {
+            held: holding.length,
+            status: mine().filter(isStatus).map((m) => ({
+              kind: m.getFlag(NS, "statusCard"), at: list.indexOf(m), ts: m.timestamp,
+            })),
+            ledger: mine().filter(isLedger).map((m) => ({
+              at: list.indexOf(m), ts: m.timestamp,
+              str: m.getFlag(NS, "changeLog").entries.some((e) => e?.k === "field"
+                && e.p === "system.abilities.STR.value" && e.from === 4 && e.to === 0),
+            })),
+          };
+        } finally {
+          if (hold) {
+            if (ownCreate) ChatMessage.create = realCreate;
+            else delete ChatMessage.create;
+          }
+          // A held create still on its timer would post after the sweep.
+          await Promise.allSettled(holding);
+          if (actor) {
+            const posted = game.messages.filter((m) => !before.has(m.id) && m.speaker?.actor === actor.id).map((m) => m.id);
+            if (posted.length) await ChatMessage.deleteDocuments(posted);
+            await actor.delete();
+          }
+        }
+      }, { fixture: ORDER_FIXTURE, hold });
+      const assertBothCards = (obs) => {
+        assert(obs.status.length === 1, `expected 1 status card from the write, got ${obs.status.length}`);
+        assert(obs.status[0].kind === "dead", `the status card is "${obs.status[0].kind}", expected "dead" (STR 4 → 0)`);
+        assert(obs.ledger.length === 1, `expected 1 ledger card from the write, got ${obs.ledger.length}`);
+        assert(obs.ledger[0].str, "the ledger card carries no STR 4 → 0 line");
+      };
+      const assertStatusLeads = (obs) => {
+        const [s] = obs.status;
+        const [l] = obs.ledger;
+        assert(s.at < l.at, `the ledger card came first: it sits at ${l.at} in game.messages, the status card at ${s.at}`);
+        assert(s.ts <= l.ts, `the status card's timestamp ${s.ts} is later than the ledger card's ${l.ts}`);
+      };
+
+      await leg("one write that kills and edits → the status card precedes the ledger card", async () => {
+        const obs = await killAndEdit(gm, false);
+        assertBothCards(obs);
+        assertStatusLeads(obs);
+      });
+
+      await leg("control: the status card's create held back in-page → the same order check reds", async () => {
+        const obs = await killAndEdit(gm, true);
+        assert(obs.held === 1, `the shadow held ${obs.held} status card create(s), expected 1: it never reached the seam`);
+        assertBothCards(obs);
+        let red = null;
+        try { assertStatusLeads(obs); } catch (e) { red = e.message; }
+        assert(red, "the order check stayed green with the status card held back 250 ms, so it isn't reading the order");
+      });
+
       // ---- setting off (last: it flips world state; withSettings restores) -
       since = await messageIds(gm);
       await leg("setting off silences the log, live", async () => {
@@ -856,22 +1024,27 @@ const run = async () => {
   } finally {
     // Sweep from Node so a throw above cannot skip it: the three actors, and
     // every change-log card the run created (snapshot diff — print what went).
+    // The order legs clean up after themselves; if their finally never ran,
+    // their stamped character goes here too, with the public status cards it
+    // spoke, which carry no change-log markup.
     try {
-      const swept = await gm.evaluate(async ({ ids, preRun }) => {
+      const swept = await gm.evaluate(async ({ ids, preRun, fixture }) => {
         const out = [];
-        for (const id of ids.filter(Boolean)) {
+        const planted = game.actors.filter((a) => a.getFlag("air-bladder", "probeFixture") === fixture).map((a) => a.id);
+        for (const id of [...ids.filter(Boolean), ...planted]) {
           const a = game.actors.get(id);
           if (a) { out.push(`actor ${a.name} (${id})`); await a.delete(); }
         }
         const cards = game.messages.contents
-          .filter((m) => !preRun.includes(m.id) && (m.content ?? "").includes('class="change-log"'))
+          .filter((m) => !preRun.includes(m.id)
+            && ((m.content ?? "").includes('class="change-log"') || planted.includes(m.speaker?.actor)))
           .map((m) => m.id);
         if (cards.length) {
           await ChatMessage.deleteDocuments(cards);
-          out.push(`${cards.length} change-log card(s)`);
+          out.push(`${cards.length} chat card(s)`);
         }
         return out;
-      }, { ids: [created.witness, created.hidden, created.npc], preRun: preRunMessages });
+      }, { ids: [created.witness, created.hidden, created.npc], preRun: preRunMessages, fixture: ORDER_FIXTURE });
       for (const s of swept) console.log(`  swept ${s}`);
     } catch (e) {
       console.error(`  note  cleanup failed: ${e.message}`);
