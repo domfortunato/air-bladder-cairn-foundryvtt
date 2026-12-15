@@ -136,6 +136,33 @@ try {
     out.rendered = !!app;
     if (app) {
       out.tabs = [...app.querySelectorAll('.cairn-dashboard-tabs [data-action="tab"]')].map((a) => a.dataset.tab);
+      // The strip's order and glyphs (refactor survey 2026-12-14, DASH-11,
+      // which moves each tab's glyph onto its TABS entry and builds the strip
+      // from core's prepared tabs). FA 7 draws a glyph as the ::before content
+      // its icon class supplies, so an <i> left with fa-solid alone computes
+      // to "normal" or "none": the empty box a lost or misspelt icon leaves,
+      // with no error anywhere. The glyph leg further down walks the buttons
+      // and the band, never these tabs.
+      out.tabsDeclared = foundry.applications.instances.get("cairn-warden-dashboard")
+        ?.constructor?.TABS?.primary?.tabs?.map((tb) => tb.id) ?? null;
+      const glyphOf = (i) => (i ? getComputedStyle(i, "::before").content : null);
+      out.tabGlyphs = [...app.querySelectorAll(".cairn-dashboard-tabs .item")]
+        .map((a) => ({ tab: a.dataset.tab, glyph: glyphOf(a.querySelector("i")) }));
+      // THE CONTROL, in page: an unlayered rule takes People's glyph away,
+      // and the same read has to call it missing. Unlayered beats layered,
+      // and core imports Font Awesome into `layer(variables)` (dist/server/
+      // express.mjs, CORE_VIEW_STYLES; templates/views/layouts/main.hbs), so
+      // no !important is needed. Removed in the finally.
+      const people = app.querySelector('.cairn-dashboard-tabs .item[data-tab="people"] i');
+      const blank = document.createElement("style");
+      blank.textContent = '#cairn-warden-dashboard .cairn-dashboard-tabs .item[data-tab="people"] i::before { content: none; }';
+      try {
+        document.head.append(blank);
+        out.tabGlyphControl = glyphOf(people);
+      } finally {
+        blank.remove();
+      }
+      out.tabGlyphBack = glyphOf(people);
       out.pages = [...app.querySelectorAll('nav.cairn-tab-rail [data-action="tab"]')].map((a) => a.dataset.tab);
       out.chat = app.querySelectorAll('nav.cairn-tab-rail button[data-action="openChat"]').length;
       out.onTables = foundry.applications.instances.get("cairn-warden-dashboard")?.tabGroups?.page ?? null;
@@ -174,6 +201,22 @@ try {
   opened.tabs?.length === 6
     ? ok("six tabs", opened.tabs.join(", "))
     : fail("six tabs", JSON.stringify(opened.tabs));
+  // Refactor survey 2026-12-14, DASH-11: the order TABS declares, and each
+  // tab's glyph resolving. The glyph control comes before the glyph read:
+  // without it, "every glyph resolves" could be a read that never sees one
+  // missing.
+  const TAB_ORDER = ["travel", "encounters", "people", "factions", "monsters", "yours"];
+  const glyphShows = (g) => typeof g === "string" && !["none", "normal", '""', ""].includes(g);
+  JSON.stringify(opened.tabs) === JSON.stringify(TAB_ORDER) && JSON.stringify(opened.tabsDeclared) === JSON.stringify(TAB_ORDER)
+    ? ok("...in the order TABS declares them", TAB_ORDER.join(", "))
+    : fail("the tab strip's order", JSON.stringify({ strip: opened.tabs, declared: opened.tabsDeclared }));
+  !glyphShows(opened.tabGlyphControl) && glyphShows(opened.tabGlyphBack)
+    ? ok("control: with People's ::before planted as none in page, the glyph read calls it missing, and back once removed")
+    : fail("control: the tab glyph read can't see a missing glyph",
+      JSON.stringify({ planted: opened.tabGlyphControl, removed: opened.tabGlyphBack }));
+  opened.tabGlyphs?.length === 6 && opened.tabGlyphs.every((g) => glyphShows(g.glyph))
+    ? ok("...and every tab's glyph resolves to a real mark")
+    : fail("a tab whose glyph renders nothing", JSON.stringify(opened.tabGlyphs));
   // 41 shipped tables, plus Today's Weather in the time band, plus however many
   // the world has of its own. The Vald weather four are NOT counted: they ship
   // unconditionally but their buttons are gated on the hack, which is off in a
@@ -955,14 +998,74 @@ try {
    * another language, without needing one. The card is posted above with no
    * overlay, so the stored content is English by construction.
    * -------------------------------------------------------------------- */
-  const perViewer = await page.evaluate(async () => {
+  const perViewer = await page.evaluate(async (priorMessages) => {
     const i18n = await import("/systems/air-bladder/module/i18n-content.js");
+    // THE COMBINED-DRAW CARD, the other of the two (refactor survey
+    // 2026-12-14, DASH-7, which gives postSetDraw and localizeDashboardCard's
+    // rebuild one helper for the card's inner markup). Leg 6 counted the
+    // stored rows and nothing read the rebuilt ones. Complete NPC's card from
+    // leg 6, found among this run's messages by id difference, is read as
+    // stored, then re-rendered under an overlay that gives each row's table
+    // name and drawn text a mark of its own: the rebuild has to put back the
+    // title and one .cairn-set-row per stored row, in order, each reading
+    // "<name>: <text>" in the overlay's words. A rebuild that dropped the
+    // rows or their class, or kept the stored English, reads differently.
+    const setCard = await (async () => {
+      const setMsg = game.messages.contents.filter((m) => !priorMessages.includes(m.id))
+        .findLast((m) => m.getFlag("air-bladder", "dashboardSet")?.labelKey === "CAIRN.Dashboard.Set.CompleteNpc");
+      const flag = setMsg?.getFlag("air-bladder", "dashboardSet");
+      if (!flag?.rows?.length) return { error: "no Complete NPC card from this run, with rows, to rebuild" };
+      // The stored copy, read before any overlay goes in: its title and each
+      // row's label as the composer's client wrote them, which is t() of the
+      // table name on this same client.
+      const tpl = document.createElement("template");
+      tpl.innerHTML = setMsg.content;
+      const stored = tpl.content.querySelector(".cairn-dashboard-set");
+      const out = {
+        rows: flag.rows.length,
+        wantTitle: game.i18n.localize(flag.labelKey),
+        storedTitle: stored?.querySelector(":scope > .cairn-set-title")?.textContent.trim() ?? null,
+        storedLabels: [...(stored?.querySelectorAll(":scope > .cairn-set-row > strong") ?? [])].map((s) => s.textContent.trim()),
+        wantLabels: flag.rows.map((r) => i18n.t("table.name", r.tableName)),
+        storedEnglish: !setMsg.content.includes("ZZ-SET-"),
+      };
+      const names = {};
+      const texts = {};
+      flag.rows.forEach((r, n) => {
+        names[i18n.normalizeKey(r.tableName)] = `ZZ-SET-NAME-${n}`;
+        texts[i18n.normalizeKey(r.source)] = `ZZ-SET-ROW-${n}`;
+      });
+      out.want = flag.rows.map((r) => `${names[i18n.normalizeKey(r.tableName)]}: ${texts[i18n.normalizeKey(r.source)]}`);
+      const read = () => {
+        const card = document.querySelector(`[data-message-id="${setMsg.id}"] .cairn-dashboard-set`);
+        return {
+          title: card?.querySelector(":scope > .cairn-set-title")?.textContent.trim() ?? null,
+          rows: [...(card?.querySelectorAll(":scope > .cairn-set-row") ?? [])].map((row) => row.textContent.trim()),
+        };
+      };
+      try {
+        i18n._setOverlay({ "table.name": names, "table.result": texts });
+        await ui.chat.updateMessage(setMsg);
+        // The render hook doesn't await the rebuild, so it's polled for.
+        let got = read();
+        for (let n = 0; n < 30 && got.rows[0] !== out.want[0]; n++) {
+          await new Promise((r) => setTimeout(r, 100));
+          got = read();
+        }
+        out.got = got;
+        out.storedStillEnglish = !setMsg.content.includes("ZZ-SET-");
+        return out;
+      } finally {
+        i18n._setOverlay(null);
+        await ui.chat.updateMessage(setMsg);
+      }
+    })();
     const msg = game.messages.contents.reverse()
       .find((m) => foundry.utils.getProperty(m.flags ?? {}, "air-bladder.dashboardShown"));
-    if (!msg) return { error: "the reveal card carries no uuid flag — nothing to rebuild from" };
+    if (!msg) return { setCard, error: "the reveal card carries no uuid flag — nothing to rebuild from" };
     const uuid = foundry.utils.getProperty(msg.flags, "air-bladder.dashboardShown");
     const table = await fromUuid(uuid);
-    if (!table) return { error: `the flag's uuid does not resolve: ${uuid}` };
+    if (!table) return { setCard, error: `the flag's uuid does not resolve: ${uuid}` };
     const firstRow = table.results.contents[0];
     const EN = firstRow.type === "text" ? firstRow.description : firstRow.name;
     const ES = "ZZ-TRANSLATED-ROW";
@@ -981,6 +1084,7 @@ try {
       await new Promise((r) => setTimeout(r, 900));
       const el = document.querySelector(`[data-message-id="${msg.id}"]`);
       return {
+        setCard,
         storedEnglish: !before,
         renderedTranslated: !!el && el.textContent.includes(ES),
         storedStillEnglish: !msg.content.includes(ES),
@@ -1001,7 +1105,7 @@ try {
       }
       await new Promise((r) => setTimeout(r, 300));
     }
-  });
+  }, before.messages);
   if (perViewer.error) {
     fail("the reveal card can be rebuilt per viewer", perViewer.error);
   } else {
@@ -1015,6 +1119,20 @@ try {
     perViewer.storedStillEnglish
       ? ok("...without writing the translation back to the message")
       : fail("...without writing the translation back", "the stored content changed");
+  }
+  // ...and the combined-draw card (refactor survey 2026-12-14, DASH-7).
+  const SC = perViewer.setCard ?? { error: "the leg returned nothing for the combined-draw card" };
+  if (SC.error) {
+    fail("the combined-draw card can be rebuilt per viewer", SC.error);
+  } else {
+    SC.storedEnglish && SC.storedTitle === SC.wantTitle && JSON.stringify(SC.storedLabels) === JSON.stringify(SC.wantLabels)
+      ? ok("the combined-draw card is STORED as its title over one labelled row per table, in the composer's language",
+        `${SC.rows} rows`)
+      : fail("the combined-draw card's stored title or row labels",
+        JSON.stringify({ title: SC.storedTitle, wantTitle: SC.wantTitle, labels: SC.storedLabels, want: SC.wantLabels }));
+    SC.got?.title === SC.wantTitle && JSON.stringify(SC.got?.rows) === JSON.stringify(SC.want) && SC.storedStillEnglish
+      ? ok("...and re-renders as that title over one .cairn-set-row per row, in order, in THIS viewer's language, the stored copy untouched")
+      : fail("the combined-draw card's rebuild", JSON.stringify({ want: SC.want, got: SC.got, storedStillEnglish: SC.storedStillEnglish }));
   }
 
   /* ---- 7b. the single-table draw card, the same way (review #27) --------

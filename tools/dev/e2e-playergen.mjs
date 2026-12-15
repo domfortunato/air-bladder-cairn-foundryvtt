@@ -518,6 +518,41 @@ try {
     refusal && itemsAfter === itemsBefore
       ? ok("stale dialog: Take refused with the switch message, nothing created")
       : fail(`stale dialog: refused=${refusal}, items ${itemsBefore}→${itemsAfter}`);
+
+    // ...and a Transports row's Take, in the same stale dialog (refactor survey
+    // 2026-12-14, DASH-9, which gives the shop's three closed-shop refusals one
+    // helper and the item and carrier rows one build). A carrier row goes down
+    // acquireTransport, not acquire, and no leg pressed one with the shop
+    // closed. It's the row whose meta is the capacity (`.mkt-capacity`).
+    // Without its own refusal a player would reach the Actor-create wall
+    // instead (NoActorCreate) or, holding that permission, be handed a mount,
+    // so the leg asks for the SWITCH message, not that one, and for no new
+    // world actor, by id difference on the Warden's client. Notifications are
+    // cleared first, since the Take above left the same message on screen.
+    const actorsBeforeCarrier = await gm.evaluate(() => game.actors.map((a) => a.id));
+    const carrier = await alice.evaluate(async () => {
+      const row = [...document.querySelectorAll(".marketplace .mkt-row")].find((r) => r.querySelector(".mkt-capacity"));
+      if (!row) return { row: false };
+      ui.notifications.clear();
+      const take = row.querySelector(".mkt-take");
+      if (take) { take.disabled = false; take.click(); }
+      await new Promise((r) => setTimeout(r, 1500));
+      const shown = [...document.querySelectorAll(".notification")].map((n) => n.textContent);
+      return {
+        row: true,
+        name: row.dataset.name ?? null,
+        switchMessage: shown.some((s) => s.includes(game.i18n.localize("CAIRN.Notify.MarketplaceDisabled"))),
+        createWall: shown.some((s) => s.includes(game.i18n.localize("CAIRN.Notify.NoActorCreate"))),
+      };
+    });
+    const carrierMinted = await gm.evaluate((ids) =>
+      game.actors.filter((a) => !ids.includes(a.id)).map((a) => a.name), actorsBeforeCarrier);
+    !carrier.row
+      ? fail("stale dialog: the open shop has no Transports row, so the carrier refusal went unread")
+      : carrier.switchMessage && !carrier.createWall && carrierMinted.length === 0
+        ? ok(`stale dialog: a Transports row's Take (${carrier.name}) is refused with the switch message too, nothing minted`)
+        : fail(`stale dialog: the Transports row wasn't refused by the switch: ${JSON.stringify({ ...carrier, minted: carrierMinted })}`);
+
     await alice.evaluate(async () => {
       for (const app of [...foundry.applications.instances.values()]) {
         if (app.element?.querySelector?.(".marketplace")) await app.close();
@@ -547,6 +582,9 @@ try {
       }
     });
     const doorRefused = await alice.evaluate(async (id) => {
+      // Cleared first, so a toast the Transports Take left on screen can't
+      // stand in for the door's own.
+      ui.notifications.clear();
       const mkt = await import("/systems/air-bladder/module/marketplace.js");
       await mkt.openMarketplace(game.actors.get(id));
       await new Promise((r) => setTimeout(r, 800));

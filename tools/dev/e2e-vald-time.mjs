@@ -32,8 +32,9 @@
  * docstring nominates for it. Restore core's two lines and legs 12 and 13 red.
  *
  * Creates nothing it does not remove. Restores everything it touches — world
- * time, the day's weather and every journal it made — from the FINALLY, so a
- * throw anywhere in the run still hands the world back (review #34 finding 34).
+ * time, the day's weather, every journal it made and the one table it plants
+ * (stamped `probeFixture: "vald-time"`) — from the FINALLY, so a throw
+ * anywhere in the run still hands the world back (review #34 finding 34).
  * A Warden's own weather log is held ASIDE in-page for the race leg, never
  * deleted.
  */
@@ -3013,6 +3014,200 @@ try {
       : fail("...keeping BOTH lines, so neither write is lost",
         `${raced.lines} lines — a second write read the page before the first landed`);
 
+    /* ---- Set the Weather offers the season's rows, world first ----------- */
+    // Refactor survey 2026-12-14, DASH-10, which moves promptSetWeather onto
+    // findTableByName (the lookup Today's Weather rolls through) and deletes
+    // its own pack walk. No leg pressed the button and read what the dialog
+    // offers. Under Vald, shadowed the way withValdOn does it, the Dashboard
+    // band's Set the Weather… is pressed twice. The first time the world's own
+    // tables of today's season name are set aside in page (holdAsideWorldTables'
+    // `find` shadow, for this leg only), so the datalist has to hold the shipped
+    // table's rows, read here straight off its pack. Then a world table of that
+    // name is planted, stamped `probeFixture: "vald-time"`, with three rows of
+    // its own, and it has to win: world first, as the roll is. Each press is
+    // the other's control, since the same dialog must answer the shipped rows
+    // once and the planted three the next time. The planted table is a fixture
+    // for that positive read, not a negative control, and it goes in the
+    // finally; a killed run's leftover goes by its stamp at the start.
+    const weatherStamp = Date.now().toString(36);
+    const suggested = await withValdOn(page, async (gt, { stamp }) => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const out = {};
+      const stale = game.tables.filter((tb) => tb.getFlag("air-bladder", "probeFixture") === "vald-time").map((tb) => tb.id);
+      if (stale.length) await getDocumentClass("RollTable").deleteDocuments(stale);
+      const name = gt.weatherTableForToday();
+      out.name = name ?? null;
+      if (!name) return out;
+      // The probe's own reading of a row, kept apart from resultPlainText so
+      // the comparison isn't the module checking itself. The shipped weather
+      // rows are plain words or one <strong>.
+      const plain = (r) => {
+        const raw = r.type === "text" ? String(r.description || r.name || "") : String(r.name ?? "");
+        return (new DOMParser().parseFromString(raw, "text/html").body.textContent ?? "").trim();
+      };
+      let shipped = null;
+      for (const pack of game.packs.filter((p) => p.documentName === "RollTable")) {
+        const entry = (await pack.getIndex()).find((e) => e.name === name);
+        if (entry) { shipped = await pack.getDocument(entry._id); break; }
+      }
+      out.shipped = shipped ? shipped.results.contents.map(plain).filter(Boolean) : [];
+      const held = new Set(game.tables.filter((tb) => tb.name === name).map((tb) => tb.id));
+      out.held = held.size;
+      const realFind = game.tables.find;
+      game.tables.find = function (condition, ...rest) {
+        return realFind.call(this, (tb, ...a) => !held.has(tb.id) && condition(tb, ...a), ...rest);
+      };
+      const openedHere = !foundry.applications.instances.get("cairn-warden-dashboard");
+      let planted = null;
+      try {
+        out.noWorldCopy = !game.tables.getName(name);
+        // The one button opens the window, or brings it forward on the page
+        // it was left on, so the band's page is turned to after.
+        document.querySelector("#cairn-dashboard-button")?.click();
+        let app = null;
+        for (let i = 0; i < 40 && !app?.rendered; i++) {
+          app = foundry.applications.instances.get("cairn-warden-dashboard");
+          if (!app?.rendered) await sleep(100);
+        }
+        if (!app?.rendered) return out;
+        if (app.tabGroups?.page !== "tables") {
+          app.element.querySelector('nav.cairn-tab-rail button[data-tab="tables"]')?.click();
+          await sleep(400);
+        }
+        await app.render();
+        await sleep(300);
+        // Press it, read the datalist, close the dialog unanswered (nothing is
+        // written) and wait for the button to come back from _whileDisabled.
+        const offered = async () => {
+          const btn = () => app.element?.querySelector("#cairn-warden-dashboard-set-weather");
+          for (let i = 0; i < 40 && (!btn() || btn().disabled); i++) await sleep(100);
+          if (!btn() || btn().disabled) return null;
+          btn().click();
+          let list = null;
+          for (let i = 0; i < 40 && !list; i++) {
+            list = document.querySelector("#ab-weather-list");
+            if (!list) await sleep(100);
+          }
+          const values = list ? [...list.querySelectorAll("option")].map((o) => o.value) : null;
+          const dlg = [...foundry.applications.instances.values()].find((a) => a.element?.querySelector?.("#ab-weather-list"));
+          await dlg?.close();
+          for (let i = 0; i < 40 && document.querySelector("#ab-weather-list"); i++) await sleep(100);
+          return values;
+        };
+        out.fromPack = await offered();
+        out.planted = ["first", "second", "third"].map((w) => `ZZ ${stamp} ${w} weather`);
+        planted = await RollTable.create({
+          name, formula: "1d3",
+          flags: { "air-bladder": { probeFixture: "vald-time" } },
+          results: out.planted.map((description, i) => ({ type: "text", description, range: [i + 1, i + 1] })),
+        });
+        // Found by id difference: the only table of the name `find` still sees.
+        out.plantedWins = game.tables.getName(name)?.id === planted.id;
+        await sleep(500);
+        out.fromWorld = await offered();
+        return out;
+      } finally {
+        game.tables.find = realFind;
+        if (planted) await planted.delete().catch(() => {});
+        if (openedHere) await foundry.applications.instances.get("cairn-warden-dashboard")?.close();
+      }
+    }, { stamp: weatherStamp });
+    const sameRows = (a, b) => Array.isArray(a) && Array.isArray(b)
+      && JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+    suggested.name && suggested.shipped?.length > 0 && suggested.noWorldCopy
+      ? ok("precondition: today's season names a shipped weather table, and no world copy of it is in the way",
+        `${suggested.name}, ${suggested.shipped.length} rows${suggested.held ? `, ${suggested.held} world copy set aside` : ""}`)
+      : fail("precondition: the season's weather table", JSON.stringify(suggested));
+    sameRows(suggested.fromPack, suggested.shipped)
+      ? ok("Set the Weather… on the Dashboard offers that table's rows", `${suggested.fromPack.length} suggestions`)
+      : fail("Set the Weather…'s suggestions aren't the season table's rows", JSON.stringify({ offered: suggested.fromPack, rows: suggested.shipped }));
+    suggested.plantedWins && sameRows(suggested.fromWorld, suggested.planted)
+      ? ok("...and a world table of that name wins: its rows are the suggestions, as world first promises")
+      : fail("a world table of the season's name didn't become the suggestions",
+        JSON.stringify({ wins: suggested.plantedWins, offered: suggested.fromWorld, planted: suggested.planted }));
+
+    /* ---- the log's month page goes by the year a Warden reads ------------ */
+    // Refactor survey 2026-12-14, DASH-4, which gives the displayed year one
+    // helper in game-time.js and moves weather-log.js's pageFor onto it. The
+    // log keys, names and sorts a month's page by the DISPLAYED year, the
+    // internal one plus the calendar's yearZero, and nothing read the key. Under
+    // Vald (withValdOn) the log and the day's weather are shadowed in page, so
+    // nothing writes a setting, and the world's own logs are set aside from
+    // `find` as the race leg above does it, so the write starts a fresh journal
+    // and a fresh page: its key, name and sort can only be this build's. It's
+    // started through `cairnWeatherChanged`, the hook the weather setting fires
+    // and the log is written from. The expected year is worked out here from
+    // core's components and yearZero, never asked of the module. The check has
+    // to tell the two years apart, so yearZero mustn't be 0, and a page built
+    // on the internal year is put to the same check and must fail it. The
+    // fresh journal is deleted in the finally, and the sweep at the end of 29
+    // would take it by id difference anyway.
+    const logStamp = `ZZ year check ${Date.now().toString(36)}`;
+    const logYear = await withValdOn(page, async (gt, { stamp }) => {
+      const settings = game.settings;
+      const outerGet = settings.get;
+      settings.get = (ns, key, ...rest) => rest[0]?.document
+        ? foundry.helpers.ClientSettings.prototype.get.call(game.settings, ns, key, ...rest)   // review #34 finding 29
+        : (ns === "air-bladder" && key === "weather-log" ? true
+          : (ns === "air-bladder" && key === "vald-weather-today" ? { day: gt.dayCount(), text: stamp }
+            : outerGet(ns, key, ...rest)));
+      const all = () => game.journal.contents.filter((j) => j.flags?.["air-bladder"]?.weatherLog);
+      const held = new Set(all().map((j) => j.id));
+      const realFind = game.journal.find;
+      game.journal.find = function (condition, ...rest) {
+        return realFind.call(this, (j, ...a) => !held.has(j.id) && condition(j, ...a), ...rest);
+      };
+      const fresh = () => all().filter((j) => !held.has(j.id));
+      try {
+        const c = game.time.components ?? {};
+        const cal = game.time.calendar;
+        const internal = c.year ?? 0;
+        const shown = internal + (cal.years?.yearZero ?? 0);
+        const month = c.month ?? 0;
+        const monthName = game.i18n.localize(cal.months?.values?.[month]?.name ?? "");
+        const shape = (year) => ({
+          key: `vald:${year}:${month}`,
+          name: game.i18n.format("CAIRN.WeatherLog.PageMonth", { month: monthName, year }),
+          sort: (year * 100) + month,
+        });
+        const want = shape(shown);
+        const judge = (p) => !!p && p.key === want.key && p.name === want.name && p.sort === want.sort;
+        const out = { vald: gt.describeTime().vald, weather: gt.todayWeather() === stamp, internal, shown, want,
+          internalPasses: judge(shape(internal)) };
+        Hooks.callAll("cairnWeatherChanged");
+        let written = null;
+        for (let i = 0; i < 80 && !written; i++) {
+          written = fresh().flatMap((j) => j.pages.contents)
+            .find((p) => String(p.text?.content ?? "").includes(stamp)) ?? null;
+          if (!written) await new Promise((r) => setTimeout(r, 100));
+        }
+        out.got = written
+          ? { key: written.flags?.["air-bladder"]?.weatherLogKey ?? null, name: written.name, sort: written.sort }
+          : null;
+        out.pass = judge(out.got);
+        return out;
+      } finally {
+        game.journal.find = realFind;
+        settings.get = outerGet;
+        for (const j of fresh()) await j.delete().catch(() => {});
+      }
+    }, { stamp: logStamp });
+    logYear.vald && logYear.weather && logYear.shown !== logYear.internal && logYear.internalPasses === false
+      ? ok("precondition: the log takes Vald's branch, the displayed year isn't the stored one, and a page on the stored year fails the check",
+        `${logYear.internal} + yearZero = ${logYear.shown}`)
+      : fail("precondition: the weather log's year check can't tell the two years apart", JSON.stringify(logYear));
+    logYear.pass
+      ? ok("the weather log's month page is keyed, named and sorted by the year a Warden reads",
+        `${logYear.got.key}, "${logYear.got.name}"`)
+      : fail("the weather log's month page isn't on the displayed year", JSON.stringify({ want: logYear.want, got: logYear.got }));
+
+    // Both legs above ran under a shadowed Vald, and the second fired the
+    // hook that redraws the time surfaces. withValdOn redraws the clock; an
+    // open Dashboard is redrawn here, on the world's own calendar.
+    await page.evaluate(async () => {
+      await foundry.applications.instances.get("cairn-warden-dashboard")?.render();
+    });
+
     /* ---- cleanup for 28 and 29 ------------------------------------------ */
 
     // THE WEATHER GOES BACK TOO. The log legs above call it several times, and
@@ -3056,19 +3251,24 @@ try {
   errors.length === 0 ? ok("zero console errors") : fail("console errors", JSON.stringify(errors).slice(0, 400));
 } finally {
   // THE NET (review #34 finding 34): whatever happened above, the time, the
-  // weather and the journals this run made go back. Idempotent after the
-  // success path's own restore.
+  // weather, the journals this run made and its planted table go back.
+  // Idempotent after the success path's own restore.
   if (start) {
     const back = await page.evaluate(async (st) => {
       foundry.applications.instances.get("cairn-warden-dashboard")?.close();
       const mine = game.journal.contents.filter((j) => !st.journals.includes(j.id)).map((j) => j.id);
       if (mine.length) await getDocumentClass("JournalEntry").deleteDocuments(mine);
+      // The Set the Weather leg's planted table, by its stamp, never by name.
+      const tables = game.tables.filter((tb) => tb.getFlag("air-bladder", "probeFixture") === "vald-time").map((tb) => tb.id);
+      if (tables.length) await getDocumentClass("RollTable").deleteDocuments(tables);
       await game.settings.set("air-bladder", "vald-weather-today", st.weather ?? { day: 0, text: "" });
       if (game.time.worldTime !== st.time) await game.time.set(st.time);
-      return { journals: mine.length, time: game.time.worldTime };
+      return { journals: mine.length, tables: tables.length, time: game.time.worldTime };
     }, start).catch((e) => ({ error: String(e?.message ?? e) }));
     if (back.error) fail("the final restore", back.error);
-    else if (back.journals) note(`the final restore removed ${back.journals} journal(s) left by a failed leg`);
+    else if (back.journals || back.tables) {
+      note(`the final restore removed ${back.journals} journal(s) and ${back.tables} table(s) left by a failed leg`);
+    }
   }
   await browser.close();
 }
