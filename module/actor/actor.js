@@ -7,13 +7,18 @@ import {
   worldActorByUuid,
 } from "../connections.js";
 import { actorDisplayName, t, itemNamespaces, MONSTER_ITEM_NAMESPACES, ITEM_NAMESPACES } from "../i18n-content.js";
-import { concealmentWhisper, formatCount, itemSlotCost } from "../utils.js";
+import { concealmentWhisper, formatCount, itemSlotCost, confirmYesNo } from "../utils.js";
 import { FATIGUE_NAME, itemRowName, arrivingItemSources } from "../item/item.js";
 import { isDroppedPile } from "../party-pile.js";
 import { repointWholeWrite } from "../art-paths.js";
 
-/** Document names go into dialog HTML; a name is user-authored text. */
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+/**
+ * Document names go into dialog and change-log HTML; a name is user-authored
+ * text. For HTML only. Never a window title, an aria-label set as a property,
+ * or textContent: those are text, and they'd show an apostrophe as "&#x27;"
+ * (review #36).
+ */
+const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
 
 /**
  * "Delete <name>?" as ONE format key, never `localize("…Delete") + " " + name + "?"`.
@@ -31,8 +36,8 @@ const confirmDelete = (name, { windowId, type = "Item" } = {}) =>
     content: game.i18n.format("CAIRN.Notify.ConfirmDeleteNamed", { name: esc(name) }),
     // The launching sheet's own window when it is popped out — MODAL, so in
     // the main window it locked a screen the player was not looking at
-    // (review #34 finding 1; the reasoning is at `_confirmAction` in
-    // actor-sheet.js). The Actor has no window; the sheet passes its own.
+    // (review #34 finding 1; the reasoning is at `confirmYesNo` in
+    // utils.js). The Actor has no window; the sheet passes its own.
     renderOptions: { window: { windowId } },
     rejectClose: false,
     modal: true,
@@ -1452,15 +1457,12 @@ export class CairnActor extends Actor {
       ui.notifications.warn(game.i18n.localize("CAIRN.Notify.ConnectionOwnBothEnds"));
       return;
     }
-    const proceed = await foundry.applications.api.DialogV2.confirm({
-      window: { title: game.i18n.localize("CAIRN.UnlinkContainerTitle") },
-      renderOptions: { window: { windowId } },   // see confirmDelete
-      content: `<div class="cairn-confirm"><p class="cairn-confirm-q">${
-        game.i18n.format("CAIRN.UnlinkContainerQ", {
-          name: foundry.utils.escapeHTML(actorDisplayName(actor)),
-        })}</p></div>`,
-      rejectClose: false,
-      modal: true,
+    const proceed = await confirmYesNo({
+      title: game.i18n.localize("CAIRN.UnlinkContainerTitle"),
+      question: game.i18n.format("CAIRN.UnlinkContainerQ", {
+        name: foundry.utils.escapeHTML(actorDisplayName(actor)),
+      }),
+      windowId,
     });
     if (!proceed) return;
     // The BROKEN shape rides the same update as the break (GM-side), or the

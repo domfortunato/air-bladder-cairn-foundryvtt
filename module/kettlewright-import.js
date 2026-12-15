@@ -37,8 +37,12 @@ import { t } from "./i18n-content.js";
  * are importing. We build the create payload directly here, using the same paths.
  */
 
-/** Escape text for HTML built by hand (the summary dialog). */
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+/**
+ * Escape text for HTML built by hand (the summary dialog). For HTML only.
+ * Never a window title, an aria-label set as a property, or textContent:
+ * those are text, and they'd show an apostrophe as "&#x27;" (review #36).
+ */
+const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
 
 /** Where Kettlewright serves a portrait a player UPLOADED. */
 const KETTLEWRIGHT_ORIGIN = "https://kettlewright.com";

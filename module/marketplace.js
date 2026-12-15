@@ -342,7 +342,12 @@ const transportChips = (item) => {
   return out;
 };
 
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+/**
+ * Escape for the shop's HTML. For HTML only. Never a window title, an
+ * aria-label set as a property, or textContent: those are text, and they'd
+ * show an apostrophe as "&#x27;" (review #36).
+ */
+const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
 
 /** One shop row. `metaHtml` is the slot column. */
 const rowHtml = ({ idx, cost, name, tagsHtml, metaHtml, descHtml }) =>
@@ -754,7 +759,7 @@ export const openMarketplace = async (actor, opts = {}) => {
   };
 
   // The launching sheet's own window when it is popped out (review #34
-  // finding 1; the reasoning is at `_confirmAction` in actor-sheet.js).
+  // finding 1; the reasoning is at `confirmYesNo` in utils.js).
   dialog.render({ force: true, window: { windowId: opts.windowId } }).then(() => {
     const root = dialog.element;
     const list = root.querySelector(".mkt-list");

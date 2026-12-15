@@ -147,8 +147,14 @@ const splitCustomPaths = (paths, root) => {
   return { loose, cats };
 };
 
-/** An escaped attribute value — icon names are ours, but paths can come from a Warden. */
-const attr = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+/**
+ * Escaped for the gallery's HTML, attribute values and captions alike — icon
+ * names are ours, but paths and folder names can come from a Warden. For HTML
+ * only. Never a window title, an aria-label set as a property, or
+ * textContent: those are text, and they'd show an apostrophe as "&#x27;"
+ * (review #36).
+ */
+const attr = (s) => foundry.utils.escapeHTML(String(s ?? ""));
 
 /**
  * Open the art picker.

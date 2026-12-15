@@ -2,7 +2,7 @@ import { resolveGearItem, isGrimoireBook } from "../gear.js";
 import { previewBackground, duplicateBackgroundToWorld } from "../character-generator.js";
 import { t, itemNamespaces } from "../i18n-content.js";
 import { TRANSPORT_KINDS } from "../icons.js";
-import { bindEditorClickAwaySave, enrichForDisplay, formatCount, sourceLabel, nameEditorToggles, isBulky } from "../utils.js";
+import { bindEditorClickAwaySave, enrichForDisplay, formatCount, sourceLabel, nameEditorToggles, isBulky, bindEmptyEditorClick, warnNotEditable } from "../utils.js";
 import { pickArt } from "../art-picker.js";
 import { glogEnabled, grimoiresEnabled } from "../glog.js";
 import { confirmBroken } from "./item.js";
@@ -10,8 +10,13 @@ import { confirmBroken } from "./item.js";
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { ItemSheetV2 } = foundry.applications.sheets;
 
-/** HTML-escape for report text built by hand (not through Handlebars). */
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+/**
+ * HTML-escape for report text built by hand (not through Handlebars). For HTML
+ * only. Never a window title, an aria-label set as a property, or
+ * textContent: those are text, and they'd show an apostrophe as "&#x27;"
+ * (review #36).
+ */
+const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
 
 /** Badge markup for a resolved/unresolved gear reference kind. */
 const kindBadge = (kind) => {
@@ -626,23 +631,12 @@ export class CairnItemSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
     if (!this.isEditable) return;
     const el = this.element;
 
-    // Click-to-edit on an EMPTY editor's display half — the actor sheets'
-    // 2026-08-08 treatment, which the item sheet never inherited (the Tupshead
-    // Crown report, 2026-08-30: an imported relic's empty Recharge tab offered
-    // no visible way in at all). Same shape as actor-sheet.js: activation goes
-    // through core's own toggle button, never a reimplemented one; with content
-    // present the click stays inert so selection and links keep working; and
-    // the emptiness test is the placeholder element, which every item template
-    // renders exactly when the stored field is empty. Bound per render on the
-    // editor nodes themselves — they are replaced with the part, so nothing
-    // stacks.
-    el.querySelectorAll("prose-mirror").forEach((node) => node.addEventListener("click", (ev) => {
-      const pm = ev.currentTarget;
-      if (!pm.classList.contains("inactive")) return;
-      if (ev.target.closest("a, button")) return;
-      if (!pm.querySelector(".cairn-editor-placeholder")) return;
-      pm.querySelector("button.toggle")?.click();
-    }));
+    // Click-to-edit on an EMPTY editor (`bindEmptyEditorClick` in utils.js
+    // says how), on every editor here: the actor sheets' 2026-08-08
+    // treatment, which the item sheet never inherited until the Tupshead Crown
+    // report (2026-08-30: an imported relic's empty Recharge tab offered no
+    // visible way in at all).
+    bindEmptyEditorClick(el);
 
     // If it's bulky it cannot be weightless too. These fire on the input during
     // the target phase, before the change bubbles to the form and submitOnChange
@@ -817,20 +811,19 @@ export class CairnItemSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
    * token with it, and copying that here would put a texture on a document that
    * has nowhere to keep one.
    *
-   * Refused up front on a sheet that cannot be edited, saying why, as the
-   * actor sheet's `owned()` does (review #36): ApplicationV2 fires an action
-   * whether or not the sheet is editable, and the portrait is an `<img>`, which
-   * core's disabling of form controls never touches. Without this a locked
-   * compendium's item opened the whole gallery and the pick could only fail.
-   * The item is named as its sheet names it (`nameDisplay`).
+   * Refused up front on a sheet that cannot be edited, saying why through
+   * `warnNotEditable`, as the actor sheet's `owned()` does (review #36):
+   * ApplicationV2 fires an action whether or not the sheet is editable, and
+   * the portrait is an `<img>`, which core's disabling of form controls never
+   * touches. Without this a locked compendium's item opened the whole gallery
+   * and the pick could only fail. The item is named as its sheet names it
+   * (`nameDisplay`).
    * @this {CairnItemSheet}
    */
   static async #onEditImage(event) {
     event.preventDefault();
     if (!this.isEditable) {
-      const pack = this.item.pack ? game.packs.get(this.item.pack) : null;
-      if (pack?.locked) ui.notifications.warn("CAIRN.Notify.PackLocked", { format: { pack: pack.title ?? pack.collection } });
-      else ui.notifications.warn("CAIRN.Notify.NotEditable", { format: { name: t(this.#nameNs, this.item.name) } });
+      warnNotEditable(this.item, t(this.#nameNs, this.item.name));
       return;
     }
     await pickArt({

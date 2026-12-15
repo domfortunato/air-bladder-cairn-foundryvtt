@@ -106,7 +106,12 @@ import { Cairn } from "./config.js";
 export const TAKE_OVER_FLAG = "takeOver";
 
 const L = (k) => game.i18n.localize(k);
-const esc = (s) => foundry.utils.escapeHTML(String(s));
+/**
+ * Escape for the dialogs' and the sidebar button's HTML. For HTML only. Never
+ * a window title, an aria-label set as a property, or textContent: those are
+ * text, and they'd show an apostrophe as "&#x27;" (review #36).
+ */
+const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
 
 /** A shipped row's target: pack, document type, id. Only these are rewritten;
  *  anything else a row points at is copied verbatim. RollTable is here for the

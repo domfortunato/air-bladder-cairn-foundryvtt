@@ -3357,8 +3357,12 @@ const archetypeLabel = (archetype) => {
   return hit === key ? archetype : hit;
 };
 
-/** Escape for interpolation into the picker's HTML. */
-const bgEsc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+/**
+ * Escape for interpolation into the picker's HTML. For HTML only. Never a
+ * window title, an aria-label set as a property, or textContent: those are
+ * text, and they'd show an apostrophe as "&#x27;" (review #36).
+ */
+const bgEsc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
 /** Sentinel radio value for the "Random" row. */
 const BG_RANDOM = "__random__";
 
@@ -3466,7 +3470,7 @@ export const promptBackground = async (source, currentUuid = null, { windowId } 
     const origClose = dialog.close.bind(dialog);
     dialog.close = (...a) => { finish(false); return origClose(...a); };
     // The launching sheet's own window when it is popped out (review #34
-    // finding 1; the reasoning is at `_confirmAction` in actor-sheet.js).
+    // finding 1; the reasoning is at `confirmYesNo` in utils.js).
     dialog.render({ force: true, window: { windowId } }).then(() => {
       // DialogV2 serializes content to innerHTML, so listeners go on the LIVE
       // nodes here, after render — never on the built string's nodes.
@@ -5284,7 +5288,7 @@ const promptFromRows = (titleKey, rows, current = null, { windowId, icon = "fas 
     const origClose = dialog.close.bind(dialog);
     dialog.close = (...a) => { finish(false); return origClose(...a); };
     // The launching sheet's own window when it is popped out (review #34
-    // finding 1; the reasoning is at `_confirmAction` in actor-sheet.js).
+    // finding 1; the reasoning is at `confirmYesNo` in utils.js).
     dialog.render({ force: true, window: { windowId } });
   });
 };

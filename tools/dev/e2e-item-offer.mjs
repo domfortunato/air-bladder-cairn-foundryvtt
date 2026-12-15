@@ -352,7 +352,7 @@ try {
   /* ---- B3. the picker's SEARCH BOX actually filters ----------------------- */
 
   // It did not, from the day it was added until 2026-09-11. `promptOfferTarget`
-  // constructs DialogV2 directly and passed its wiring as a `render:` option —
+  // constructed DialogV2 directly then, and passed its wiring as a `render:` option —
   // but `render` belongs to `DialogV2WaitOptions` and only the static `wait()`
   // destructures it and binds a listener (dialog.mjs:403-419). Nothing reads
   // `options.render` on a directly constructed dialog, so the callback sat on a

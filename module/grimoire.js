@@ -597,7 +597,7 @@ const askMagicDice = ({ title, maxDice, windowId, pages }) => {
   // stubbing `wait` on the class.
   return foundry.applications.api.DialogV2.wait({
     // The launching sheet's own window when it is popped out (review #34
-    // finding 1; the reasoning is at `_confirmAction` in actor-sheet.js).
+    // finding 1; the reasoning is at `confirmYesNo` in utils.js).
     renderOptions: { window: { windowId } },
     window: { title, icon: "fas fa-hand-sparkles" },
     position: { width: 400 },
@@ -775,7 +775,7 @@ export const transmuteToPage = async (actor, item, { windowId } = {}) => {
   // Looked up on every ask, never cached: dev:glog-flags and dev:grimoire
   // answer it by stubbing `confirm` on the class.
   const proceed = await foundry.applications.api.DialogV2.confirm({
-    renderOptions: { window: { windowId } },   // see _confirmAction in actor-sheet.js
+    renderOptions: { window: { windowId } },   // see confirmYesNo in utils.js
     // A TITLE (review #34 finding 60; the Drop confirm's, review #33): the
     // row control's own label, so the window names the gesture that opened it.
     window: { title: game.i18n.localize("CAIRN.GrimoireTransmute") },

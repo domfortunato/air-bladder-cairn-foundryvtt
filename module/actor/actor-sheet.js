@@ -3,7 +3,8 @@ import { drawBond, bondRecordFrom, withGrantSource, bondEntitlement, bondsEnable
 import { promptMonsterTier, regenerateMonster } from "../monster-generator.js";
 import { openMarketplace, TRANSPORTS_CATEGORY } from "../marketplace.js";
 import { evaluateFormula, cairnSavePasses, cleanDescription, enrichForDisplay, concealSecrets, holdsProse, bindEditorClickAwaySave, formatCount, sourceLabel, askDamageQuality, damageFormulaFor, damageQualityLabel, damageQualityKind, d20CardBody, d20CardFlavor, D20_CARD_ABILITIES, combatOption, combatDamageFormula, settleKeptPool, askImprovisedAttack, askAttack, IMPROVISED_FORMULA, IMPROVISED_ID, nameEditorToggles,
-  attackFormula, shieldDamage, isShield, handsFullHack, shieldWeaponHack, isTwoHanded, shieldPoolFormula, askWhichHeld } from "../utils.js";
+  attackFormula, shieldDamage, isShield, handsFullHack, shieldWeaponHack, isTwoHanded, shieldPoolFormula, askWhichHeld, confirmYesNo,
+  bindEmptyEditorClick, warnNotEditable } from "../utils.js";
 import { lightIcon, lightRadiusText, LIGHT_ICON_NEUTRAL, bookIcon, BOOK_ICON_NEUTRAL } from "../light-sources.js";
 import { resultText, resultPlainText, compendiumInfoFromString } from "../compendium.js";
 import { SETTINGS_NS } from "../settings.js";
@@ -359,26 +360,13 @@ const withBonds = (fn) => function (event, target) {
  */
 const owned = (fn) => function (event, target) {
   if (!this.isEditable) {
-    // SAY WHY. This used to `return undefined` in silence, which is the worst
-    // possible failure for a control that looks clickable: the portrait, every
-    // tab-side button and every row icon simply stopped existing, with no
-    // notification, no console line and nothing to search for. A Warden with a
-    // locked compendium and a Warden without permission got the identical
-    // nothing, and so did a bug — an evening went into telling those apart by
-    // hand (2026-08-01).
-    //
-    // `isEditable` has exactly two ways to be false (document-sheet.mjs:123-129):
-    // the pack is locked, or this user fails `editPermission` on the document.
-    // Name whichever it is, because the fix is different for each.
-    const pack = this.document?.pack ? game.packs.get(this.document.pack) : null;
+    // SAY WHY, never refuse in silence: see `warnNotEditable` in utils.js.
     // `actorDisplayName`, not a bare `.name`: this wrapper only ever runs on an
     // ACTOR sheet, and the refusal is most often about a compendium monster,
-    // whose sheet title beside it is translated. The helper carries the
+    // whose sheet title beside it is translated. `actorDisplayName` carries the
     // character gate, so a PC's player-authored name still comes through
-    // untouched. `pack.title` needs nothing — core localizes a pack LABEL per
-    // viewer already (compendium-collection.mjs:46).
-    if (pack?.locked) ui.notifications.warn("CAIRN.Notify.PackLocked", { format: { pack: pack.title ?? pack.collection } });
-    else ui.notifications.warn("CAIRN.Notify.NotEditable", { format: { name: actorDisplayName(this.document) } });
+    // untouched.
+    warnNotEditable(this.document, actorDisplayName(this.document));
     return undefined;
   }
   return fn.call(this, event, target);
@@ -2558,26 +2546,13 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // when the Warden has enabled per-character limits.
     on("#set-equipment-limit", "dblclick", (ev) => this._onSetEquipmentLimit(ev));
 
-    // Click-to-edit on the EMPTY Notes display (both sheets, 2026-08-08): a
-    // toggled editor's only core affordance is the pencil, so an empty notes
-    // area activates on a click anywhere in the display half — through core's
-    // own toggle button, never a reimplemented activation. With content
-    // present clicks stay inert (text selection and links keep working) and
-    // the now-visible pencil is the way in. The emptiness test is the
-    // placeholder element itself: the template renders it exactly when the
-    // stored notes are empty.
-    // The npc sheet's Description editor joined this on 2026-08-20 — it is the
-    // same toggled editor with the same empty display half, and the hint below
-    // is what makes the click meaningful.
-    // The character's Growth journal joined it on 2026-11-19, the Notes
-    // editor's twin.
-    on('.tab[data-tab="notes"] prose-mirror, .tab[data-tab="growth"] prose-mirror, .npc-description-section prose-mirror', "click", (ev) => {
-      const pm = ev.currentTarget;
-      if (!pm.classList.contains("inactive")) return;
-      if (ev.target.closest("a, button")) return;
-      if (!pm.querySelector(".cairn-editor-placeholder")) return;
-      pm.querySelector("button.toggle")?.click();
-    });
+    // Click-to-edit on an EMPTY editor (`bindEmptyEditorClick` in utils.js
+    // says how). Here: the Notes display (character and npc, 2026-08-08);
+    // the npc sheet's Description editor (2026-08-20), the same toggled
+    // editor with the same empty display half, whose placeholder hint is what
+    // makes the click meaningful; and the character's Growth journal
+    // (2026-11-19), the Notes editor's twin.
+    bindEmptyEditorClick(el, '.tab[data-tab="notes"] prose-mirror, .tab[data-tab="growth"] prose-mirror, .npc-description-section prose-mirror');
 
     // Stat inputs (HP + abilities, current & max) are numeric and never
     // negative; a CHARACTER's are capped at 18. The npc sheet serves every
@@ -2702,7 +2677,9 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
   /**
    * A yes/no confirmation whose body reiterates the action's tooltip, then asks
-   * the question, so the player re-reads the rule before committing.
+   * the question, so the player re-reads the rule before committing. Asked
+   * through `confirmYesNo` (utils.js), in the sheet's own window. The keys'
+   * strings go in unescaped: they're the system's own, and some carry markup.
    * @param {String} titleKey  i18n key for the dialog title
    * @param {String} tipKey  i18n key for the explanatory text (may be HTML)
    * @param {String} questionKey  i18n key for the yes/no question
@@ -2711,20 +2688,11 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    */
   async _confirmAction(titleKey, tipKey, questionKey) {
     const k = (key) => this._wording(key);
-    const tip = game.i18n.localize(k(tipKey));
-    return foundry.applications.api.DialogV2.confirm({
-      window: { title: game.i18n.localize(titleKey) },
-      // IN THE SHEET'S OWN WINDOW (review #33). Every sheet here offers Pop
-      // Out, and a dialog opened from a popped-out sheet used to land in the
-      // MAIN window — `_insertElement` appends to `options.window.host`'s
-      // document, and the host is set only from `windowId` (application.mjs
-      // 663-669, 952-978) — where `modal: true` then locked that window behind
-      // a dialog the player could not see. Core's journal sheet passes exactly
-      // this; undefined on an attached sheet, which is a no-op.
-      renderOptions: { window: { windowId: this.window?.windowId } },
-      content: `<div class="cairn-confirm">${tip}<p class="cairn-confirm-q">${game.i18n.localize(k(questionKey))}</p></div>`,
-      rejectClose: false,
-      modal: true,
+    return confirmYesNo({
+      title: game.i18n.localize(titleKey),
+      tip: game.i18n.localize(k(tipKey)),
+      question: game.i18n.localize(k(questionKey)),
+      windowId: this.window?.windowId,
     });
   }
 
@@ -3020,14 +2988,11 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // for before (see cleanDescription in utils.js), and this dialog renders in
     // the GM's client.
     const bgName = foundry.utils.escapeHTML(t("bg.name", bg.name));
-    const ok = await foundry.applications.api.DialogV2.confirm({
-      renderOptions: { window: { windowId: this.window?.windowId } },   // see _confirmAction
-      window: { title: game.i18n.localize("CAIRN.ChangeBackgroundTitle") },
-      content:
-        `<div class="cairn-confirm">${game.i18n.localize("CAIRN.ChangeBackgroundTip")}` +
-        `<p class="cairn-confirm-q">${game.i18n.format("CAIRN.ChangeBackgroundQ", { name: bgName })}</p></div>`,
-      rejectClose: false,
-      modal: true,
+    const ok = await confirmYesNo({
+      title: game.i18n.localize("CAIRN.ChangeBackgroundTitle"),
+      tip: game.i18n.localize("CAIRN.ChangeBackgroundTip"),
+      question: game.i18n.format("CAIRN.ChangeBackgroundQ", { name: bgName }),
+      windowId: this.window?.windowId,
     });
     if (!ok) return null;
     await changeBackground(this.actor, bg);
@@ -3796,7 +3761,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       // DialogV2.confirm already makes "No" the default button, so V1's
       // defaultYes: false has no equivalent to carry over.
       const confirm = await foundry.applications.api.DialogV2.confirm({
-        renderOptions: { window: { windowId: this.window?.windowId } },   // see _confirmAction
+        renderOptions: { window: { windowId: this.window?.windowId } },   // see confirmYesNo in utils.js
         window: { title: game.i18n.localize(titleKey) },
         content: `<p>${game.i18n.localize(confirmKey)}</p>`,
         rejectClose: false,
@@ -4014,7 +3979,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       dialog.close = (...a) => { finish(null); return origClose(...a); };
       // Listeners attached AFTER render — attributes in DialogV2 content are
       // sanitized dead, so the gating rides real addEventListener calls.
-      dialog.render({ force: true, window: { windowId: this.window?.windowId } }).then(() => {   // see _confirmAction
+      dialog.render({ force: true, window: { windowId: this.window?.windowId } }).then(() => {   // see confirmYesNo in utils.js
         const root = dialog.element;
         const sync = () => {
           for (const parent of ["background", "failedCareer"]) {
@@ -4430,7 +4395,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     const content = await foundry.applications.handlebars.renderTemplate(template);
 
     await foundry.applications.api.DialogV2.prompt({
-      renderOptions: { window: { windowId: this.window?.windowId } },   // see _confirmAction
+      renderOptions: { window: { windowId: this.window?.windowId } },   // see confirmYesNo in utils.js
       window: { title: game.i18n.localize("CAIRN.CreateItem") },
       content,
       ok: {
@@ -4505,7 +4470,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // dropped whole — the button appeared to do nothing, the failure mode
     // the shop's own header comment records having shipped once (review #9).
     const opts = {
-      windowId: this.window?.windowId,   // see _confirmAction
+      windowId: this.window?.windowId,   // see confirmYesNo in utils.js
       ...(this.actor.canKeepConnected ? {} : { exclude: TRANSPORTS_CATEGORY }),
     };
     // Its own toast (review #34 finding 59): this said DropFailed, "Couldn't
@@ -4620,7 +4585,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       // one unlabelled window in the feature.
       window: { title: game.i18n.format("CAIRN.Pile.DropTitle", { name: t(this._itemNamespaces().nameNs, item.name) }) },
       position: { width: 400 },
-      renderOptions: { window: { windowId: this.window?.windowId } },   // see _confirmAction
+      renderOptions: { window: { windowId: this.window?.windowId } },   // see confirmYesNo in utils.js
       content,
       buttons: [
         {
@@ -5206,7 +5171,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         <select name="connectionTarget">${options}</select>
       </div>`;
     await foundry.applications.api.DialogV2.prompt({
-      renderOptions: { window: { windowId: this.window?.windowId } },   // see _confirmAction
+      renderOptions: { window: { windowId: this.window?.windowId } },   // see confirmYesNo in utils.js
       // ONE verb (2026-08-01): both ends' dialogs read CAIRN.Connect. The
       // handlers stay separate — this one picks a child for a keeper, the
       // attach one picks a keeper for a child — but the word is the word.
@@ -5283,7 +5248,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         <select name="keeperTarget">${options}</select>
       </div>`;
     await foundry.applications.api.DialogV2.prompt({
-      renderOptions: { window: { windowId: this.window?.windowId } },   // see _confirmAction
+      renderOptions: { window: { windowId: this.window?.windowId } },   // see confirmYesNo in utils.js
       // The same ONE verb as Add Connection's dialog — see the note there.
       window: { title: game.i18n.localize("CAIRN.Connect") },
       content,
@@ -5335,20 +5300,17 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       ui.notifications.warn(game.i18n.localize("CAIRN.Notify.ConnectionOwnBothEnds"));
       return;
     }
-    const proceed = await foundry.applications.api.DialogV2.confirm({
-      renderOptions: { window: { windowId: this.window?.windowId } },   // see _confirmAction
-      window: { title: game.i18n.localize("CAIRN.UnlinkContainerTitle") },
-      content: `<div class="cairn-confirm"><p class="cairn-confirm-q">${
-        game.i18n.format("CAIRN.UnlinkContainerQ", {
-          // The child is a THING (a sack, a mule), never a character, so this is
-          // monster.name territory — and `actorDisplayName` is what says so in
-          // one place. Parked UI today (connections-ui-enabled), which is
-          // precisely why it is fixed now: the flag flip must not restore a
-          // dialog that disagrees with the sheet behind it.
-          name: foundry.utils.escapeHTML(actorDisplayName(child)),
-        })}</p></div>`,
-      rejectClose: false,
-      modal: true,
+    const proceed = await confirmYesNo({
+      title: game.i18n.localize("CAIRN.UnlinkContainerTitle"),
+      question: game.i18n.format("CAIRN.UnlinkContainerQ", {
+        // The child is a THING (a sack, a mule), never a character, so this is
+        // monster.name territory — and `actorDisplayName` is what says so in
+        // one place. Parked UI today (connections-ui-enabled), which is
+        // precisely why it is fixed now: the flag flip must not restore a
+        // dialog that disagrees with the sheet behind it.
+        name: foundry.utils.escapeHTML(actorDisplayName(child)),
+      }),
+      windowId: this.window?.windowId,
     });
     if (!proceed) return;
     // No formerlyBelongedTo stamp — the keeper's name is exactly the fact the
@@ -5766,7 +5728,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     if (!game.settings.get(SETTINGS_NS, "character-inventory-limit")) return;
     event.preventDefault();
     await foundry.applications.api.DialogV2.prompt({
-      renderOptions: { window: { windowId: this.window?.windowId } },   // see _confirmAction
+      renderOptions: { window: { windowId: this.window?.windowId } },   // see confirmYesNo in utils.js
       window: { title: game.i18n.localize("CAIRN.Settings.MaxEquipSlots.label") },
       position: { width: 150 },
       content: `<input name="slots" type="number" autofocus value="${this.actor.calcCurrentMaxSlots()}">`,
@@ -5952,7 +5914,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
           if (key) rolled.delete(key);
         });
       },
-      renderOptions: { window: { windowId: this.window?.windowId } },   // see _confirmAction
+      renderOptions: { window: { windowId: this.window?.windowId } },   // see confirmYesNo in utils.js
     });
     if (!values || typeof values !== "object") return;   // closed: nothing written
     const current = this.actor.system.traits ?? {};

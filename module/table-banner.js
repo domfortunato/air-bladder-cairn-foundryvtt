@@ -110,7 +110,12 @@ import { sameTableName } from "./compendium.js";
 import { marketAisle, TRANSPORTS_CATEGORY, keptAlphabetical, resortTableByName } from "./marketplace.js";
 
 const L = (k) => game.i18n.localize(k);
-const esc = (s) => foundry.utils.escapeHTML(String(s));
+/**
+ * Escape for the banner's HTML. For HTML only. Never a window title, an
+ * aria-label set as a property, or textContent: those are text, and they'd
+ * show an apostrophe as "&#x27;" (review #36).
+ */
+const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
 
 /** A flat die, the only shape the formula follows: `1d20`, `d20`. Anything
  *  else — `2d6`, `1d6 + 1d10`, a modifier — is a curve the Warden chose. */

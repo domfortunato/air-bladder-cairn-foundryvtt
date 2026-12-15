@@ -1,5 +1,5 @@
 import { SETTINGS_NS } from "../settings.js";
-import { grantSourceLabel, isBulky } from "../utils.js";
+import { grantSourceLabel, isBulky, confirmYesNo } from "../utils.js";
 import { iconForItem, SPELLBOOK_ICON, SPELLSCROLL_ICON } from "../icons.js";
 import { isHoldableLight, isGrimoireBook } from "../gear.js";
 import { glogEnabled, grimoiresEnabled, glogConversionDiff, glogTextCached } from "../glog.js";
@@ -60,11 +60,12 @@ export const SPELLSCROLL_NAME = "Spellscroll";
  * The yes/no in front of every break and repair (2026-11-21, user ask:
  * "Breaking and unbreaking an item should be Gated by a yes/no dialogue
  * box"). ONE helper for both routes, the inventory row's toggle and the item
- * sheet's Broken box. `_confirmAction`'s shape (actor-sheet.js): the caller's
- * own window (a popped-out sheet's dialog must open there — review #33),
- * modal, `.cairn-confirm`, closing it answers No. Breaking shows the rule
- * line (the user's own words of 2026-11-20); both ask about the name the row
- * shows (the content overlay's, escaped: core renders the content as HTML).
+ * sheet's Broken box. Asked through `confirmYesNo` (utils.js), like
+ * `_confirmAction` in actor-sheet.js: the caller's own window (a popped-out
+ * sheet's dialog must open there — review #33), modal, `.cairn-confirm`,
+ * closing it answers No. Breaking shows the rule line (the user's own words
+ * of 2026-11-20); both ask about the name the row shows (the content
+ * overlay's, escaped: core renders the content as HTML).
  * @param {CairnItem} item
  * @param {object} [options]
  * @param {number} [options.windowId]  the launching sheet's window
@@ -75,12 +76,11 @@ export const confirmBroken = (item, { windowId } = {}) => {
   const breaking = !item.system?.broken;
   const name = foundry.utils.escapeHTML(t(itemNamespaces(item.parent).nameNs, item.name));
   const question = game.i18n.format(breaking ? "CAIRN.ItemBrokenConfirm" : "CAIRN.ItemRepairedConfirm", { name });
-  return foundry.applications.api.DialogV2.confirm({
-    window: { title: L(breaking ? "CAIRN.ItemMarkBroken" : "CAIRN.ItemMarkRepaired") },
-    renderOptions: { window: { windowId } },
-    content: `<div class="cairn-confirm">${breaking ? L("CAIRN.ItemBrokenTip") : ""}<p class="cairn-confirm-q">${question}</p></div>`,
-    rejectClose: false,
-    modal: true,
+  return confirmYesNo({
+    title: L(breaking ? "CAIRN.ItemMarkBroken" : "CAIRN.ItemMarkRepaired"),
+    tip: breaking ? L("CAIRN.ItemBrokenTip") : "",
+    question,
+    windowId,
   });
 };
 

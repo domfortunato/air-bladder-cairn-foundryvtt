@@ -392,51 +392,47 @@ export const promptOfferTarget = async (giver, item, { windowId } = {}) => {
   // sentence and "Mula" in the list directly beneath it — one dialog, two
   // names, built by the same function.
   const body = game.i18n.format("CAIRN.Offer.PickerBody", { item: esc(itemName), giver: esc(actorDisplayName(giver)) });
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (v) => { if (!done) { done = true; resolve(v); } };
-    const dialog = new foundry.applications.api.DialogV2({
-      window: { title: game.i18n.format("CAIRN.Offer.PickerTitle", { item: itemName }), icon: "fas fa-hand-holding" },
-      position: { width: 420 },
-      content: `<div class="cairn-offer-picker"><p>${body}</p>
+  // NEVER NOTHING FROM A CALLBACK. `wait()` resolves what a button's callback
+  // returns, but the button's ACTION when that's null or undefined
+  // (dialog.mjs `_onSubmit`), and null when the dialog is closed
+  // (`rejectClose: false`). So Offer hands back the actor or `false`, and
+  // Cancel `false`: a callback that returned nothing would resolve "offer" or
+  // "cancel", and `#onItemGive` would offer the item to that string.
+  const picked = await foundry.applications.api.DialogV2.wait({
+    window: { title: game.i18n.format("CAIRN.Offer.PickerTitle", { item: itemName }), icon: "fas fa-hand-holding" },
+    position: { width: 420 },
+    content: `<div class="cairn-offer-picker"><p>${body}</p>
         <input type="search" class="cairn-offer-filter" autocomplete="off"
           placeholder="${esc(game.i18n.localize("CAIRN.Offer.PickerFilter"))}">
         <div class="bg-pick-list">${rows}</div></div>`,
-      buttons: [
-        {
-          action: "offer",
-          label: game.i18n.localize("CAIRN.Offer.PickerConfirm"),
-          default: true,
-          callback: () => {
-            const form = dialog.element.querySelector("form") ?? dialog.element;
-            finish(foundry.utils.fromUuidSync(form?.elements?.offerTarget?.value ?? "") ?? null);
-          },
-        },
-        { action: "cancel", label: game.i18n.localize("CAIRN.Cancel"), callback: () => finish(null) },
-      ],
-    });
-    const origClose = dialog.close.bind(dialog);
-    dialog.close = (...a) => { finish(null); return origClose(...a); };
+    buttons: [
+      {
+        action: "offer",
+        label: game.i18n.localize("CAIRN.Offer.PickerConfirm"),
+        default: true,
+        callback: (_event, button) =>
+          foundry.utils.fromUuidSync(button.form?.elements?.offerTarget?.value ?? "") ?? false,
+      },
+      { action: "cancel", label: game.i18n.localize("CAIRN.Cancel"), callback: () => false },
+    ],
     // The filter's listener goes on the LIVE node. DialogV2 runs a string
     // `content` through cleanHTML, so anything wired into the markup is dead
     // by the time it renders — warden-damage.js's dice builder pays the same
     // toll. Filtering reads the row's TEXT rather than a data attribute, for
     // the same reason: nothing to be stripped.
     //
-    // AS A LISTENER, NOT AS A `render:` OPTION, and that distinction is the
-    // whole bug this replaced. `render` belongs to `DialogV2WaitOptions`
-    // (dialog.mjs:66-72) and is destructured and bound by the static
-    // `wait()` alone (:403-419) — nothing reads `options.render` on a dialog
-    // constructed directly, so the callback sat on a frozen options object
-    // and the search box did nothing at all. This is the same
-    // `addEventListener("render", ...)` that `wait()` would have made, which
-    // is why it also survives a re-render. The two working sites in this
-    // repo (actor.js, warden-damage.js) both go through prompt/wait.
-    dialog.addEventListener("render", () => wireOfferFilter(dialog.element));
+    // `wait()` binds this as a "render" listener before the first render
+    // (dialog.mjs `wait`), so it runs again on a re-render too. Only `wait()`
+    // reads a `render:` option: a dialog built with `new DialogV2` ignores
+    // it, which is how this search box shipped doing nothing. 0a6320bc fixed
+    // it, and its message tells the story.
+    render: (_event, dialog) => wireOfferFilter(dialog.element),
     // The launching sheet's own window when it is popped out (review #34
-    // finding 1; the reasoning is at `_confirmAction` in actor-sheet.js).
-    dialog.render({ force: true, window: { windowId } });
+    // finding 1; the reasoning is at `confirmYesNo` in utils.js).
+    renderOptions: { window: { windowId } },
+    rejectClose: false,
   });
+  return picked || null;
 };
 
 /**
@@ -1128,7 +1124,7 @@ export const offerFromDrop = async (targetActor, item, { windowId } = {}) => {
   const yes = await foundry.applications.api.DialogV2.confirm({
     window: { title: game.i18n.format("CAIRN.Offer.DragTitle", { item: names.item }) },
     // The receiving sheet's own window when it is popped out (review #34
-    // finding 1; the reasoning is at `_confirmAction` in actor-sheet.js).
+    // finding 1; the reasoning is at `confirmYesNo` in utils.js).
     renderOptions: { window: { windowId } },
     content: `<p>${esc(game.i18n.format("CAIRN.Offer.DragBody", names))}</p>`,
     rejectClose: false,

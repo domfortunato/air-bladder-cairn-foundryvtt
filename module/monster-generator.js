@@ -95,7 +95,7 @@ const pickWeighted = (pairs) => {
 export const promptMonsterTier = async ({ regenerate = false, windowId } = {}) => {
   const chosen = await foundry.applications.api.DialogV2.wait({
     // The launching sheet's own window when it is popped out (review #34
-    // finding 1; the reasoning is at `_confirmAction` in actor-sheet.js).
+    // finding 1; the reasoning is at `confirmYesNo` in utils.js).
     renderOptions: { window: { windowId } },
     window: {
       title: game.i18n.localize(regenerate ? "CAIRN.MonsterGen.RegenerateTitle" : "CAIRN.MonsterGen.TierTitle"),

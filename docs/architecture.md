@@ -63,7 +63,7 @@ at least one token outside a comment, by a JavaScript tokenizer (acorn), so a
 
 **Do not size a job here with `wc -l`.** More than half of `module/` is prose.
 `connections.js` is 291 physical lines of which 76 are code; `compendium.js` is
-339 of which 88; `art-picker.js` is 611 of which 309. The ratio is not uniform,
+341 of which 88; `art-picker.js` is 617 of which 309. The ratio is not uniform,
 either, so scaling a page count by half is also wrong.
 
 The code figure counts non-blank lines outside comments, with quotes and
@@ -200,7 +200,7 @@ Six things carry roughly half the logic, and nothing routes around them.
    where Foundry's document model has to be understood properly rather than
    worked around.
 
-5. **`module/actor/actor-sheet.js` — the actor sheet.** 2,920 code lines,
+5. **`module/actor/actor-sheet.js` — the actor sheet.** 2,773 code lines,
    about 15% of all the logic in the system, in one class, and since
    2026-11-20 the one sheet every actor type and role opens in. It is the
    largest single thing to learn and the one most changes touch.
@@ -278,7 +278,7 @@ them line by line wastes days.
   four Create buttons), and `VALD_CALENDAR_CONFIG` in
   `game-time.js` is a calendar written out as data.
 
-The inverse also holds. `item-offer.js` is only 565 code lines and is one of
+The inverse also holds. `item-offer.js` is only 559 code lines and is one of
 the hardest things here.
 
 ---

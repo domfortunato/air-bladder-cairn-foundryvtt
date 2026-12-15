@@ -751,7 +751,7 @@ export const askImprovisedAttack = async ({ panicked = false, windowId = undefin
     classes: ["cairn-improvised-dialog"],
     window: { title: game.i18n.localize("CAIRN.Improvised.Title") },
     // The sheet's own window when it is popped out (review #33; the reasoning
-    // is at `_confirmAction` in actor-sheet.js).
+    // is at `confirmYesNo`).
     renderOptions: { window: { windowId } },
     // STATED: `wait` merges no position, unlike `confirm` and `prompt` which
     // both supply 400 (dialog.mjs:353,374), so an auto-width window would be as
@@ -978,7 +978,7 @@ export const askAttack = async ({ actor, weapons, panicked = false, windowId = u
   const answer = await foundry.applications.api.DialogV2.wait({
     classes: ["cairn-attack-dialog", "cairn-damage-quality"],
     window: { title: L("CAIRN.Attack") },
-    renderOptions: { window: { windowId } },   // see _confirmAction in actor-sheet.js
+    renderOptions: { window: { windowId } },   // see confirmYesNo
     // 480, not 440: the improvised fields' labels sit on one line now (user
     // ask 2026-11-20), and at 440 the input clipped its own placeholder.
     position: { width: 480 },
@@ -1116,7 +1116,7 @@ export const askWhichHeld = async (items, { kind = "light", windowId = undefined
     // its own class for the probes.
     classes: ["cairn-hold-picker", light ? "cairn-light-picker" : "cairn-book-picker"],
     window: { title: label },
-    renderOptions: { window: { windowId } },   // see _confirmAction in actor-sheet.js
+    renderOptions: { window: { windowId } },   // see confirmYesNo
     position: { width: 320 },
     content,
     buttons: [
@@ -1664,7 +1664,7 @@ export const askDamageQuality = async (standardFormula, weaponName = "", { windo
   });
   const chosen = await foundry.applications.api.DialogV2.wait({
     // The launching sheet's own window when it is popped out (review #34
-    // finding 1; the reasoning is at `_confirmAction` in actor-sheet.js).
+    // finding 1; the reasoning is at `confirmYesNo`).
     renderOptions: { window: { windowId } },
     // Scopes the stacking and default-cue rules. `classes` CONCATENATES with
     // ApplicationV2's own (application.mjs:477) rather than replacing them, so
@@ -1827,6 +1827,42 @@ export const relayedLabel = (v) => {
 export const windowIdOf = (el) => el?.ownerDocument?.defaultView?.id || undefined;
 
 /**
+ * The `.cairn-confirm` yes/no: the rule's tip (if there is one), then the
+ * question, in a modal where closing it answers No. Every one of them goes
+ * through here, so the window and the modality are said once.
+ *
+ * IN THE LAUNCHING WINDOW (review #33). Every sheet here offers Pop Out, and a
+ * dialog opened from a popped-out sheet used to land in the MAIN window —
+ * `_insertElement` appends to `options.window.host`'s document, and the host
+ * is set only from `windowId` (application.mjs 663-669, 952-978) — where
+ * `modal: true` then locked that window behind a dialog the player couldn't
+ * see. Core's journal sheet passes exactly this; undefined on an attached
+ * sheet, which is a no-op.
+ *
+ * The strings arrive READY FOR HTML, and nothing is escaped here. Core renders
+ * the content as HTML, and only the caller knows which piece is markup (a tip
+ * key with `<strong>` in it) and which is a name somebody typed, so each
+ * caller escapes its own names. Escaping again here would double theirs.
+ *
+ * DialogV2 is looked up at call time, so a probe that stubs `DialogV2.confirm`
+ * on the class still catches the call.
+ * @param {object} opts
+ * @param {string} opts.title  the window title, already localized
+ * @param {string} [opts.tip]  HTML above the question, or nothing
+ * @param {string} opts.question  the question, as HTML
+ * @param {string} [opts.windowId]  the launching window; undefined in the main one
+ * @returns {Promise<boolean|null>}  true on Yes, false on No, null when closed
+ */
+export const confirmYesNo = ({ title, tip = "", question, windowId } = {}) =>
+  foundry.applications.api.DialogV2.confirm({
+    window: { title },
+    renderOptions: { window: { windowId } },
+    content: `<div class="cairn-confirm">${tip}<p class="cairn-confirm-q">${question}</p></div>`,
+    rejectClose: false,
+    modal: true,
+  });
+
+/**
  * Label an icon-only control: its tooltip and its accessible name, together.
  * data-tooltip names nothing (core's TooltipManager sets aria-describedby only
  * while the element is hovered, tooltip-manager.mjs:248), so the same text is
@@ -1855,6 +1891,58 @@ export const labelIconControl = (el, text) => {
 export const nameEditorToggles = (root) => {
   const text = game.i18n.localize("CONTROLS.CommonEdit");
   for (const btn of root?.querySelectorAll("prose-mirror > button.toggle") ?? []) labelIconControl(btn, text);
+};
+
+/**
+ * Click-to-edit on an EMPTY editor's display half, for both sheets (each one's
+ * `_onRender` says which editors, and since when). A toggled editor's only
+ * core affordance is the pencil, so an empty one activates on a click
+ * anywhere in the display half — through core's own toggle button, never a
+ * reimplemented activation. With content present the click stays inert, so
+ * text selection and links keep working and the now-visible pencil is the way
+ * in. The emptiness test is the placeholder element itself: the templates
+ * render it exactly when the stored field is empty.
+ *
+ * Bound per render on the editor nodes themselves, from `_onRender` after the
+ * editable bail: the nodes are replaced with the part, so nothing stacks.
+ * @param {HTMLElement} root  a rendered sheet
+ * @param {string} [selector]  which editors; every one by default
+ */
+export const bindEmptyEditorClick = (root, selector = "prose-mirror") => {
+  const onClick = (ev) => {
+    const pm = ev.currentTarget;
+    if (!pm.classList.contains("inactive")) return;
+    if (ev.target.closest("a, button")) return;
+    if (!pm.querySelector(".cairn-editor-placeholder")) return;
+    pm.querySelector("button.toggle")?.click();
+  };
+  root.querySelectorAll(selector).forEach((node) => node.addEventListener("click", onClick));
+};
+
+/**
+ * Say why a sheet that can't be edited refused an action: the actor sheet's
+ * `owned()` and the item sheet's art picker.
+ *
+ * SAY WHY. The actor sheet's guard used to `return undefined` in silence,
+ * which is the worst possible failure for a control that looks clickable: the
+ * portrait, every tab-side button and every row icon simply stopped existing,
+ * with no notification, no console line and nothing to search for. A Warden
+ * with a locked compendium and a Warden without permission got the identical
+ * nothing, and so did a bug — an evening went into telling those apart by
+ * hand (2026-08-01).
+ *
+ * `isEditable` has exactly two ways to be false (document-sheet.mjs:123-129):
+ * the pack is locked, or this user fails `editPermission` on the document.
+ * Name whichever it is, because the fix is different for each. `pack.title`
+ * needs nothing — core localizes a pack LABEL per viewer already
+ * (compendium-collection.mjs:46).
+ * @param {ClientDocument} doc  the sheet's document
+ * @param {string} displayName  the document's name as its sheet shows it
+ */
+export const warnNotEditable = (doc, displayName) => {
+  const pack = doc?.pack ? game.packs.get(doc.pack) : null;
+  if (pack?.locked) ui.notifications.warn("CAIRN.Notify.PackLocked", { format: { pack: pack.title ?? pack.collection } });
+  else ui.notifications.warn("CAIRN.Notify.NotEditable", { format: { name: displayName } });
 };
 
 /**

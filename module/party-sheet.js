@@ -24,7 +24,7 @@
 import { SETTINGS_NS } from "./settings.js";
 import { findPartyFolder, isDroppedPile } from "./party-pile.js";
 import { isHoldableLight, isHeldLight, RATIONS_RE } from "./gear.js";
-import { isShield } from "./utils.js";
+import { isShield, confirmYesNo } from "./utils.js";
 import { FATIGUE_NAME } from "./item/item.js";
 import { t, itemNamespaces } from "./i18n-content.js";
 import { lightIcon } from "./light-sources.js";
@@ -453,13 +453,12 @@ export class PartyPage {
     if (spec.confirm) {
       const tip = spec.confirm.tip ? game.i18n.localize(spec.confirm.tip) : "";
       const question = game.i18n.format(spec.confirm.question, { names: nameList(targets) });
-      const yes = await foundry.applications.api.DialogV2.confirm({
-        window: { title: game.i18n.localize(spec.confirm.title) },
+      const yes = await confirmYesNo({
+        title: game.i18n.localize(spec.confirm.title),
+        tip,
+        question: foundry.utils.escapeHTML(question),
         // In the Dashboard's own window, popped out or not (review #33).
-        renderOptions: { window: { windowId: this.app.window?.windowId } },
-        content: `<div class="cairn-confirm">${tip}<p class="cairn-confirm-q">${foundry.utils.escapeHTML(question)}</p></div>`,
-        rejectClose: false,
-        modal: true,
+        windowId: this.app.window?.windowId,
       });
       if (!yes) return 0;
     }
