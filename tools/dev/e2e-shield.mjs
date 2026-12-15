@@ -62,7 +62,12 @@
  *      flag's) reach WORLD compendiums: in a planted locked Item pack and an
  *      Actor pack, a bulky "Gnarled Staff" is unbulked and an unticked
  *      "Shield" / "Hacked Shield" ticked, and the locked pack is locked again.
- *      Markers shadowed; every other world pack's staffs and shields put back.
+ *      Markers shadowed. Both legs' migrations walk the whole world, so every
+ *      copy they can touch outside the probe's own plants (world items,
+ *      actors' and unlinked tokens' items, world packs) is read before leg 7
+ *      and its Bulky and Shield put back after each leg; a killed run's
+ *      leftover packs are swept by label first (refactor survey 2026-12-14,
+ *      BOOT-6).
  *
  * Rewritten 2026-11-20 (user ask, the Armor row redone): Hold shield is a
  * badge like Hold light's, game-icons' heater shield as a mask (its url
@@ -87,8 +92,9 @@
  * the Grimoire get the row's hand and a bound page does not.
  *
  * The re-armed migration walks the whole world, so every armor item's stored
- * `system.shield` is snapshotted first and put back afterwards, with the
- * marker.
+ * `system.shield` it can reach (world items, actors' and unlinked tokens'
+ * items, world Item and Actor packs) is snapshotted first and put back
+ * afterwards, with the marker.
  *
  * Usage: npm run dev:shield
  */
@@ -144,6 +150,26 @@ const restore = async () => {
           .filter(([id, v]) => a.items.get(id) && a.items.get(id)._source.system.shield !== v)
           .map(([id, v]) => ({ _id: id, "system.shield": v }));
         if (ups.length) await a.updateEmbeddedDocuments("Item", ups, { abNoStatusCard: true });
+      }
+      // After the actors, so an unlinked token's own copy is judged against
+      // its base as it is now. The pack unlock is inline, not
+      // withUnlockedPack, so this runs on module code that predates it.
+      for (const s of snap.tokens ?? []) {
+        const i = game.scenes.get(s.sceneId)?.tokens.get(s.tokenId)?.actor?.items.get(s.id);
+        if (i && i._source.system.shield !== s.shield) await i.update({ "system.shield": s.shield }, { abNoStatusCard: true });
+      }
+      for (const s of snap.packs ?? []) {
+        const p = game.packs.get(s.pack);
+        if (!p) continue;
+        const i = s.parent ? (await p.getDocument(s.parent))?.items.get(s.id) : await p.getDocument(s.id);
+        if (!i || i._source.system.shield === s.shield) continue;
+        const wasLocked = p.locked;
+        if (wasLocked) await p.configure({ locked: false });
+        try {
+          await i.update({ "system.shield": s.shield }, { abNoStatusCard: true });
+        } finally {
+          if (wasLocked) await p.configure({ locked: true });
+        }
       }
       if (game.settings.get("air-bladder", "shield-flag-stamped") !== snap.marker) {
         await game.settings.set("air-bladder", "shield-flag-stamped", snap.marker);
@@ -901,9 +927,10 @@ try {
 
   /* ---- 7: weapon data and the Gnarled Staff migration -------------------- */
   // The migration runs IN-PAGE with its marker read shadowed false and its
-  // write swallowed: never a real marker write. It walks the whole world, so
-  // every OTHER weapon whose bulky it changes is snapshotted and put back.
-  r.gnarled = await gm.evaluate(async ({ fixture }) => {
+  // write swallowed: never a real marker write. It walks the whole world,
+  // world packs included, so everything it can change is read before it runs
+  // and put back after (`putBack`, below), and so is everything 7b's two can.
+  r.gnarled = await gm.evaluate(async ({ fixture, shieldSources }) => {
     const flags = { "air-bladder": { probeFixture: fixture } };
     const GNARLED = "Compendium.air-bladder.background-items.Item.TSn8DasTWv7D9gWy";
     const SLING = "Compendium.air-bladder.weapons.Item.OCOPpIkkvUL5fZKQ";
@@ -929,10 +956,109 @@ try {
     const origGet = game.settings.get;
     const origSet = game.settings.set;
     const sets = [];
-    // Everything that is NOT this leg's: its bulky, read now, written back after.
-    const others = [];
-    for (const i of game.items) if (i.type === "weapon") others.push({ parent: null, id: i.id, bulky: i._source.system.bulky });
-    for (const a of game.actors) for (const i of a.items) if (i.type === "weapon") others.push({ parent: a.id, id: i.id, bulky: i._source.system.bulky });
+
+    // A LEFTOVER of a killed run first: 7b creates its two packs under fixed
+    // labels and the server refuses a second pack of a name it already holds.
+    // Only 7b's in-page finally unlocks and deletes them, a watchdog exit never
+    // reaches it, and a pack left LOCKED can't be deleted until it's unlocked
+    // (CompendiumCollection#deleteCompendium refuses a locked pack). Swept by
+    // label, as dev:glog-magic and dev:art-paths sweep theirs, and before the
+    // walk below, so a leftover's items are never read as the world's.
+    const STAMP_LABELS = ["zz-shield-stamp-items", "zz-shield-stamp-actors"];
+    for (const p of game.packs.filter((x) => x.metadata.packageType === "world" && STAMP_LABELS.includes(x.metadata.label))) {
+      await p.configure({ locked: false }).catch(() => {});
+      await p.deleteCompendium().catch(() => {});
+    }
+
+    // Everything that is NOT these legs' own (refactor survey 2026-12-14,
+    // BOOT-6). Both legs run the migrations for real, only their markers
+    // shadowed, and each one walks world items, every world actor's items,
+    // each unlinked token's own items, then every world Item and Actor pack.
+    // So every copy either migration can touch is read here, before leg 7's
+    // runs, and `putBack` writes its bulky and shield back where they differ,
+    // in leg 7's finally and again in 7b's, resolved by id. `touched` is both
+    // migrations' picks (the staff's by name or compendium source, the
+    // shipped shields' likewise) without their "still needs it" halves, so it
+    // reads a superset: a copy that needed nothing is read too and never
+    // differs. Unreadable packs are skipped, as the migrations skip them.
+    const touched = (i) => (i.type === "weapon"
+      && (i._source.name === "Gnarled Staff" || i._stats?.compendiumSource === GNARLED))
+      || (i.type === "armor" && (["Shield", "Hacked Shield", "Steadymade Buckler"].includes(i._source.name)
+        || shieldSources.includes(i._stats?.compendiumSource)));
+    const stored = (i) => ({ id: i.id, bulky: i._source.system.bulky, shield: i._source.system.shield });
+    const worldSnap = [];
+    for (const i of game.items) if (touched(i)) worldSnap.push(stored(i));
+    for (const a of game.actors) for (const i of a.items) if (touched(i)) worldSnap.push({ actorId: a.id, ...stored(i) });
+    for (const scene of game.scenes) {
+      for (const t of scene.tokens) {
+        if (t.actorLink || !t.actor) continue;
+        for (const i of t.actor.items) if (touched(i)) worldSnap.push({ sceneId: scene.id, tokenId: t.id, ...stored(i) });
+      }
+    }
+    const packSnap = [];
+    for (const p of game.packs) {
+      if (p.metadata.packageType !== "world" || !["Item", "Actor"].includes(p.metadata.type)) continue;
+      let docs;
+      try { docs = await p.getDocuments(); } catch { continue; }
+      for (const d of docs) {
+        const items = p.metadata.type === "Item" ? [d] : [...d.items];
+        for (const i of items.filter(touched)) {
+          packSnap.push({ pack: p.collection, parent: p.metadata.type === "Actor" ? d.id : null, ...stored(i) });
+        }
+      }
+    }
+    const restored = { fixed: 0, stuck: [] };
+    out.restore = restored;
+    const differs = (doc, s) => {
+      const d = {};
+      if (s.bulky !== undefined && doc._source.system.bulky !== s.bulky) d["system.bulky"] = s.bulky;
+      if (s.shield !== undefined && doc._source.system.shield !== s.shield) d["system.shield"] = s.shield;
+      return d;
+    };
+    const resolveWorld = (s) => (s.sceneId ? game.scenes.get(s.sceneId)?.tokens.get(s.tokenId)?.actor?.items.get(s.id)
+      : s.actorId ? game.actors.get(s.actorId)?.items.get(s.id)
+        : game.items.get(s.id));
+    const resolvePacked = async (p, s) => (s.parent ? (await p.getDocument(s.parent))?.items.get(s.id) : p.getDocument(s.id));
+    // Read back after the write, so one that lands without sticking is
+    // reported as well as one that throws.
+    const settled = (doc, s, where) => {
+      if (doc && Object.keys(differs(doc, s)).length) restored.stuck.push(`${where} ${s.id}: still differs after the write`);
+      else restored.fixed += 1;
+    };
+    const putBack = async () => {
+      // World items, then actors' items, then tokens': a token's own copy of
+      // its base actor's item reads the base again once the base is back.
+      for (const s of worldSnap) {
+        const where = `${s.sceneId ? "token" : s.actorId ? "actor" : "world"} item`;
+        try {
+          const doc = resolveWorld(s);
+          if (!doc || !Object.keys(differs(doc, s)).length) continue;
+          await doc.update(differs(doc, s), { abNoStatusCard: true });
+          settled(resolveWorld(s), s, where);
+        } catch (e) {
+          restored.stuck.push(`${where} ${s.id}: ${e.message}`);
+        }
+      }
+      for (const s of packSnap) {
+        try {
+          const p = game.packs.get(s.pack);
+          if (!p) continue;
+          const doc = await resolvePacked(p, s);
+          if (!doc || !Object.keys(differs(doc, s)).length) continue;
+          const wasLocked = p.locked;
+          if (wasLocked) await p.configure({ locked: false });
+          try {
+            await doc.update(differs(doc, s), { abNoStatusCard: true });
+          } finally {
+            if (wasLocked) await p.configure({ locked: true });
+          }
+          settled(await resolvePacked(p, s), s, `${s.pack} item`);
+        } catch (e) {
+          restored.stuck.push(`${s.pack} item ${s.id}: ${e.message}`);
+        }
+      }
+    };
+
     let pc = null, loose = null;
     try {
       pc = await getDocumentClass("Actor").create({
@@ -973,10 +1099,7 @@ try {
     } finally {
       game.settings.get = origGet;
       game.settings.set = origSet;
-      for (const o of others) {
-        const doc = o.parent ? game.actors.get(o.parent)?.items.get(o.id) : game.items.get(o.id);
-        if (doc && doc._source.system.bulky !== o.bulky) await doc.update({ "system.bulky": o.bulky }, { abNoStatusCard: true });
-      }
+      await putBack();
       if (pc) await pc.delete();
       if (loose) await loose.delete();
     }
@@ -984,32 +1107,21 @@ try {
     // 7b (review #35): WORLD compendiums. A planted Item pack (a bulky
     // "Gnarled Staff", an unticked "Shield") and Actor pack (an actor holding
     // an unticked "Hacked Shield" and a bulky staff), one locked; both
-    // migrations run in-page with their markers shadowed. Every OTHER world
-    // pack's staffs and shields are snapshotted and put back.
+    // migrations run in-page with their markers shadowed. They walk the whole
+    // world, not just these two packs, so the finally puts back everything
+    // outside them that was read before leg 7 (`putBack`): world items,
+    // actors' and unlinked tokens' items, and every other world pack's.
     if (typeof mod?.migrateShieldFlags !== "function") {
       out.packs = { missing: "migrateShieldFlags is not exported" };
       return out;
     }
     const CC = foundry.documents.collections.CompendiumCollection;
     const KEYS = new Set(["gnarled-staff-unbulked", "shield-flag-stamped"]);
-    const touched = (i) => (i.type === "weapon" && i.name === "Gnarled Staff")
-      || (i.type === "armor" && ["Shield", "Hacked Shield", "Steadymade Buckler"].includes(i.name));
-    const packSnap = [];
     const packSets = [];
     let itemPack = null, actorPack = null;
     try {
-      for (const p of game.packs) {
-        if (p.metadata.packageType !== "world" || !["Item", "Actor"].includes(p.metadata.type)) continue;
-        for (const d of await p.getDocuments()) {
-          const items = p.metadata.type === "Item" ? [d] : [...d.items];
-          for (const i of items.filter(touched)) {
-            packSnap.push({ pack: p.collection, parent: p.metadata.type === "Actor" ? d.id : null, id: i.id,
-              bulky: i._source.system.bulky, shield: i._source.system.shield });
-          }
-        }
-      }
-      itemPack = await CC.createCompendium({ label: "zz-shield-stamp-items", type: "Item" });
-      actorPack = await CC.createCompendium({ label: "zz-shield-stamp-actors", type: "Actor" });
+      itemPack = await CC.createCompendium({ label: STAMP_LABELS[0], type: "Item" });
+      actorPack = await CC.createCompendium({ label: STAMP_LABELS[1], type: "Actor" });
       const pStaff = { id: foundry.utils.randomID() }, pShield = { id: foundry.utils.randomID() };
       const pActor = { id: foundry.utils.randomID() };
       await getDocumentClass("Item").createDocuments([
@@ -1056,39 +1168,51 @@ try {
     } finally {
       game.settings.get = origGet;
       game.settings.set = origSet;
-      for (const s of packSnap) {
-        const p = game.packs.get(s.pack);
-        if (!p) continue;
-        const wasLocked = p.locked;
-        if (wasLocked) await p.configure({ locked: false });
-        try {
-          const doc = s.parent ? (await p.getDocument(s.parent))?.items.get(s.id) : await p.getDocument(s.id);
-          if (doc && (doc._source.system.bulky !== s.bulky || doc._source.system.shield !== s.shield)) {
-            await doc.update({ "system.bulky": s.bulky, "system.shield": s.shield }, { abNoStatusCard: true });
-          }
-        } finally {
-          if (wasLocked) await p.configure({ locked: true });
-        }
-      }
+      await putBack();
       for (const p of [itemPack, actorPack]) {
         if (!p) continue;
         try { await p.configure({ locked: false }); await p.deleteCompendium(); } catch (e) { out.packCleanup = e.message; }
       }
     }
     return out;
-  }, { fixture: FIXTURE });
+  }, { fixture: FIXTURE, shieldSources: Object.values(SHIPPED) });
 
   /* ---- 4: the migration, through the real ready path -------------------- */
   const seeded = await gm.evaluate(async ({ fixture, SHIPPED }) => {
     const flags = { "air-bladder": { probeFixture: fixture } };
-    // Snapshot every armor item's stored flag, world and embedded, and the
-    // marker, BEFORE seeding: the re-armed sweep walks the whole world.
+    // Snapshot every armor item's stored flag (world, actors', unlinked
+    // tokens' and world packs') and the marker, BEFORE seeding: the re-armed
+    // sweep walks the whole world.
     const snap = { world: {}, actors: {}, marker: game.settings.get("air-bladder", "shield-flag-stamped") ?? null };
     for (const i of game.items) if (i.type === "armor") snap.world[i.id] = i._source.system.shield ?? false;
     for (const a of game.actors) {
       const m = {};
       for (const i of a.items) if (i.type === "armor") m[i.id] = i._source.system.shield ?? false;
       if (Object.keys(m).length) snap.actors[a.id] = m;
+    }
+    // The real migration also walks unlinked tokens' own items and the world
+    // Item and Actor packs, so those are read too, as legs 7 and 7b do.
+    snap.tokens = [];
+    for (const scene of game.scenes) {
+      for (const t of scene.tokens) {
+        if (t.actorLink || !t.actor) continue;
+        for (const i of t.actor.items) {
+          if (i.type === "armor") snap.tokens.push({ sceneId: scene.id, tokenId: t.id, id: i.id, shield: i._source.system.shield ?? false });
+        }
+      }
+    }
+    snap.packs = [];
+    for (const p of game.packs) {
+      if (p.metadata.packageType !== "world" || !["Item", "Actor"].includes(p.metadata.type)) continue;
+      let docs;
+      try { docs = await p.getDocuments(); } catch { continue; }
+      for (const d of docs) {
+        for (const i of p.metadata.type === "Item" ? [d] : [...d.items]) {
+          if (i.type === "armor") {
+            snap.packs.push({ pack: p.collection, parent: p.metadata.type === "Actor" ? d.id : null, id: i.id, shield: i._source.system.shield ?? false });
+          }
+        }
+      }
     }
     const worldShield = await getDocumentClass("Item").create({ name: "Shield", type: "armor", system: { armor: 1, shield: false }, flags });
     const spikes = await getDocumentClass("Item").create({ name: "ZZ Shield Spikes", type: "armor", system: { armor: 1, shield: false }, flags });
@@ -1343,6 +1467,10 @@ const gp = gn.packs ?? {};
 gp.staff === false && gp.shield === true && gp.actorShield === true && gp.actorStaff === false && gp.relocked === true
   ? ok("both migrations reach WORLD compendiums: a pack's staff unbulked and shield ticked, an Actor pack's too; a locked pack is locked again")
   : fail(`world-pack stamps: ${JSON.stringify(gp)}`);
+const gr = gn.restore ?? null;
+gr && gr.stuck.length === 0 && !gn.packCleanup
+  ? ok(`legs 7 and 7b put back what the migrations changed outside the probe's own plants (${gr.fixed} copies), and the planted packs are gone`)
+  : fail(`legs 7 and 7b left the world changed: ${JSON.stringify({ restore: gr, packCleanup: gn.packCleanup ?? null })}`);
 errors.length === 0 ? ok("no console errors") : fail(`console errors: ${errors.join(" | ")}`);
 
 await browser.close();

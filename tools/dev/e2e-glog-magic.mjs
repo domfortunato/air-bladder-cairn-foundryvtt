@@ -20,23 +20,29 @@
  *   2. The SWEEP, upgrade-style: plant every migration branch in canon state —
  *      a world item, an owned book, an owned SPENT scroll, an UNLINKED-token
  *      carrier (a delta-only book a game.actors walk cannot reach), a book in
- *      a LOCKED world compendium, one no-counterpart custom spell, and a book
+ *      a LOCKED world Item compendium, a caster's book in a LOCKED world Actor
+ *      compendium, one no-counterpart custom spell, and a book
  *      under a canon name whose GLOG counterpart is RENAMED (GLOG_NAME_ALIASES)
  *      — flip the setting, poll, and confirm each planted document was REWRITTEN:
  *      books are scrolls with the GLOG wording and `glog: true`, the spent
  *      scroll swapped text but kept `uses.value` 0, the no-counterpart spell
- *      converted in FORM and kept its own words, the pack was re-locked.
+ *      converted in FORM and kept its own words, and both packs were re-locked.
  *      (Prototype tokens carry no items — actor coverage IS their coverage,
  *      so there is no separate prototype leg to plant.)
  *      Control: the invariant checker runs BEFORE the flip and must REPORT the
  *      planted canon documents — proving the detector fires on unconverted
  *      state, so the zero-violations assertion afterwards can fail.
+ *      Control for the Actor pack's re-lock check (refactor survey 2026-12-14,
+ *      BOOT-6): the caster's book goes back to canon in its locked pack, that
+ *      one pack's `configure` is shadowed IN-PAGE so only a call carrying
+ *      `{locked: true}` is swallowed, and the sweep runs again: the book is
+ *      rewritten, the pack is left UNLOCKED, and the same check reads it red.
  *   3. Generation under GLOG, while the sweep runs: every random draw resolves
  *      inside the GLOG pack with ZERO canon-pack reads (getIndex /
  *      getDocument / getDocuments wrapped and counted), every drawn spell is a
  *      scroll, and the named grant comes back as a scroll wearing the GLOG
  *      wording with `glog: true`.
- *   4. Idempotence: a second, direct `runGlogConversion()` changes nothing —
+ *   4. Idempotence: one more direct `runGlogConversion()` changes nothing —
  *      `_stats.modifiedTime` identical across the planted set.
  *   5. The CREATE seam (2026-08-09 ruling: there are no spellbooks in GLOG):
  *      what ARRIVES after the flip converts too — a canon book created on a
@@ -347,6 +353,17 @@ try {
       const [cb] = await caster.createEmbeddedDocuments("Item", [mkBook(NAME, canonText)]);
       out.packActorId = caster.id;
       out.packActorBookId = cb.id;
+      // LOCKED too, as the Item pack above is (refactor survey 2026-12-14,
+      // BOOT-6): the sweep's Actor-pack loop unlocks a locked pack for its
+      // write and locks it again, and an unlocked plant never made it do
+      // either. Locked once the caster and its book are in, since a locked
+      // pack refuses every write (common/abstract/backend.mjs,
+      // #assertCompendiumUnlocked). A sweep that wrote here WITHOUT
+      // unlocking is refused the same way: the throw stops the sweep before
+      // its Item-pack loop, so this caster's book and the Item pack's book
+      // both still read as canon books below, and the settle times out.
+      await apack.configure({ locked: true });
+      out.actorPackLockedAtPlant = game.packs.get(out.actorPackId)?.locked === true;
       return out;
     }, { NAME, canonText: pre.canonText, ALIAS });
 
@@ -354,7 +371,8 @@ try {
       `renamed-pair Item "${ALIAS.name}" ${planted.aliasItemId}; ` +
       `Actor "zz-glog-carrier" ${planted.carrierId} (book ${planted.ownedBookId}, spent scroll ${planted.ownedScrollId}); ` +
       `Actor "zz-glog-token-base" ${planted.baseId}; Scene "zz-glog-scene" ${planted.sceneId} (token ${planted.tokenId}, delta book ${planted.tokenItemId}); ` +
-      `world pack ${planted.packId} (book ${planted.packItemId}, locked ${planted.packLockedAtPlant})`);
+      `world pack ${planted.packId} (book ${planted.packItemId}, locked ${planted.packLockedAtPlant}); ` +
+      `world Actor pack ${planted.actorPackId} (caster ${planted.packActorId}, book ${planted.packActorBookId}, locked ${planted.actorPackLockedAtPlant})`);
     planted.spentAtPlant === 0
       ? ok("planted scroll really is spent (uses 0/1) — the uses-untouched claim below can fail")
       : fail(`planted scroll arrived with uses.value ${planted.spentAtPlant}, not 0 — _preCreate refilled it and the spent-stays-spent leg is vacuous`);
@@ -362,6 +380,7 @@ try {
       ? ok("GLOG off: a spellbook created with the setting off arrives a BOOK — the create seam respects the switch")
       : fail("GLOG off: the create seam fired with the setting OFF — a planted canon book arrived as a scroll");
     if (!planted.packLockedAtPlant) fail("could not lock the planted world pack — the re-lock assertion would be vacuous");
+    if (!planted.actorPackLockedAtPlant) fail("could not lock the planted world ACTOR pack — its re-lock assertion would be vacuous");
 
     /* --- 2c. CONTROL: the detector must fire on the unconverted state ------- */
 
@@ -464,6 +483,7 @@ try {
         tokenBook: shape(game.scenes.get(p.sceneId)?.tokens.get(p.tokenId)?.actor?.items.get(p.tokenItemId)),
         packBook: shape(packItem),
         packLocked: pack?.locked ?? null,
+        actorPackLocked: apack?.locked ?? null,
       };
     }, planted);
 
@@ -472,19 +492,25 @@ try {
     // wake between the two and read `locked: false` mid-flight (it did, in the
     // 2026-09-02 release-gate run — the one red in an otherwise green suite).
     // Settle on the lock too; a sweep that truly never re-locks still fails
-    // here after the full window.
+    // here after the full window. The Actor pack's re-lock lands before the
+    // Item-pack loop starts, so it's in the settle for the same reason.
     let state = null, waited = 0;
     for (; waited < 90000; waited += 500) {
       state = await readPlanted();
       const done = [state.world, state.ownedBook, state.ownedScroll, state.tokenBook, state.packBook, state.packActorBook, state.unique, state.alias]
         .every((s) => s && s.scroll === true)
         && state.world.desc === pre.glogText
-        && state.packLocked === true;
+        && state.packLocked === true
+        && state.actorPackLocked === true;
       if (done) break;
       await page.waitForTimeout(500);
     }
     note(`sweep settled after ~${waited}ms`);
 
+    // The re-lock check, one predicate for both packs and for 4b's control, so
+    // the control reds the very check this leg reads: null when the pack reads
+    // locked, otherwise what it was left as.
+    const relockFault = (locked) => (locked === true ? null : (locked === false ? "UNLOCKED" : "missing"));
     const swept = (label, s, { wantGlog, wantDesc, wantUsesValue }) => {
       if (!s) return fail(`${label}: planted document has VANISHED`);
       const bad = [];
@@ -499,16 +525,112 @@ try {
     swept("owned SPENT scroll (uses untouched)", state.ownedScroll, { wantGlog: true, wantDesc: pre.glogText, wantUsesValue: 0 });
     swept("unlinked-token delta book", state.tokenBook, { wantGlog: true, wantDesc: pre.glogText });
     swept("locked world-pack book", state.packBook, { wantGlog: true, wantDesc: pre.glogText });
-    swept("a world ACTOR pack caster's book (review #34 finding 96)", state.packActorBook, { wantGlog: true, wantDesc: pre.glogText });
+    // Read back out of the LOCKED Actor pack: a sweep that skips the unlock
+    // has its write refused, and this reads a canon book.
+    swept("a LOCKED world ACTOR pack caster's book (review #34 finding 96)", state.packActorBook, { wantGlog: true, wantDesc: pre.glogText });
     swept("no-counterpart custom spell (form only, own words kept)", state.unique,
       { wantGlog: false, wantDesc: "<p>zz unique wording with no GLOG counterpart</p>" });
     swept(`renamed-pair book "${ALIAS.name}" (swapped via the alias)`, state.alias,
       { wantGlog: true, wantDesc: ALIAS.glogText });
-    state.packLocked === true
-      ? ok("the world pack was re-LOCKED after its write")
-      : fail(`the world pack was left ${state.packLocked === false ? "UNLOCKED" : "missing"} by the sweep`);
+    const itemPackFault = relockFault(state.packLocked);
+    itemPackFault
+      ? fail(`the world pack was left ${itemPackFault} by the sweep`)
+      : ok("the world pack was re-LOCKED after its write");
+    const actorPackFault = relockFault(state.actorPackLocked);
+    actorPackFault
+      ? fail(`the world ACTOR pack was left ${actorPackFault} by the sweep`)
+      : ok("the world ACTOR pack was re-LOCKED after its write");
 
-    /* --- 5. idempotence: a second pass writes nothing ----------------------- */
+    /* --- 4b. CONTROL: the Actor pack's re-lock check can go red ------------- */
+    // Red-first and in-page, against the probe's own pack (refactor survey
+    // 2026-12-14, BOOT-6). The caster's book goes back to the canon book it
+    // was planted as (a write to the probe's pack, unlocked for it and locked
+    // again), and the pack must read locked with a book to convert, or the
+    // control proves nothing. Then that ONE pack instance gets an own
+    // `configure` that swallows a call carrying `{locked: true}` (resolving
+    // without writing, as the real one resolves once it has) and hands every
+    // other call to the inherited method, and the sweep runs again. The sweep
+    // changes the lock only through `configure` on the instance game.packs
+    // holds, whether glog.js unlocks and relocks inline or through
+    // compendium.js's withUnlockedPack, so the unlock and the write still
+    // land and the relock alone is lost. Nothing else is written: leg 4
+    // settled the sweep over everything else and a further pass builds no
+    // diff (leg 5 holds it to that). The finally deletes the own property,
+    // which brings the inherited method back (or puts back an own one
+    // something else had installed first), and locks the pack again.
+    const ctl = await page.evaluate(async ({ p, canonText }) => {
+      const out = { swallowed: 0, unlocks: 0 };
+      const pk = game.packs.get(p.actorPackId);
+      if (!pk) return { error: "the planted Actor pack is gone" };
+      const readBook = async () => (await pk.getDocument(p.packActorId))?.items.get(p.packActorBookId) ?? null;
+      try {
+        await pk.configure({ locked: false });
+        try {
+          const book = await readBook();
+          if (!book) throw new Error("the planted caster's book is gone");
+          await book.update({ system: { scroll: false, glog: false, description: canonText } }, { abNoStatusCard: true });
+        } finally {
+          await pk.configure({ locked: true });
+        }
+      } catch (e) {
+        return { error: `resetting the caster's book: ${e.message}` };
+      }
+      const reset = await readBook();
+      out.lockedAtReset = pk.locked === true;
+      out.canonAtReset = reset?.system.scroll === false && reset.system.description === canonText;
+      if (!out.lockedAtReset || !out.canonAtReset) return out;
+
+      const hadOwn = Object.hasOwn(pk, "configure");
+      const inherited = pk.configure;
+      pk.configure = function (config, ...rest) {
+        if (config?.locked === true) { out.swallowed += 1; return Promise.resolve(); }
+        if (config?.locked === false) out.unlocks += 1;
+        return inherited.call(this, config, ...rest);
+      };
+      try {
+        // eslint-disable-next-line import/no-unresolved -- a path the page serves, not one Node resolves
+        const { runGlogConversion } = await import("/systems/air-bladder/module/glog.js");
+        await runGlogConversion();
+        out.lockedAfter = pk.locked;
+        const book = await readBook();
+        out.bookAfter = book ? { scroll: book.system.scroll, glog: book.system.glog, desc: book.system.description } : null;
+      } catch (e) {
+        out.error = `the sweep under the shadow: ${e.message}`;
+      } finally {
+        if (hadOwn) pk.configure = inherited;
+        else delete pk.configure;
+        out.shadowGone = pk.configure === inherited;
+        try {
+          if (!pk.locked) await pk.configure({ locked: true });
+        } catch (e) {
+          out.relockError = e.message;
+        }
+        out.lockedAgain = pk.locked === true;
+      }
+      return out;
+    }, { p: planted, canonText: pre.canonText });
+
+    if (ctl.error) fail(`relock CONTROL: ${ctl.error}`);
+    if (ctl.lockedAtReset !== undefined) {
+      ctl.lockedAtReset && ctl.canonAtReset
+        ? ok("relock control set-up: the caster's book is a canon BOOK again, in its LOCKED Actor pack")
+        : fail(`relock control set-up: pack locked ${ctl.lockedAtReset}, book canon ${ctl.canonAtReset} — the sweep has no locked write to make, so the control would prove nothing`);
+    }
+    if (ctl.lockedAtReset && ctl.canonAtReset && !ctl.error) {
+      ctl.unlocks >= 1 && ctl.swallowed >= 1 && ctl.bookAfter?.scroll === true && ctl.bookAfter.desc === pre.glogText
+        ? ok(`relock control: the shadow passed the sweep's unlock through and swallowed its relock (${ctl.swallowed}), and the book was still rewritten`)
+        : fail(`relock control: the sweep didn't unlock, write and relock the pack through the shadow — ${JSON.stringify({ unlocks: ctl.unlocks, swallowed: ctl.swallowed, book: ctl.bookAfter })}`);
+      relockFault(ctl.lockedAfter) === "UNLOCKED"
+        ? ok("NEGATIVE CONTROL: with only the relock swallowed, the Actor pack is left UNLOCKED and the re-lock check above reads it red")
+        : fail(`NEGATIVE CONTROL: the re-lock check read ${JSON.stringify(ctl.lockedAfter)} with the relock swallowed — it isn't reading the lock`);
+    }
+    if (ctl.shadowGone !== undefined) {
+      ctl.shadowGone && ctl.lockedAgain
+        ? ok("relock control: the shadow is gone and the probe's Actor pack is locked again")
+        : fail(`relock control: shadow gone ${ctl.shadowGone}, pack locked again ${ctl.lockedAgain}${ctl.relockError ? ` (${ctl.relockError})` : ""}`);
+    }
+
+    /* --- 5. idempotence: one more pass writes nothing ----------------------- */
 
     const idem = await page.evaluate(async (p) => {
       const stamp = async () => {
@@ -530,8 +652,8 @@ try {
       return { unchanged: JSON.stringify(beforeTimes) === JSON.stringify(afterTimes), beforeTimes, afterTimes };
     }, planted);
     idem.unchanged
-      ? ok("idempotent: a second runGlogConversion() modified nothing (all _stats.modifiedTime unchanged)")
-      : fail(`a second sweep WROTE again — modifiedTimes moved: ${JSON.stringify(idem.beforeTimes)} -> ${JSON.stringify(idem.afterTimes)}`);
+      ? ok("idempotent: one more runGlogConversion() modified nothing (all _stats.modifiedTime unchanged)")
+      : fail(`one more sweep WROTE again — modifiedTimes moved: ${JSON.stringify(idem.beforeTimes)} -> ${JSON.stringify(idem.afterTimes)}`);
 
     /* --- 5a. the sweep is MARKED done, and RESUMED at ready if it was not --- */
     // Review #34 finding 219. The one-way world conversion ran only from the
