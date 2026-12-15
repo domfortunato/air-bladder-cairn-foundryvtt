@@ -9,6 +9,13 @@ anything is written. The procedure is in [RELEASE.md](RELEASE.md).
 Releases before 0.1.23 have their notes on the
 [releases page](https://github.com/domfortunato/air-bladder/releases) only.
 
+## 0.1.29
+
+**Requires Foundry VTT 14.368 or higher.**
+
+- Printing a character sheet no longer puts the Warden's Secret blocks on paper when its Description or Notes embed a journal page that holds one.
+- Re-rolling a hireling or NPC no longer keeps the last person's Armor.
+
 ## 0.1.28
 
 **Requires Foundry VTT 14.368 or higher.**
