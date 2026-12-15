@@ -29,7 +29,7 @@ git grep -n "_prepareContext" -- module/
 
 `system.json` names exactly one JavaScript file, `module/cairn.js`. Everything
 that runs in the browser is reachable from that file's imports; nothing else in
-the repository executes at all. It imports 31 of the system's 45 JavaScript
+the repository executes at all. It imports 31 of the system's 46 JavaScript
 files statically (one more, `weather-log.js`, through `import()`),
 registers the document classes, sheets and settings, subscribes to 26 named
 hooks (25 of Foundry's and one of its own) and one socket channel, and then
@@ -46,7 +46,7 @@ and a set of feature files that mostly do not know about each other.
 | `module/`, physical lines | **~45,000** |
 | `module/`, code lines | **~18,900** |
 | Comment and blank share | **~58%** |
-| JavaScript files | 45 |
+| JavaScript files | 46 |
 | Handlebars templates | 34 files, ~3,900 lines |
 | Stylesheet | 1 file, ~6,000 lines |
 | Compendium source documents | ~1,140 YAML files across 29 packs |
@@ -117,22 +117,22 @@ Two traps recorded in the code and worth carrying into any new work:
 
 ## The import graph, in tiers
 
-Sorting the 45 files by the longest chain of internal imports beneath each one
+Sorting the 46 files by the longest chain of internal imports beneath each one
 gives this. Tier says **how much has to exist before a file can load** — not how
-complicated it is. `art-picker.js` sits at tier 8 and is 309 lines of code.
+complicated it is. `table-banner.js` sits at tier 9 and is 116 lines of code.
 
 | Tier | Files |
 |---|---|
 | **0** — no internal imports at all | `actor/tab-rail.js`, `art-paths.js`, `compendium.js`, `config.js`, `i18n-content.js`, `icons.js`, `light-sources.js`, `settings-menus.js`, `welcome-data.js` |
 | **1** | `settings.js`, `data-models.js` |
-| **2** | `utils.js`, `connections.js`, `welcome.js` |
-| **3** | `combat.js`, `game-time.js`, `glog.js` |
+| **2** | `utils.js`, `connections.js`, `portraits.js`, `welcome.js` |
+| **3** | `art-picker.js`, `combat.js`, `game-time.js`, `glog.js` |
 | **4** | `calendar-events.js`, `gear.js` |
 | **5** | `grimoire.js`, `item/item.js`, `macros.js`, `marketplace.js`, `party-pile.js`, `vald-calendar.js`, `weather-log.js` |
 | **6** | `actor/actor.js`, `item-offer.js`, `party-sheet.js`, `watch-clock.js` |
 | **7** | `character-generator.js`, `damage.js` |
-| **8** | `actor/print-page.js`, `art-picker.js`, `encounters.js`, `faction-generator.js`, `kettlewright-import.js`, `monster-generator.js`, `take-over.js`, `warden-damage.js` |
-| **9** | `actor/actor-sheet.js`, `item/item-sheet.js`, `table-banner.js`, `warden-dashboard.js` |
+| **8** | `actor/print-page.js`, `encounters.js`, `faction-generator.js`, `item/item-sheet.js`, `kettlewright-import.js`, `monster-generator.js`, `take-over.js`, `warden-damage.js` |
+| **9** | `actor/actor-sheet.js`, `table-banner.js`, `warden-dashboard.js` |
 | **10** | `cairn.js` |
 
 Measured over static `import` and `export … from`, in BOTH quote styles.
@@ -148,11 +148,11 @@ learning:
 | Imported by | File | What it is |
 |---|---|---|
 | 25 | `i18n-content.js` | the content-translation overlay; every displayed name goes through it |
-| 23 | `settings.js` | every behavioural switch, the scope every document flag is filed under (`FLAG_SCOPE`), and the Omen and traits gates the sheet and its printed page share (`omenVisible`, `traitsVisible`) |
+| 24 | `settings.js` | every behavioural switch, the scope every document flag is filed under (`FLAG_SCOPE`), and the Omen and traits gates the sheet and its printed page share (`omenVisible`, `traitsVisible`) |
 | 21 | `utils.js` | dice formulas, damage helpers, the Attack window and the "which one?" picker |
 | 13 | `compendium.js` | every lookup into a compendium pack |
 | 13 | `gear.js` | gear resolution, loadout order, capacity verdicts, and what's in hand: held shields, lights and books, Hands full, lighting and its chat card; and what a Grimoire is (`isGrimoireBook`) |
-| 10 | `character-generator.js` | generation, and the helpers other features borrow from it |
+| 9 | `character-generator.js` | generation, and the helpers other features borrow from it |
 | 9 | `data-models.js` | the schemas, the named role lists (`NPC_ROLES` and its three subsets), each role's label key (`ROLE_LABEL_KEYS`) and the npc/hireling type pair (`NPC_ACTOR_TYPES`) |
 | 8 | `glog.js` | the GLoG hack's two switches (`glogEnabled`, `grimoiresEnabled`) and its conversion |
 | 8 | `icons.js` | the class-art table, and the Kind and role vocabulary the shop, generation and `mounts.mjs` share (`TRANSPORT_KINDS`, `ROLE_OF_KIND`, `KIND_OF_ROLE`) |
@@ -162,7 +162,7 @@ learning:
 
 These are static imports, counted the same way as the tiers. Three rows also
 have importers that reach them only through `import()`: `character-generator.js`
-(the Actor class, `settings.js` and the dashboard), `glog.js` (`settings.js`,
+(the Actor class and the dashboard), `glog.js` (`settings.js`,
 where the `import()` breaks a cycle, since `glog.js` imports `settings.js`) and
 `utils.js` (`settings.js`).
 
@@ -180,12 +180,12 @@ Six things carry roughly half the logic, and nothing routes around them.
    hook subscriptions (37 of them name 26 hooks between them, one of which,
    `cairnWeatherChanged`, is the system's own; the other two sit in loops over
    a list of hook names), the socket handler, and the world migrations.
-   It is the third-largest file in the system, and it is really
+   It is the second-largest file in the system, and it is really
    four unrelated jobs sharing an address.
 
 2. **`module/settings.js` — the switches.** 59 setting registrations, grouped
    into four submenus by one declaration (`SETTING_GROUPS`) that both the
-   registration code and the tests read. Twenty-three files import it. If a
+   registration code and the tests read. Twenty-four files import it. If a
    behaviour has an "unless the Warden turned it off" clause, it is here.
 
 3. **`module/data-models.js` — what a document *is*.** Nine schema classes over
@@ -233,11 +233,18 @@ moment it needs them: `monster-generator.js` by `character-generator.js`,
 tiers, but they are dependencies: the functions each caller pulls out of the
 `import()` are part of that leaf's contract.
 
-Five more are shared by a few features rather than the system:
+Six more are shared by a few features rather than the system:
 `vald-calendar.js` (imported by the boot file, the dashboard and the clock),
 `calendar-events.js` (by the Vald calendar, the weather log and the party pile),
 `warden-damage.js` and `party-sheet.js` (each by the dashboard alone, whose pages they are since
-2026-11-21), `actor/tab-rail.js` (by the actor sheet and the dashboard, both of which hang its rail, and by `settings.js` for the default side and to move every rail when the side changes). `settings-menus.js`
+2026-11-21), `actor/tab-rail.js` (by the actor sheet and the dashboard, both of which hang its rail, and by `settings.js` for the default side and to move every rail when the side changes),
+and `portraits.js`, the portrait and gallery code (by the character generator
+and the art picker; the sheet, the monster generator, the Kettlewright importer
+and the boot file's login portrait scan reach it through the generator, which
+re-exports every name in it, the Actor class's `_preCreate` reaches
+`randomPortraitPair` through an `import()` of the generator, and `settings.js`
+fetches it directly through `import()` when the custom portrait folder
+changes). `settings-menus.js`
 is a leaf of `settings.js` rather than of the system, and `welcome-data.js` a
 leaf of `welcome.js` (it has no Foundry in it, so `tools/build-readme.mjs`
 reads it too: README.md's top and bottom are the welcome window's words).

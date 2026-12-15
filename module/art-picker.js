@@ -36,7 +36,7 @@
  * globally: a credit under the wrong art is worse than none.
  */
 
-import { getPortraitManifest, getCustomPortraitPaths, customPortraitFolder, reservedPortraitCategory, refreshCustomPortraits, getGameIconManifest, getTlomdevManifest, getLydiaManifest, clientPathPrefix } from "./character-generator.js";
+import { getPortraitManifest, getCustomPortraitPaths, customPortraitFolder, reservedPortraitCategory, refreshCustomPortraits, getGameIconManifest, getTlomdevManifest, getLydiaManifest, clientPathPrefix } from "./portraits.js";
 
 /**
  * Category display names, localized rather than title-cased in place so a

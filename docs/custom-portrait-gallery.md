@@ -102,7 +102,7 @@ reserved tiles are captioned "Player Characters", "NPCs", "Monsters" and
   have and players usually don't. So the GM scans; the file list is cached into a
   world setting; **players read the cache and need no permission** — the same
   "ship the list as data" trick the shipped `portrait-manifest.json` already uses.
-- **Discovery** (`character-generator.js`): `ensureCustomPortraitFolder()` creates
+- **Discovery** (`portraits.js`): `ensureCustomPortraitFolder()` creates
   the folder (GM, non-fatal), `refreshCustomPortraits()` scans it for image files
   and writes the cache (GM only), `getCustomPortraitPaths()` reads the cache
   (anyone). Both folder ops are non-fatal — a host that forbids them just leaves the
@@ -118,7 +118,7 @@ reserved tiles are captioned "Player Characters", "NPCs", "Monsters" and
   hireling creation, plus a Kettlewright import with no portrait of its own (they
   share the code path), so changing the default folder changes all of them at once.
 - **One helper owns the category rule** (`customPoolFor` in
-  `character-generator.js`): it buckets the flat cached list by top-level folder
+  `portraits.js`): it buckets the flat cached list by top-level folder
   and hands back the category's bucket, or the general one for `pc`/`npc` when
   they have no folder of their own. `portraitCategoryFor(actor)` maps an actor to
   its category — that is what lets the portrait die re-roll a monster inside

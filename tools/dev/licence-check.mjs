@@ -270,7 +270,7 @@ const COUNT_SITES = [
   ["module/art-picker.js", /gameicons\s+([\d,]+) game-icons\.net glyphs/],
   ["module/art-picker.js", /at once is ([\d,]+) <img>/],
   ["module/art-picker.js", /the ([\d,]+)-glyph gallery/],
-  ["module/character-generator.js", /([\d,]+) game-icons\.net glyphs in \d+ categories/],
+  ["module/portraits.js", /([\d,]+) game-icons\.net glyphs in \d+ categories/],
   ["tools/import/item-icons.mjs", /`art\/game-icons\/` \(([\d,]+) glyphs/],
   ["tools/import/README.md", /`art\/game-icons\/` \(([\d,]+) svg/],
   // LICENSE.txt was the one site stating this number that NOTHING checked, and
@@ -286,14 +286,15 @@ const COUNT_SITES = [
 // The CATEGORY count drifts for exactly the reason the glyph count does, and was
 // unchecked while the glyph count was gated -- so adding the 25th category left
 // four sites still saying 24, none of which any gate could see. The category
-// count used to be pinned inside the character-generator pattern above, which
+// count used to be pinned inside the glyph-count pattern for that sentence
+// (in character-generator.js then; it's the portraits.js entry above now), which
 // made this gate fail for the RIGHT collection whenever a category was added:
 // it read as a stale glyph count when nothing about the glyphs had changed.
 const CATEGORY_SITES = [
   ["LICENSE.txt", /picker gallery — [\d,]+ glyphs in (\d+) categories/],
   ["module/art-picker.js", /\*\s+(\d+) folder tiles, then that category's thumbnails/],
   ["module/art-picker.js", /rendering all (\d+) at once/],
-  ["module/character-generator.js", /game-icons\.net glyphs in (\d+) categories/],
+  ["module/portraits.js", /game-icons\.net glyphs in (\d+) categories/],
   ["LICENSE.txt", /picker gallery, [\d,]+ glyphs in (\d+)\s+categories/],
 ];
 

@@ -1467,14 +1467,14 @@ export const registerSettings = () => {
     // the loser's write is permanently shadowed). Every other client picks the
     // new list up through the setting.
     //
-    // Imported dynamically to avoid a static cycle — character-generator.js already
-    // imports SETTINGS_NS from here.
+    // Imported dynamically to avoid a static cycle — portraits.js, where both
+    // functions live, imports SETTINGS_NS from here.
     onChange: async () => {
       if (!game.user?.isGM) return;
       if (game.users.activeGM && game.users.activeGM !== game.user) return;
-      const gen = await import("./character-generator.js");
-      await gen.ensureCustomPortraitFolder();
-      const files = await gen.refreshCustomPortraits();
+      const portraits = await import("./portraits.js");
+      await portraits.ensureCustomPortraitFolder();
+      const files = await portraits.refreshCustomPortraits();
       // formatCount, not format: the key carried an "image(s)" hack because no
       // plural machinery reached this toast. Dynamic import for the same reason
       // as the line above — utils.js imports SETTINGS_NS from here, so a static
