@@ -8,7 +8,7 @@ import {
 } from "../connections.js";
 import { actorDisplayName, t, itemNamespaces, MONSTER_ITEM_NAMESPACES, ITEM_NAMESPACES } from "../i18n-content.js";
 import { concealmentWhisper, formatCount, itemSlotCost } from "../utils.js";
-import { FATIGUE_NAME, arrivingItemSources } from "../item/item.js";
+import { FATIGUE_NAME, itemRowName, arrivingItemSources } from "../item/item.js";
 import { isDroppedPile } from "../party-pile.js";
 import { repointWholeWrite } from "../art-paths.js";
 
@@ -1182,9 +1182,10 @@ export class CairnActor extends Actor {
     // so the derived copy went stale until something else touched this actor.
     // The sheet builds it per render (actor-sheet.js `connectionLine`).
     // The one-word Kind label ("Horse", "Crate") is NOT derived here any more
-    // (review #6): the sheet computes kindDisplay from CONTAINER_CLASSES
-    // directly (actor-sheet.js _prepareContext), and the old system.classLabel
-    // had no reader left outside dev probes.
+    // (review #6): the sheet builds the Kind select's labels from
+    // CONTAINER_CLASSES directly (kindOptions, in actor-sheet.js
+    // _prepareNpcContext), and the old system.classLabel had no reader left
+    // outside dev probes.
 
     // Coins are heavy (Cairn 2e, p.9). The first N coins stay petty (weightless);
     // every further N fills a slot -- N is the GM's "coins per slot" setting
@@ -1385,13 +1386,10 @@ export class CairnActor extends Actor {
   async deleteOwnedItem(itemId, { windowId } = {}) {
     const item = this.items.get(itemId);
     if (item) {
-      // Ask about the name on the row (review #9): the inventory renders the
-      // translation (role-keyed namespace, Fatigue via its UI label), and a
+      // Ask about the name on the row (review #9): `itemRowName` is the row's
+      // own rule (role-keyed namespace, Fatigue via its UI label), and a
       // destructive confirm must not name a document the user cannot see.
-      const ns = itemNamespaces(this).nameNs;
-      const shown = item.name === FATIGUE_NAME
-        ? game.i18n.localize("CAIRN.Fatigue")
-        : t(ns, item.name);
+      const shown = itemRowName(item, itemNamespaces(this).nameNs);
       const proceed = await confirmDelete(shown, { windowId });
       if (!proceed) return;
       await item.delete();

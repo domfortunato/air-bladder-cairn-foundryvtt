@@ -14,9 +14,31 @@ import { t, itemNamespaces } from "../i18n-content.js";
  *
  * Storing it in English also keeps the system's own rule (i18n-content.js): stored
  * documents stay English and translation happens at display. The sheet localizes
- * the label it shows, so nobody actually reads this string.
+ * the label it shows (`itemRowName`, below), so nobody actually reads this string.
  */
 export const FATIGUE_NAME = "Fatigue";
+
+/**
+ * The name an owned item's row shows: Fatigue's label from the UI key every
+ * language file already carries, so a Spanish player reads "Fatiga" without the
+ * stored document ever being translated, and anything else through the content
+ * overlay under its owner's name namespace (`itemNamespaces`).
+ *
+ * ONE rule for the four surfaces that name an item the way its owner's row
+ * does, so they can't drift: the inventory row (`_prepareContext`), the order
+ * the rows sort in (`_sortItemsForDisplay`, review #9: alphabetical in the
+ * language the eye reads), the printed row (`#fillPrintPage`, review #12:
+ * print hard-coded item.name, so a Spanish player's Fatigue printed "Fatigue"
+ * and a monster's statblock items would print English the moment their
+ * translation landed) and the trash's confirm (`CairnActor#deleteOwnedItem`,
+ * review #9: a destructive confirm must not name a document the user can't
+ * see).
+ * @param {{name: string}} item  a document or a plain copy of one; its STORED name
+ * @param {string|string[]} nameNs  the owner's `itemNamespaces(owner).nameNs`
+ * @returns {string}
+ */
+export const itemRowName = (item, nameNs) =>
+  (item.name === FATIGUE_NAME ? game.i18n.localize("CAIRN.Fatigue") : t(nameNs, item.name));
 
 /**
  * The stored name a scroll created from the Create Item dialog gets when the user

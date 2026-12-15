@@ -2,7 +2,7 @@ import { dieIconOrGeneric } from "../utils.js";
 import { drawBond, bondRecordFrom, withGrantSource, bondEntitlement, bondsEnabled, backgroundDescriptionText, resolveRefs, replaceGrantedContainers, promptBackground, changeBackground, promptFailedCareer, rollFailedCareerName, buildFailedCareerItem, getPortraitManifest, pairedTokenFor, randomPortraitInSameFolder, portraitCategoryFor, regenerateNpc, regenerateHireling, rerollNpcBackground, rerollHirelingCareer, rerollNpcName, rerollNpcFaction, promptHirelingCareer, promptNpcBackground, promptNpcFaction, promptPickOmen, promptPickBond, promptPickQuestionOption, promptPickName, findOmensTable, rollNameFromTable, rollAge, rollTextItems, effectiveAgeFormula, effectivePcAbilityFormula, effectivePcGoldFormula, effectivePcHpFormula, rollPcHitProtection, resolveActorBackground, redealBackgroundGear, redealBarebonesKit, rerollAllBonds, reorderInventory, postGenerationRolls, isHandBuilt, clearHandBuilt, isBackgroundDisabled, equipIfArms, failedCareerActive, FLAG_SCOPE } from "../character-generator.js";
 import { promptMonsterTier, regenerateMonster } from "../monster-generator.js";
 import { openMarketplace, TRANSPORTS_CATEGORY } from "../marketplace.js";
-import { evaluateFormula, cairnSavePasses, cleanDescription, concealSecrets, holdsProse, bindEditorClickAwaySave, formatCount, sourceLabel, askDamageQuality, damageFormulaFor, damageQualityLabel, damageQualityKind, d20CardBody, d20CardFlavor, D20_CARD_ABILITIES, combatOption, combatDamageFormula, settleKeptPool, askImprovisedAttack, askAttack, IMPROVISED_FORMULA, IMPROVISED_ID, nameEditorToggles,
+import { evaluateFormula, cairnSavePasses, cleanDescription, enrichForDisplay, concealSecrets, holdsProse, bindEditorClickAwaySave, formatCount, sourceLabel, askDamageQuality, damageFormulaFor, damageQualityLabel, damageQualityKind, d20CardBody, d20CardFlavor, D20_CARD_ABILITIES, combatOption, combatDamageFormula, settleKeptPool, askImprovisedAttack, askAttack, IMPROVISED_FORMULA, IMPROVISED_ID, nameEditorToggles,
   attackFormula, shieldDamage, isShield, handsFullHack, shieldWeaponHack, isTwoHanded, shieldPoolFormula, askWhichHeld } from "../utils.js";
 import { lightIcon, lightRadiusText, LIGHT_ICON_NEUTRAL, bookIcon, BOOK_ICON_NEUTRAL } from "../light-sources.js";
 import { resultText, resultPlainText, compendiumInfoFromString } from "../compendium.js";
@@ -17,7 +17,7 @@ import {
 } from "../item-offer.js";
 import { actorDisplayName, localizeNameDesc, sourceOf, t, itemNamespaces } from "../i18n-content.js";
 import { dropItemToPile, isDroppedPile, buildWhereField, cleanDropNote, pileDisplayName, mayQueryWarden } from "../party-pile.js";
-import { FATIGUE_NAME, confirmBroken } from "../item/item.js";
+import { FATIGUE_NAME, itemRowName, confirmBroken } from "../item/item.js";
 import { castFromGrimoire, castScroll, castSpellbook, grimoiresOn, pagesOfGrimoire, ensureGrimoireKey,
   groupPagesUnderBooks } from "../grimoire.js";
 import { grimoiresEnabled } from "../glog.js";
@@ -1229,122 +1229,6 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     const keeperDoc = worldActorByUuid(keeperLink);
     context.canDetach = game.user.isGM
       || (this.actor.isOwner && (keeperDoc ? keeperDoc.isOwner : true));
-    // Role-driven pick-lists for the NPC sheet header. The Kind list is the
-    // CONTAINER_CLASSES table filtered to the current role, so a class added
-    // there appears here with nothing else to keep in step; the input itself
-    // stays free text — a Warden's own word is a legal Kind.
-    if (["npc", "hireling"].includes(this.actor.type)) {
-      const role = this.actor.npcRole;
-      context.roleChoices = Object.fromEntries(NPC_ROLES.map((r) => [
-        r, game.i18n.localize(roleLabelKey(r)),
-      ]));
-      // The job field is ONE row wearing two names (2026-08-20): a hireling has
-      // a Career off the 2e careers catalogue, an NPC a Background off the
-      // Warden's Guide table. Mutually exclusive on purpose — the template
-      // renders one row and one die, so the two can never be shown together and
-      // never drift into looking like different controls.
-      context.showCareer = role === "hireling";
-      context.showBackground = role === "npc";
-      // FOR HIRE IS THE HIRELING'S BOX, and only theirs (user ask, in the same
-      // breath as the split: "NPCs do not need the For Hire or Day Rate
-      // fields"). It gated on isNpcPerson, which was the same thing as "is a
-      // hireling" right up until the split gave that predicate a second role —
-      // so the NPC sheet was offering a checkbox whose only effect, the day
-      // rate, is gated on the role it is not. Ticking it did nothing visible.
-      //
-      // Separate from showCareer even though both read "role is hireling": the
-      // career row is a FIELD and this is a mechanic that happens to belong to
-      // the same role, and the template must be able to move one without the
-      // other. The stored boolean is never cleared — an NPC re-roled to
-      // hireling gets its old answer back, like every other field the two
-      // roles do not share.
-      context.showForHire = role === "hireling";
-      // Faction shows for anyone who can take sides — either person OR a
-      // monster; things have no politics. It used to ride the Career gate,
-      // which is why Monsters never saw it: a job is a person's, and a monster
-      // has a side without one.
-      context.showFaction = GENERATING_ROLES.includes(role);
-      context.showKind = CONTAINER_LINE_ROLES.includes(role);
-      // The Type select's rows: the CONTAINER_CLASSES table filtered to the
-      // current role, so a class added there appears here with nothing else to
-      // keep in step. STRICT since 2026-08-02 — the free-text input lives
-      // behind the select's "Other…" row, disabled otherwise so submitOnChange
-      // never carries a stale word (a disabled control is excluded from
-      // FormData). A stored word the table does not know (a legacy custom
-      // Kind, or one just typed) selects Other and prefills the input.
-      const cls = this.actor.system.containerClass;
-      context.kindOptions = Object.entries(CONTAINER_CLASSES)
-        .filter(([, v]) => v.role === role)
-        .map(([key, v]) => ({ key, label: game.i18n.localize(v.label), selected: key === cls }));
-      context.kindIsCustom = !!cls && !CONTAINER_CLASSES[cls];
-      context.kindCustomValue = context.kindIsCustom ? cls : "";
-      // Display half of the Career display/value split; the submit half lives
-      // in _processFormData. The stored English career is a MATCH KEY
-      // (randomCareer's repeat-exclusion, _preUpdate's day-rate fill), so the
-      // input shows t() and the submit maps back through sourceOf().
-      context.professionDisplay = t("npc.career", this.actor.system.profession);
-      // The NPC role's Background, same display half, different namespace: a
-      // Background is a RollTable result, a Career a catalogue entry. Its submit
-      // half is in _processFormData beside the career's.
-      context.backgroundDisplay = t("table.result", this.actor.system.background);
-      // The connection line under the header (2026-08-02): the child end's ONE
-      // upward edge, expressed as a field rather than a tab — any child role
-      // has at most one keeper, so the Connections tab this sheet used to carry
-      // could only ever count (0) or (1). Built HERE, at render time, because
-      // the label names the KEEPER and nothing re-prepares this document when
-      // the keeper is renamed — the prepareDerivedData copy it replaces went
-      // stale until something else touched this actor.
-      //
-      // Label sense is ruled (2026-08-02): "Hired by" only for a PERSON who is
-      // actually for hire — the role gate is load-bearing, since forHire's
-      // schema initial is true and a mount can silently store it — "Connected
-      // to" for everyone else with a keeper, the stamped "Formerly connected
-      // to" once unlinked, and nothing if it was never connected. The controls
-      // reuse the registered connectionAttach/connectionDetach actions and
-      // their gates verbatim; only their template home moved.
-      const hired = role === "hireling" && this.actor.system.forHire === true;
-      // Parked (2026-08-09): with the Connections UI off, the line never gains
-      // a label or a control — but it still RENDERS for a hireling, because
-      // showConnectionLine's showForHire arm below is what keeps the For Hire
-      // checkbox on screen, and For Hire is the day-rate mechanic, not
-      // connections. The builder is skipped, not the line.
-      if (!connectionsUiEnabled()) {
-        // no connectionLine
-      } else if (keeperDoc) {
-        context.connectionLine = {
-          label: game.i18n.format(hired ? "CAIRN.HiredBy" : "CAIRN.ConnectedToNamed",
-            { name: keeperDoc.name }),
-          detach: context.canDetach,
-        };
-      } else if (keeperLink) {
-        // A DANGLING link (keeper deleted, uuid resolving to nothing): the
-        // child-end detach is the only recovery it has — single-parent-ever
-        // refuses to reconnect over it — so the line must surface the break
-        // control rather than render nothing.
-        context.connectionLine = {
-          label: game.i18n.localize("CAIRN.ConnectedToMissing"),
-          detach: context.canDetach,
-        };
-      } else if (this.actor.system.formerlyBelongedTo) {
-        context.connectionLine = {
-          label: game.i18n.format("CAIRN.FormerlyBelongedTo",
-            { name: this.actor.system.formerlyBelongedTo }),
-          attach: this.actor.canBeConnected && context.canManageConnections,
-        };
-      } else if (this.actor.canBeConnected) {
-        context.connectionLine = { attach: context.canManageConnections };
-      }
-      // The line renders whenever it has something to say — and ALWAYS for a
-      // HIRELING, whose For Hire checkbox lives on it and must stay visible
-      // while unticked (the deadlock lesson: never hidden by anything it
-      // hides). It was isNpcPerson until 2026-08-20 for exactly that reason,
-      // and follows the checkbox now that the checkbox has narrowed: with the
-      // Connections UI parked an NPC's line has nothing at all to put in it, so
-      // rendering it drew an empty row under the Background.
-      context.showConnectionLine = context.showForHire
-        || !!(context.connectionLine
-          && (context.connectionLine.label || context.connectionLine.attach));
-    }
     let items = this.actor.items.map((i) => ({
       _id: i.id,
       name: i.name,
@@ -1357,8 +1241,8 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // Alphabetical must be alphabetical in the language the eye reads (review
     // #9): sorting on stored English and translating afterwards rendered the
     // list shuffled for any other language. `_sortItemsForDisplay` sorts on the
-    // same display copy the render below produces (Fatigue's UI label included)
-    // and is the SAME helper the printed page uses, so the two cannot drift; the
+    // name each row shows (`itemRowName`, Fatigue's UI label included) and is
+    // the SAME helper the printed page uses, so the two cannot drift; the
     // stored names stay English and every identity test still uses them.
     items = this._sortItemsForDisplay(items, this._itemNamespaces().nameNs);
 
@@ -1366,13 +1250,10 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // into the active language for rendering only. These are plain data copies (not
     // the stored documents, which stay English), so name-matching elsewhere is
     // unaffected. A no-op in an English world (overlay null); a miss shows English.
-    items = items.map((i) => localizeNameDesc(i, this._itemNamespaces()));
-    // Fatigue is STORED in English (see FATIGUE_NAME) so its identity survives a
-    // mixed-language table. Its label is localized here, at display time, from the
-    // UI key every language file already carries — so a Spanish player still reads
-    // "Fatiga" without the stored document ever being translated.
-    const fatigueLabel = game.i18n.localize("CAIRN.Fatigue");
-    context.items = items.map((i) => (i.name === FATIGUE_NAME ? { ...i, name: fatigueLabel } : i));
+    // The description comes from `localizeNameDesc`, the name from `itemRowName`
+    // (item.js), the one rule for a row's name, Fatigue's label included.
+    const itemNs = this._itemNamespaces();
+    context.items = items.map((i) => ({ ...localizeNameDesc(i, itemNs), name: itemRowName(i, itemNs.nameNs) }));
 
     // The Grimoire's inventory affordances (GLOG Magic, rebuilt on an ITEM
     // 2026-08-09). Character-only: the transmute and the cast belong to the
@@ -1467,64 +1348,12 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // exactly where the sort put it rather than being filed under a guess.
     context.items = groupPagesUnderBooks(this.actor, context.items, (i) => i._id);
 
-    // The npc sheet's description editor is TOGGLED (npc-sheet.html), so this is
-    // its light-DOM DISPLAY half: translated via monster.desc — the namespace the
-    // extractor files EVERY actor doc's description under, mounts and containers
-    // included, hence type-keyed for both npc and the hireling alias — and
-    // enriched, so @UUID links render as links. The editor's `value` attribute
-    // stays the raw stored English; activation swaps this copy out for it
-    // (prosemirror-editor.mjs:204), so nothing translated can reach a submit.
-    //
-    // This block once also computed enrichedBiography and enrichedNotes — and an
-    // untranslated enrichedDescription for characters — all four consumed by NO
-    // template (the review that caught it: three awaited enrichHTML passes per
-    // committed keystroke, for nothing, while the monster.desc translation they
-    // were meant to carry never displayed anywhere). enrichedNotes is BACK since
-    // 2026-08-02 with a consumer this time: both Notes editors are toggled now
-    // (user ask), and a toggled editor needs a display half. The character
-    // sheet's copy is built in _prepareCharacterContext.
-    if (["npc", "hireling"].includes(this.actor.type)) {
-      // cleanDescription AFTER enrich (utils.js): the enriched string reaches
-      // innerHTML via {{{ }}}, and a player owns the browser that writes
-      // system.description — an injected data-action/name/on* would otherwise
-      // ride the enriched output into the viewer's sheet. Enricher output
-      // (content-link/inline-roll) carries no data-action, so the strip is safe.
-      //
-      // `secrets: isOwner` is core's rule for its own sheets (base-sheet.mjs):
-      // enrichHTML removes every unrevealed Secret block unless told otherwise,
-      // so without it an owner's own Secret block vanished from the display
-      // half and showed only while the editor was open (review #36 S2). Every
-      // enrich on this sheet passes it; the print helper deliberately doesn't.
-      context.enrichedDescription =
-        cleanDescription(await foundry.applications.ux.TextEditor.implementation.enrichHTML(
-          t("monster.desc", this.actor.system.description),
-          { relativeTo: this.actor, secrets: this.actor.isOwner },
-        ));
-      // Enriched but NOT translated: notes are the Warden's own prose, and no
-      // content namespace files them.
-      context.enrichedNotes =
-        cleanDescription(await foundry.applications.ux.TextEditor.implementation.enrichHTML(
-          this.actor.system.notes,
-          { relativeTo: this.actor, secrets: this.actor.isOwner },
-        ));
-      // The Notes empty-state hint lives in the display half now — a ::before
-      // anchored to .editor-container is no use, because a toggled editor only
-      // grows that container on activation. Monster wording on
-      // a monster via a DISTINCT key, not a _wording() variant: that helper
-      // keys on type (a monster is type npc) and its has() lookup carries the
-      // documented un-translation hazard (#onRollActor's precedent).
-      context.notesPlaceholder = game.i18n.localize(
-        this.actor.npcRole === "monster" ? "CAIRN.NotesPlaceholderMonster" : "CAIRN.NotesPlaceholder");
-      // The Description editor got the same hint on 2026-08-20 (user: it "does
-      // not show up until you hover over it"). ONE key, deliberately not the
-      // notes pair's role branch: this sheet serves six roles and the other
-      // four are a cart, a crate, a mount and a monster, so any wording that
-      // names what it is describing is wrong for most of them.
-      context.descriptionPlaceholder = game.i18n.localize("CAIRN.DescriptionPlaceholder");
-    }
-
-    // The NAME INPUT's display half, and the ONE place the PC exclusion is
-    // enforced (2026-08-04, ruled by the user alongside the item-sheet fix).
+    // The NAME INPUT's display half (2026-08-04, ruled by the user alongside
+    // the item-sheet fix). It reads through `actorDisplayName`
+    // (i18n-content.js), which carries the PC exclusion for this field. The
+    // window title (`get title`) and the name's submit half
+    // (`_processFormData`) keep their own type gates, so a change to the rule
+    // has to go to all three.
     //
     // A non-character actor's name is pack content: every actor doc is
     // extracted under `monster.name`, the window title above this field has
@@ -1535,11 +1364,9 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // to no namespace, and a PC who happens to share a name with a shipped
     // creature ("Horse") must not have their own character renamed on screen by
     // the overlay. `t()` returning the input unchanged made that safe by
-    // accident; the type gate makes it safe on purpose, which is what a ruling
-    // deserves over a coincidence.
-    context.nameDisplay = this.actor.type === "character"
-      ? this.actor.name
-      : t("monster.name", this.actor.name);
+    // accident; `actorDisplayName`'s type gate makes it safe on purpose, which
+    // is what a ruling deserves over a coincidence.
+    context.nameDisplay = actorDisplayName(this.actor);
 
     // LIMITED view (npc 2026-08-21; characters too since review #22): portrait,
     // name, description — nothing else. `document.limited` is core's own
@@ -1549,102 +1376,25 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // its full statblock to a LIMITED viewer was the wall's one gap.
     context.limitedView = this.document.limited;
 
+    // Each sheet type's own context, after everything both share and before
+    // the shared tail below (which reads none of it). The npc half gets
+    // _prepareContext's keeper pair, the one canDetach was built from above,
+    // so the connection line can't name a different keeper than the detach
+    // gate asked about.
     if (this.actor.type === "character") await this._prepareCharacterContext(context);
-
-    // Non-player actors reuse the character's STR/DEX/WIL/HP behaviour and
-    // tooltips, but none of the background/traits/bonds machinery. npc is here
-    // too now that it shares the sheet — without it the per-field dice and the
-    // ability tooltips were simply absent on an NPC.
-    if (["hireling", "npc"].includes(this.actor.type)) {
-      // Same random-generation switch as a character: gates the per-field dice
-      // (name, profession, portrait). Role-gated since 2026-08-02: a thing
-      // (companion, transport, container) has no generation surface at all, and
-      // with its frame buttons gone (_getFrameButtons) a stored `true` from
-      // an earlier toggle would otherwise keep live dice with no way left to
-      // turn them off. Render-only — the stored flag is untouched.
-      // BEFORE _computeStatContext since 2026-09-01: the save dice go inert
-      // while the mode is On, so the ability tooltips branch on this flag.
-      context.generationEnabled = GENERATING_ROLES.includes(this.actor.npcRole)
-        && this.actor.system.generationEnabled !== false
-        // ...and never for a player while the Warden's switch is off — the
-        // whole surface goes, not just the title-bar toggle (ruled 2026-08-09).
-        && this._mayRandomize();
-      // The save-die lock is NARROWER than the mode (2026-09-02, user ruling,
-      // review #21 finding 10): npc and hireling lock like a character, a
-      // MONSTER's save dice stay live — its statline belongs to the tier
-      // picker, not to per-field creation dice, and the mode must read the
-      // same across the npc types. The 2026-09-01 ruling named the person
-      // sheets; GENERATING_ROLES feeding the template gate was the accident.
-      context.saveRollOff = context.generationEnabled
-        && PERSON_ROLES.includes(this.actor.npcRole);
-      this._computeStatContext(context);
-      // Page 1's stat block is the character's since 2026-11-20 (user ask,
-      // parts/stat-block.html), so the values only the character's page 1
-      // read are built here too, by the character's rules:
-      // - the four max boxes lock while CharGen is off where CharGen exists
-      //   (user ruling: npc, hireling, monster), read off the actor's own
-      //   flag as the character's are; a companion has no CharGen switch, so
-      //   its boxes stay open;
-      // - HP's and Gold's label tooltips, with the "rolled at creation" note
-      //   while the mode is on;
-      // - Cairn's sentence under each save.
-      context.maxLocked = GENERATING_ROLES.includes(this.actor.npcRole)
-        && this.actor.system.generationEnabled === false
-        && this.#genToggleBuilt !== false;
-      const rolledAt = context.generationEnabled
-        ? " " + game.i18n.localize("CAIRN.RolledAtCreation")
-        : "";
-      context.hpTip = game.i18n.localize("CAIRN.HitProtectionTip") + rolledAt;
-      context.goldTip = (this.actor.system.coinTip ?? "") + rolledAt;
-      context.abilityHints = {
-        STR: game.i18n.localize("CAIRN.StrTip"),
-        DEX: game.i18n.localize("CAIRN.DexTip"),
-        WIL: game.i18n.localize("CAIRN.WilTip"),
-      };
-      // The pickers ride the SAME Randomization toggle as the dice (2026-08-21
-      // pm, user ask — REVERSING that morning's ruling, which kept them
-      // available with the toggle off): "only available when Randomization is
-      // toggled ON". So this is generationEnabled narrowed to person roles,
-      // because Career, Background and Faction are the person rows — a
-      // monster keeps its faction die but has never had the picker. Still
-      // Warden-only on this sheet type via generationEnabled's _mayRandomize
-      // term, and the character sheet needs no counterpart: its pickers
-      // always sat inside the template's generationEnabled blocks.
-      context.canPickGeneration = context.generationEnabled
-        && PERSON_ROLES.includes(this.actor.npcRole);
-      // A PERSON gets the character's biography — pronouns, age, the traits,
-      // scars (2026-08-01). EITHER person role since the 2026-08-20 split: a
-      // monster, companion, transport or container has no pronouns, and
-      // showBiography false keeps all of it out of the render. Since
-      // 2026-11-20 Pronouns and Age stand under the name and the trait
-      // sentence over STR, as a character's do; the Description page's
-      // bio-block keeps Scars, behind `showScars`. Omen stays a
-      // player-character thing — it is the youngest PARTY member's burden,
-      // and no npc is one — so nothing on this sheet draws it.
-      context.showBiography = PERSON_ROLES.includes(this.actor.npcRole);
-      if (context.showBiography) {
-        await this._prepareBiographyContext(context);
-        context.showScars = true;
-        // The show-traits switch reaches every person sheet (ruled in
-        // planning, 2026-09-07) — npc and hireling included.
-        context.showAge = traitsVisible();
-        context.showTraits = traitsVisible();
-      }
-    }
+    if (["hireling", "npc"].includes(this.actor.type)) await this._prepareNpcContext(context, { keeperDoc, keeperLink });
 
     // Tooltips that have an NPC wording must resolve through `_wording` like the
     // dialogs do. npc-sheet.html used to hardcode `CAIRN.DeprivedTipNpc`, which
     // bypassed the rule entirely and so stayed English in every language no matter
     // what a translator did — while the Panicked tooltip beside it, which has no
     // variant, was translated. Resolving here keeps ONE rule and lets the template
-    // stay dumb.
+    // stay dumb. The three equip badges' reasons while none is carried go
+    // through it too, built in _computeStatContext with their icons and labels
+    // (2026-11-20: every creature's page 1 is the character's stat block,
+    // parts/stat-block.html).
     context.deprivedTipKey = this._wording("CAIRN.DeprivedTip");
     context.panickedTipKey = this._wording("CAIRN.PanickedTip");
-    // Equip shield's reason while none is carried, in the NPC wording on an
-    // npc (2026-11-20: every creature's page 1 is the character's stat block,
-    // parts/stat-block.html). The light's and the book's are built in
-    // _computeStatContext, with the three badges' icons and labels.
-    context.holdShieldNoneKey = this._wording("CAIRN.EquipShieldNone");
     // game-icons art the system ships and credits (art/game-icons/CREDITS.md),
     // drawn as a CSS mask so it takes the sheet's colours: the broken shield
     // on every inventory row's Broken toggle. A ROUTE, as the badges' icons
@@ -1708,16 +1458,15 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    * while the sheet sorted). Each item's stored `sort`, always, with ties broken
    * alphabetically by DISPLAY name (localeCompare in the reader's language).
    * `nameNs` is the OWNING actor's item namespace —
-   * a connected monster's gear is filed under monster.itemName — and Fatigue's
-   * label comes from the UI key, both matching `_prepareContext`. Returns a copy;
-   * the source array is never mutated.
+   * a connected monster's gear is filed under monster.itemName — and the name
+   * is `itemRowName`'s, the same one the row shows. Returns a copy; the source
+   * array is never mutated.
    * @param {Item[]} items
    * @param {string} nameNs  the name namespace for display sorting
    * @returns {Item[]}
    */
   _sortItemsForDisplay(items, nameNs) {
-    const displayNameOf = (i) =>
-      i.name === FATIGUE_NAME ? game.i18n.localize("CAIRN.Fatigue") : t(nameNs, i.name);
+    const displayNameOf = (i) => itemRowName(i, nameNs);
     const byDisplayName = (a, b) =>
       displayNameOf(a).localeCompare(displayNameOf(b), game.i18n.lang);
     const sorted = [...items];
@@ -1887,15 +1636,17 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
 
   /**
    * A person's biography context: whether the role maps any traits
-   * (hasTraits), the constructed sentence and its pen, the Age die's tooltip,
-   * and the Scars checklist. Extracted from _prepareCharacterContext when
-   * role-npc PEOPLE got the same block (2026-08-01). The character path calls
-   * it once its Creation Mode is known and keeps everything background-shaped
-   * for itself; the npc path calls it alone, gated on a person role
-   * (context.showBiography). Of what it builds, the Scars checklist is drawn
-   * by templates/parts/scar-block.html (a character's Growth page; a person
-   * npc's bio-block includes it) and the rest is page 1's. The Traits window
-   * reads none of it: #onEditTraits calls _buildTraitRows itself.
+   * (hasTraits), the show-traits switch's two flags (showAge, showTraits),
+   * the constructed sentence and its pen, the Age die's tooltip, and the
+   * Scars checklist. Extracted from _prepareCharacterContext when role-npc
+   * PEOPLE got the same block (2026-08-01). The character path calls it once
+   * its Creation Mode is known and keeps everything background-shaped for
+   * itself; the npc path (_prepareNpcContext) calls it alone, gated on a
+   * person role (context.showBiography). Of what it builds, the Scars
+   * checklist is drawn by templates/parts/scar-block.html (a character's
+   * Growth page; a person npc's bio-block includes it) and the rest is page
+   * 1's. The Traits window reads none of it: #onEditTraits calls
+   * _buildTraitRows itself.
    * @private
    */
   async _prepareBiographyContext(context) {
@@ -1917,6 +1668,11 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // size is the answer the built rows used to give, without the table
     // reads on every render.
     context.hasTraits = Object.keys(this._traitTableMapping()).length > 0;
+    // The show-traits switch reaches every person sheet (ruled in
+    // planning, 2026-09-07) — npc and hireling included. Age and the trait
+    // rows ride it, render-only: nothing stored is cleared.
+    context.showAge = traitsVisible();
+    context.showTraits = traitsVisible();
 
     // The constructed trait sentence. The pick-lists are the Traits window's,
     // for a character since round 4 and a person npc since 2026-11-20 (the
@@ -1981,8 +1737,8 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    * The character's biography (see _prepareBiographyContext: Pronouns and Age
    * under the name, the trait sentence above STR, the rows the Traits window
    * shows), the 2e background header/description, and Background & Notes'
-   * bonds, questions, Omen and Description. Character-only — the npc path
-   * shares only the biography part.
+   * bonds, questions, Omen and Description. Character-only — its npc and
+   * hireling twin, _prepareNpcContext, shares only the biography part.
    * @private
    */
   async _prepareCharacterContext(context) {
@@ -1991,9 +1747,9 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     const bgUuid = this.actor.system.backgroundUuid;
     const bg = bgUuid ? await fromUuid(bgUuid) : null;
     context.backgroundDescription = bg?.system?.description
-      ? cleanDescription(await foundry.applications.ux.TextEditor.implementation.enrichHTML(
+      ? await enrichForDisplay(
           // The text is the background item's, so its owner test, not the actor's.
-          backgroundDescriptionText(bg), { relativeTo: this.actor, secrets: !!bg.isOwner }))
+          backgroundDescriptionText(bg), { relativeTo: this.actor, secrets: !!bg.isOwner })
       : "";
     // The background's credit line, shown in Background & Notes. Same field the
     // printed footer uses, off the SAME `bg` already resolved above — no second
@@ -2030,10 +1786,9 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // flag: `showScars` gates only the npc sheet's bio-block, which the
     // character sheet stopped rendering in round 4, so none is set here. Age
     // and the trait rows ride the Warden's show-traits switch instead
-    // (2026-09-07, also edition-blind); render-only like showOmen below, and
-    // for the same reasons.
-    context.showAge = traitsVisible();
-    context.showTraits = traitsVisible();
+    // (2026-09-07, also edition-blind: showAge and showTraits, which
+    // _prepareBiographyContext sets further down); render-only like showOmen
+    // below, and for the same reasons.
     // Omen is the one exception, and it is a CONTENT question rather than a rule:
     // Barebones ships no omens table, so the field is 2e's alone. (A Warden
     // used to be able to lend it via show-omens-barebones; the lending was
@@ -2112,17 +1867,6 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       && (!!context.failedCareer || context.generationEnabled);
     context.showFailedCareerItemLine = context.showFailedCareer
       && (!!context.failedCareerItem || context.generationEnabled);
-    // While the mode is On, the HP and Gold labels also say where their
-    // numbers came from (2026-09-01, user's wording — ONE terse shared key,
-    // "no need to be so verbose"). Appended to the existing tips,
-    // pre-localized: a composite string cannot be a bare data-tooltip key.
-    // coinTip is derived in actor.js; the append lives here, never in the
-    // data model.
-    const rolledAt = context.generationEnabled
-      ? " " + game.i18n.localize("CAIRN.RolledAtCreation")
-      : "";
-    context.hpTip = game.i18n.localize("CAIRN.HitProtectionTip") + rolledAt;
-    context.goldTip = (this.actor.system.coinTip ?? "") + rolledAt;
 
     // Notes tab: bonds (a character can hold several) + the background's
     // re-rollable questions. Questions are 2e; bonds are 2e, but a legacy
@@ -2155,28 +1899,18 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // The Notes editor is TOGGLED (character-sheet.html), so this is its
     // light-DOM DISPLAY half. Enriched but NOT translated: notes are the
     // player's own prose and no content namespace files them.
-    context.enrichedNotes =
-      cleanDescription(await foundry.applications.ux.TextEditor.implementation.enrichHTML(
-        this.actor.system.notes,
-        { relativeTo: this.actor, secrets: this.actor.isOwner },
-      ));
+    context.enrichedNotes = await enrichForDisplay(
+      this.actor.system.notes,
+      { relativeTo: this.actor, secrets: this.actor.isOwner },
+    );
     // The Growth page's journal (2026-11-19): the player's own record of how
     // the character has changed, the Notes editor's twin — toggled, so this
     // is its display half, enriched and cleaned exactly as Notes, never
     // translated.
-    context.enrichedGrowth =
-      cleanDescription(await foundry.applications.ux.TextEditor.implementation.enrichHTML(
-        this.actor.system.growth,
-        { relativeTo: this.actor, secrets: this.actor.isOwner },
-      ));
-    // Page 1's ability rows carry Cairn's own sentence for each save under the
-    // die, in every mode: Creation Mode swaps the die's tooltip
-    // (`abilityTips`), never this line.
-    context.abilityHints = {
-      STR: game.i18n.localize("CAIRN.StrTip"),
-      DEX: game.i18n.localize("CAIRN.DexTip"),
-      WIL: game.i18n.localize("CAIRN.WilTip"),
-    };
+    context.enrichedGrowth = await enrichForDisplay(
+      this.actor.system.growth,
+      { relativeTo: this.actor, secrets: this.actor.isOwner },
+    );
     // The character's own Description editor (review #34 finding 55, user
     // ruling 2026-10-31): shown ONLY while the field holds prose. The
     // Kettlewright importer writes `system.description` and the paper prints it,
@@ -2187,21 +1921,270 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // Enriched, NOT translated: a PC is never localized.
     context.showDescription = holdsProse(this.actor.system.description);
     context.enrichedDescription = context.showDescription
-      ? cleanDescription(await foundry.applications.ux.TextEditor.implementation.enrichHTML(
+      ? await enrichForDisplay(
         this.actor.system.description,
         { relativeTo: this.actor, secrets: this.actor.isOwner },
-      ))
+      )
       : "";
 
-    // Attribute-loss statuses, ability tooltips, peril/low cues, critical skull.
+    // Attribute-loss statuses, ability tooltips and hints, HP's and Gold's
+    // label tooltips, peril/low cues, critical skull.
     this._computeStatContext(context);
   }
 
   /**
-   * Ability/HP peril + "low" cues, the STR-critical skull toggle, per-ability save
-   * tooltips, and the attribute-loss status banners (Dead / STR Critical /
-   * Paralyzed / Delirious / Overburdened). STR 0 = Dead, DEX 0 = Paralyzed,
-   * WIL 0 = Delirious are automatic (derived); Critical Damage is a manual skull.
+   * The npc and hireling twin of _prepareCharacterContext: the head's
+   * role-driven rows and the connection line, the Description and Notes
+   * display halves with their placeholders, then the generation switch, the
+   * save-die lock, the stat block, the pickers and (for a person) the
+   * biography. npc and hireling only; _prepareContext calls it after
+   * everything both sheets share, as it calls _prepareCharacterContext, and
+   * none of that shared code reads what this builds. `keeperDoc` and
+   * `keeperLink` are _prepareContext's own, the pair its canDetach was built
+   * from, passed rather than resolved again.
+   * @param {object} context
+   * @param {{keeperDoc: Actor|null, keeperLink: string}} keeper
+   * @private
+   */
+  async _prepareNpcContext(context, { keeperDoc, keeperLink }) {
+    // Role-driven pick-lists for the NPC sheet header. The Kind list is the
+    // CONTAINER_CLASSES table filtered to the current role, so a class added
+    // there appears here with nothing else to keep in step; the input itself
+    // stays free text — a Warden's own word is a legal Kind.
+    const role = this.actor.npcRole;
+    context.roleChoices = Object.fromEntries(NPC_ROLES.map((r) => [
+      r, game.i18n.localize(roleLabelKey(r)),
+    ]));
+    // The job field is ONE row wearing two names (2026-08-20): a hireling has
+    // a Career off the 2e careers catalogue, an NPC a Background off the
+    // Warden's Guide table. Mutually exclusive on purpose — the template
+    // renders one row and one die, so the two can never be shown together and
+    // never drift into looking like different controls.
+    context.showCareer = role === "hireling";
+    context.showBackground = role === "npc";
+    // FOR HIRE IS THE HIRELING'S BOX, and only theirs (user ask, in the same
+    // breath as the split: "NPCs do not need the For Hire or Day Rate
+    // fields"). It gated on isNpcPerson, which was the same thing as "is a
+    // hireling" right up until the split gave that predicate a second role —
+    // so the NPC sheet was offering a checkbox whose only effect, the day
+    // rate, is gated on the role it is not. Ticking it did nothing visible.
+    //
+    // Separate from showCareer even though both read "role is hireling": the
+    // career row is a FIELD and this is a mechanic that happens to belong to
+    // the same role, and the template must be able to move one without the
+    // other. The stored boolean is never cleared — an NPC re-roled to
+    // hireling gets its old answer back, like every other field the two
+    // roles do not share.
+    context.showForHire = role === "hireling";
+    // Faction shows for anyone who can take sides — either person OR a
+    // monster; things have no politics. It used to ride the Career gate,
+    // which is why Monsters never saw it: a job is a person's, and a monster
+    // has a side without one.
+    context.showFaction = GENERATING_ROLES.includes(role);
+    context.showKind = CONTAINER_LINE_ROLES.includes(role);
+    // The Type select's rows: the CONTAINER_CLASSES table filtered to the
+    // current role, so a class added there appears here with nothing else to
+    // keep in step. STRICT since 2026-08-02 — the free-text input lives
+    // behind the select's "Other…" row, disabled otherwise so submitOnChange
+    // never carries a stale word (a disabled control is excluded from
+    // FormData). A stored word the table does not know (a legacy custom
+    // Kind, or one just typed) selects Other and prefills the input.
+    const cls = this.actor.system.containerClass;
+    context.kindOptions = Object.entries(CONTAINER_CLASSES)
+      .filter(([, v]) => v.role === role)
+      .map(([key, v]) => ({ key, label: game.i18n.localize(v.label), selected: key === cls }));
+    context.kindIsCustom = !!cls && !CONTAINER_CLASSES[cls];
+    context.kindCustomValue = context.kindIsCustom ? cls : "";
+    // Display half of the Career display/value split; the submit half lives
+    // in _processFormData. The stored English career is a MATCH KEY
+    // (randomCareer's repeat-exclusion, _preUpdate's day-rate fill), so the
+    // input shows t() and the submit maps back through sourceOf().
+    context.professionDisplay = t("npc.career", this.actor.system.profession);
+    // The NPC role's Background, same display half, different namespace: a
+    // Background is a RollTable result, a Career a catalogue entry. Its submit
+    // half is in _processFormData beside the career's.
+    context.backgroundDisplay = t("table.result", this.actor.system.background);
+    // The connection line under the header (2026-08-02): the child end's ONE
+    // upward edge, expressed as a field rather than a tab — any child role
+    // has at most one keeper, so the Connections tab this sheet used to carry
+    // could only ever count (0) or (1). Built HERE, at render time, because
+    // the label names the KEEPER and nothing re-prepares this document when
+    // the keeper is renamed — the prepareDerivedData copy it replaces went
+    // stale until something else touched this actor.
+    //
+    // Label sense is ruled (2026-08-02): "Hired by" only for a PERSON who is
+    // actually for hire — the role gate is load-bearing, since forHire's
+    // schema initial is true and a mount can silently store it — "Connected
+    // to" for everyone else with a keeper, the stamped "Formerly connected
+    // to" once unlinked, and nothing if it was never connected. The controls
+    // reuse the registered connectionAttach/connectionDetach actions and
+    // their gates verbatim; only their template home moved.
+    const hired = role === "hireling" && this.actor.system.forHire === true;
+    // Parked (2026-08-09): with the Connections UI off, the line never gains
+    // a label or a control — but it still RENDERS for a hireling, because
+    // showConnectionLine's showForHire arm below is what keeps the For Hire
+    // checkbox on screen, and For Hire is the day-rate mechanic, not
+    // connections. The builder is skipped, not the line.
+    if (!connectionsUiEnabled()) {
+      // no connectionLine
+    } else if (keeperDoc) {
+      context.connectionLine = {
+        label: game.i18n.format(hired ? "CAIRN.HiredBy" : "CAIRN.ConnectedToNamed",
+          { name: keeperDoc.name }),
+        detach: context.canDetach,
+      };
+    } else if (keeperLink) {
+      // A DANGLING link (keeper deleted, uuid resolving to nothing): the
+      // child-end detach is the only recovery it has — single-parent-ever
+      // refuses to reconnect over it — so the line must surface the break
+      // control rather than render nothing.
+      context.connectionLine = {
+        label: game.i18n.localize("CAIRN.ConnectedToMissing"),
+        detach: context.canDetach,
+      };
+    } else if (this.actor.system.formerlyBelongedTo) {
+      context.connectionLine = {
+        label: game.i18n.format("CAIRN.FormerlyBelongedTo",
+          { name: this.actor.system.formerlyBelongedTo }),
+        attach: this.actor.canBeConnected && context.canManageConnections,
+      };
+    } else if (this.actor.canBeConnected) {
+      context.connectionLine = { attach: context.canManageConnections };
+    }
+    // The line renders whenever it has something to say — and ALWAYS for a
+    // HIRELING, whose For Hire checkbox lives on it and must stay visible
+    // while unticked (the deadlock lesson: never hidden by anything it
+    // hides). It was isNpcPerson until 2026-08-20 for exactly that reason,
+    // and follows the checkbox now that the checkbox has narrowed: with the
+    // Connections UI parked an NPC's line has nothing at all to put in it, so
+    // rendering it drew an empty row under the Background.
+    context.showConnectionLine = context.showForHire
+      || !!(context.connectionLine
+        && (context.connectionLine.label || context.connectionLine.attach));
+
+    // The npc sheet's description editor is TOGGLED (npc-sheet.html), so this is
+    // its light-DOM DISPLAY half: translated via monster.desc — the namespace the
+    // extractor files EVERY actor doc's description under, mounts and containers
+    // included, hence type-keyed for both npc and the hireling alias — and
+    // enriched, so @UUID links render as links. The editor's `value` attribute
+    // stays the raw stored English; activation swaps this copy out for it
+    // (prosemirror-editor.mjs:204), so nothing translated can reach a submit.
+    //
+    // This block once also computed enrichedBiography and enrichedNotes — and an
+    // untranslated enrichedDescription for characters — all four consumed by NO
+    // template (the review that caught it: three awaited enrichHTML passes per
+    // committed keystroke, for nothing, while the monster.desc translation they
+    // were meant to carry never displayed anywhere). enrichedNotes is BACK since
+    // 2026-08-02 with a consumer this time: both Notes editors are toggled now
+    // (user ask), and a toggled editor needs a display half. The character
+    // sheet's copy is built in _prepareCharacterContext.
+    //
+    // `enrichForDisplay` (utils.js) cleans AFTER it enriches and won't run
+    // without `secrets`; its docblock keeps why (the innerHTML sink, review
+    // #36 S2). Here that's the actor's own owner test, core's rule for its
+    // own sheets, as at every display enrich on this sheet but the
+    // background line; the print helper passes false.
+    context.enrichedDescription = await enrichForDisplay(
+      t("monster.desc", this.actor.system.description),
+      { relativeTo: this.actor, secrets: this.actor.isOwner },
+    );
+    // Enriched but NOT translated: notes are the Warden's own prose, and no
+    // content namespace files them.
+    context.enrichedNotes = await enrichForDisplay(
+      this.actor.system.notes,
+      { relativeTo: this.actor, secrets: this.actor.isOwner },
+    );
+    // The Notes empty-state hint lives in the display half now — a ::before
+    // anchored to .editor-container is no use, because a toggled editor only
+    // grows that container on activation. Monster wording on
+    // a monster via a DISTINCT key, not a _wording() variant: that helper
+    // keys on type (a monster is type npc) and its has() lookup carries the
+    // documented un-translation hazard (#onRollActor's precedent).
+    context.notesPlaceholder = game.i18n.localize(
+      this.actor.npcRole === "monster" ? "CAIRN.NotesPlaceholderMonster" : "CAIRN.NotesPlaceholder");
+    // The Description editor got the same hint on 2026-08-20 (user: it "does
+    // not show up until you hover over it"). ONE key, deliberately not the
+    // notes pair's role branch: this sheet serves six roles and the other
+    // four are a cart, a crate, a mount and a monster, so any wording that
+    // names what it is describing is wrong for most of them.
+    context.descriptionPlaceholder = game.i18n.localize("CAIRN.DescriptionPlaceholder");
+
+    // Non-player actors reuse the character's STR/DEX/WIL/HP behaviour and
+    // tooltips, but none of the background/traits/bonds machinery. npc is here
+    // too now that it shares the sheet — without it the per-field dice and the
+    // ability tooltips were simply absent on an NPC.
+    //
+    // Same random-generation switch as a character: gates the per-field dice
+    // (name, profession, portrait). Role-gated since 2026-08-02: a thing
+    // (companion, transport, container) has no generation surface at all, and
+    // with its frame buttons gone (_getFrameButtons) a stored `true` from
+    // an earlier toggle would otherwise keep live dice with no way left to
+    // turn them off. Render-only — the stored flag is untouched.
+    // BEFORE _computeStatContext since 2026-09-01: the save dice go inert
+    // while the mode is On, so the ability tooltips branch on this flag.
+    context.generationEnabled = GENERATING_ROLES.includes(this.actor.npcRole)
+      && this.actor.system.generationEnabled !== false
+      // ...and never for a player while the Warden's switch is off — the
+      // whole surface goes, not just the title-bar toggle (ruled 2026-08-09).
+      && this._mayRandomize();
+    // The save-die lock is NARROWER than the mode (2026-09-02, user ruling,
+    // review #21 finding 10): npc and hireling lock like a character, a
+    // MONSTER's save dice stay live — its statline belongs to the tier
+    // picker, not to per-field creation dice, and the mode must read the
+    // same across the npc types. The 2026-09-01 ruling named the person
+    // sheets; GENERATING_ROLES feeding the template gate was the accident.
+    context.saveRollOff = context.generationEnabled
+      && PERSON_ROLES.includes(this.actor.npcRole);
+    this._computeStatContext(context);
+    // Page 1's stat block is the character's since 2026-11-20 (user ask,
+    // parts/stat-block.html). HP's and Gold's label tooltips (with the
+    // "rolled at creation" note while the mode is on) and Cairn's sentence
+    // under each save are _computeStatContext's, one copy for both sheets.
+    // The max boxes' lock is built here, by the character's rule with this
+    // sheet's scope: the four lock while CharGen is off where CharGen
+    // exists (user ruling: npc, hireling, monster), read off the actor's
+    // own flag as the character's are; a companion has no CharGen switch,
+    // so its boxes stay open.
+    context.maxLocked = GENERATING_ROLES.includes(this.actor.npcRole)
+      && this.actor.system.generationEnabled === false
+      && this.#genToggleBuilt !== false;
+    // The pickers ride the SAME Randomization toggle as the dice (2026-08-21
+    // pm, user ask — REVERSING that morning's ruling, which kept them
+    // available with the toggle off): "only available when Randomization is
+    // toggled ON". So this is generationEnabled narrowed to person roles,
+    // because Career, Background and Faction are the person rows — a
+    // monster keeps its faction die but has never had the picker. Still
+    // Warden-only on this sheet type via generationEnabled's _mayRandomize
+    // term, and the character sheet needs no counterpart: its pickers
+    // always sat inside the template's generationEnabled blocks.
+    context.canPickGeneration = context.generationEnabled
+      && PERSON_ROLES.includes(this.actor.npcRole);
+    // A PERSON gets the character's biography — pronouns, age, the traits,
+    // scars (2026-08-01). EITHER person role since the 2026-08-20 split: a
+    // monster, companion, transport or container has no pronouns, and
+    // showBiography false keeps all of it out of the render. Since
+    // 2026-11-20 Pronouns and Age stand under the name and the trait
+    // sentence over STR, as a character's do; the Description page's
+    // bio-block keeps Scars, behind `showScars`. Omen stays a
+    // player-character thing — it is the youngest PARTY member's burden,
+    // and no npc is one — so nothing on this sheet draws it.
+    context.showBiography = PERSON_ROLES.includes(this.actor.npcRole);
+    if (context.showBiography) {
+      // Its showAge and showTraits ride the show-traits switch, on every
+      // person sheet (_prepareBiographyContext).
+      await this._prepareBiographyContext(context);
+      context.showScars = true;
+    }
+  }
+
+  /**
+   * Ability/HP peril + "low" cues, the STR-critical skull toggle, the three
+   * equip badges, per-ability save tooltips and Cairn's sentence under each
+   * save, HP's and Gold's label tooltips, and the attribute-loss status
+   * banners (Dead / STR Critical / Paralyzed / Delirious / Overburdened).
+   * STR 0 = Dead, DEX 0 = Paralyzed, WIL 0 = Delirious are automatic
+   * (derived); Critical Damage is a manual skull. One copy for the character
+   * and every npc role: page 1's stat block is the same partial on both.
    * @private
    */
   _computeStatContext(context) {
@@ -2228,12 +2211,15 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       context.hpAtMax = false;
       context.hpAtFloor = false;
       context.hpDerived = false;
+      context.hpTip = "";
+      context.goldTip = "";
       context.shieldSwitch = null;
       context.lightSwitch = null;
       context.bookSwitch = null;
       context.criticalToggle = {};
       context.criticalActive = {};
       context.abilityTips = {};
+      context.abilityHints = {};
       context.currentTips = {};
       context.maxTips = {};
       context.statusBanners = [];
@@ -2305,11 +2291,14 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       // light radius's face: the equipped shields' own Armor, so a shield a
       // Warden made +2 says so.
       const bonus = shields.filter((i) => i.system.equipped).reduce((n, i) => n + (Number(i.system.armor) || 0), 0);
+      // The reason, only while none is carried, in the NPC wording on an npc
+      // (_wording). A live shield has no tooltip at all.
       context.shieldSwitch = {
         ...sw,
         label: loc(sw.none ? "CAIRN.NoShield" : sw.held ? "CAIRN.ShieldEquipped" : "CAIRN.EquipShield"),
         icon: route(`systems/air-bladder/art/game-icons/shields/${art}.svg`),
         bonus: bonus > 0 ? game.i18n.format("CAIRN.ShieldArmorBonus", { n: bonus }) : "",
+        tip: sw.none ? loc(this._wording("CAIRN.EquipShieldNone")) : null,
       };
     }
     // The light badge: the equipped light's icon, glowing, and its radius
@@ -2364,6 +2353,27 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     context.abilityTips = context.saveRollOff
       ? { STR: L("CAIRN.SaveRollOffTip"), DEX: L("CAIRN.SaveRollOffTip"), WIL: L("CAIRN.SaveRollOffTip") }
       : { STR: L("CAIRN.StrTip"), DEX: L("CAIRN.DexTip"), WIL: L("CAIRN.WilTip") };
+    // Page 1's ability rows carry Cairn's own sentence for each save under the
+    // die, in every mode: Creation Mode swaps the die's tooltip
+    // (`abilityTips`), never this line.
+    context.abilityHints = {
+      STR: game.i18n.localize("CAIRN.StrTip"),
+      DEX: game.i18n.localize("CAIRN.DexTip"),
+      WIL: game.i18n.localize("CAIRN.WilTip"),
+    };
+    // While the mode is On, the HP and Gold labels also say where their
+    // numbers came from (2026-09-01, user's wording — ONE terse shared key,
+    // "no need to be so verbose"). Appended to the existing tips,
+    // pre-localized: a composite string cannot be a bare data-tooltip key.
+    // coinTip is derived in actor.js; the append lives here, never in the
+    // data model. Built once, here, for every sheet that draws the stat
+    // block, so it relies on both callers setting context.generationEnabled
+    // FIRST, as abilityTips relies on saveRollOff.
+    const rolledAt = context.generationEnabled
+      ? " " + game.i18n.localize("CAIRN.RolledAtCreation")
+      : "";
+    context.hpTip = game.i18n.localize("CAIRN.HitProtectionTip") + rolledAt;
+    context.goldTip = (this.actor.system.coinTip ?? "") + rolledAt;
     // The current/max boxes say WHICH side is which, per stat (2026-09-01,
     // user ask — always on, not mode-gated): "Current Hit Protection",
     // "Maximum STR". Formatted text, not a bare key, because the stat name is
@@ -3243,14 +3253,16 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       return new URL(foundry.utils.getRoute(p), `${location.origin}/`).href;
     };
     // Enriched print fields are written into the print window via document.write
-    // (below), so each passes through cleanDescription first — the same innerHTML
-    // sink the live sheet guards (see cleanDescription in utils.js). The print
-    // window is the viewer's own browser: an injected on*/data-action in a
-    // player-owned description would otherwise execute there.
-    // No `secrets` here, on purpose: paper doesn't carry a Secret block.
-    const enrich = async (html) => (html
-      ? cleanDescription(await foundry.applications.ux.TextEditor.implementation.enrichHTML(html, { relativeTo: actor }))
-      : "");
+    // (below), so each goes through enrichForDisplay, which cleans after it
+    // enriches — the same innerHTML sink the live sheet guards (see
+    // cleanDescription in utils.js). The print window is the viewer's own
+    // browser: an injected on*/data-action in a player-owned description would
+    // otherwise execute there.
+    // `secrets: false`, on purpose: paper doesn't carry a Secret block. Said
+    // outright, because an @Embed'd journal page or table reads a missing
+    // `secrets` as its own owner test (core's `_embedTextPage` and
+    // `_buildEmbedHTML`), which would print the printer's own embedded ones.
+    const enrich = (html) => enrichForDisplay(html, { relativeTo: actor, secrets: false });
 
     // Read once for both inventory surfaces (main + connected sections).
     const printGrantTags = game.settings.get(SETTINGS_NS, "show-grant-tags-print");
@@ -3297,13 +3309,9 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       if (printGrantTags && it.system.grantLabelRaw && !isPage) notes.push(`[${it.system.grantLabelRaw}]`);
       if (it.system.isBulky) notes.push(`(${L("CAIRN.Bulky")})`);
       if ((it.system.quantity ?? 1) > 1) notes.push(`×${it.system.quantity}`);
-      // The OWNING actor's namespace, and Fatigue relabelled from the UI key —
-      // both matching the sheet (review #12: print hard-coded item.name, so a
-      // Spanish player's Fatigue printed "Fatigue" and a monster's statblock
-      // items would print English the moment their translation landed).
-      const name = it.name === FATIGUE_NAME
-        ? game.i18n.localize("CAIRN.Fatigue")
-        : t(nameNs, it.name);
+      // The name the sheet's row shows, under the OWNING actor's namespace
+      // (`itemRowName`, item.js, which keeps review #12's history).
+      const name = itemRowName(it, nameNs);
       // A spellbook row carries the same "Spellbook — " / "Spellscroll — "
       // prefix the inventory shows (user report 2026-08-08: the printed sheet
       // dropped it, so a book and its spell read as loose gear). THROUGH the
@@ -3384,7 +3392,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     const jobField = role === "hireling" ? sys.profession : role === "npc" ? sys.background : "";
     // The overlay NAMESPACE splits with the field: the sheet header shows a
     // hireling's Career through `npc.career` and an NPC's Background through
-    // `table.result` (_prepareContext, professionDisplay/backgroundDisplay),
+    // `table.result` (_prepareNpcContext, professionDisplay/backgroundDisplay),
     // and the printed line must ask the same one — all twelve careers are
     // translated under npc.career and none under table.result, so one lookup
     // for both printed "Blacksmith" under a sheet reading "Herrero"
@@ -6507,11 +6515,12 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     }
 
     // The submit half of the two display/value splits on free-text inputs
-    // (2026-08-02). Career and Kind SHOW a localized label (professionDisplay /
-    // kindDisplay in _prepareContext) but must STORE canonical English — career
-    // because randomCareer's repeat-exclusion and _preUpdate's day-rate autofill
-    // both match the stored string against npc-careers-2e.json, Kind because the
-    // stored value is the CONTAINER_CLASSES key that brings art and capacity.
+    // (2026-08-02). Career and Kind SHOW a localized label (professionDisplay
+    // and kindOptions' labels, in _prepareNpcContext) but must STORE canonical
+    // English — career because randomCareer's repeat-exclusion and _preUpdate's
+    // day-rate autofill both match the stored string against
+    // npc-careers-2e.json, Kind because the stored value is the
+    // CONTAINER_CLASSES key that brings art and capacity.
     // Both maps are identity in an English world (overlay null / label == key
     // already handled), so the submit is byte-identical there.
     // ANCHOR FIRST, reverse lookup only on a miss (2026-08-04 review). Career

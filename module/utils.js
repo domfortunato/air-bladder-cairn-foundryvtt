@@ -2263,6 +2263,46 @@ export const cleanDescription = (text) => {
 };
 
 /**
+ * A rich-text field's DISPLAY half: enriched, so an `@UUID` link renders as a
+ * link, then cleaned. The one display enricher for the actor and item sheets
+ * (a toggled editor's light-DOM half, the background line in the character
+ * sheet's header) and for the printed page.
+ *
+ * cleanDescription AFTER enrich: the enriched string reaches innerHTML via
+ * {{{ }}} (or document.write, on the printed page), and a player owns the
+ * browser that writes these fields, so an injected data-action/name/on* would
+ * otherwise ride the enriched output into the viewer's sheet. Enricher output
+ * (content-link/inline-roll) carries no data-action, so the strip is safe.
+ *
+ * `secrets` has NO default, and leaving it out throws. enrichHTML removes every
+ * unrevealed Secret block unless it's told otherwise (text-editor.mjs), so
+ * without it an owner's own Secret block vanished from the display half and
+ * showed only while the editor was open (review #36 S2). `secrets: isOwner` is
+ * core's rule for its own sheets (base-sheet.mjs), but whose owner test it is
+ * belongs to the caller: the background line asks the background item's, and
+ * the printed page passes false. So every caller says it, and one that forgets
+ * breaks the render instead of quietly hiding a note.
+ *
+ * Empty in, "" out: enrichHTML returns "" for anything without a length
+ * (text-editor.mjs) and cleanDescription returns "" for "". A gate that isn't
+ * plain emptiness (the background's stored-field test, the character
+ * Description's holdsProse) stays at its call site.
+ *
+ * @param {String} [html]
+ * @param {object} options
+ * @param {foundry.abstract.Document} options.relativeTo  the document the text belongs to, for relative links
+ * @param {Boolean} options.secrets  does this viewer see the text's Secret blocks
+ * @return {Promise<String>} sanitized HTML, safe to assign to innerHTML
+ */
+export const enrichForDisplay = async (html, { relativeTo, secrets } = {}) => {
+  if (secrets === undefined) {
+    throw new TypeError("enrichForDisplay: pass `secrets`, whether this viewer sees the text's Secret blocks");
+  }
+  return cleanDescription(await foundry.applications.ux.TextEditor.implementation.enrichHTML(
+    html, { relativeTo, secrets }));
+};
+
+/**
  * A description as a viewer may see it: with every unrevealed ProseMirror
  * Secret block (`<section class="secret">`) removed unless that viewer owns
  * the document. Core's rule, exactly — its sheets enrich with

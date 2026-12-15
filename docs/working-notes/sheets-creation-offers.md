@@ -279,10 +279,13 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   `stat-block.html`, `slots-line.html`, `compat-footer.html`). The stat block's
   differences are context, not copies: `showTraitSentence` (every person's),
   `system.showGold` (a companion has no purse), `statMax` (the character's 18
-  cap, absent on an npc), `holdShieldNoneKey`. The values only the character's
-  page 1 read (`maxLocked`, `hpTip`, `goldTip`, `abilityHints`) are built in the
-  npc branch by the character's rules; the rail tooltips are built for every
-  sheet at the end of `_prepareContext`.
+  cap, absent on an npc), the shield badge's reason while none is carried
+  (`shieldSwitch.tip`, through `_wording`, as the light's and the book's are).
+  `hpTip`, `goldTip` and `abilityHints` are built once, in
+  `_computeStatContext`, for both sheets (a thing gets them empty, and draws no
+  stat block); `maxLocked` stays per sheet (`_prepareCharacterContext`,
+  `_prepareNpcContext`), because CharGen's scope differs. The rail tooltips are
+  built for every sheet at the end of `_prepareContext`.
 - npc-sheet.html keeps every head control's class, name, id and data-action
   (Role, Career / Background / Kind, Faction, the connection line, Day Rate),
   inside `.cairn-identity`; `cairn-npc-sheet` still scopes those head lines. The
@@ -324,8 +327,8 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   questions, "Hold shield?" / "Hold light?", on "Shield in hand" / "Light in
   hand". The `shieldIcon` / `shieldHeldIcon` helpers and the `CAIRN.Hold…Ask`
   and `CAIRN.HoldLight` keys of that day are gone. Icon routes are built for
-  every sheet beside `holdShieldNoneKey` (in `_computeStatContext` now). Gates
-  `dev:sheet-rail` leg 25,
+  every sheet in `_computeStatContext`, with each badge's label and reason.
+  Gates `dev:sheet-rail` leg 25,
   `dev:shield` legs 3 and 6, `dev:sheet-layout`.
 - **The Equip round** (2026-11-21, user asks; supersedes the Hold wording
   above). The word is "Equip". The Armor box sits on a row of its own and the
@@ -392,11 +395,13 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
 - The Inventory hint's icon is a lightbulb (2026-11-21, user ask), and the
   row's broken-shield icon is centred on the 26px line (it sat 5.25px high;
   `dev:broken` leg 17).
-- Review #36, the sheets' share that isn't above: every `enrichHTML` on the
-  actor and item sheets passes `secrets: isOwner`, core's rule for its own
-  sheets, so a secret block shows only to an owner; a save rolled from a world
-  actor's sheet speaks as that actor; a locked or observer item sheet refuses
-  `editImage`.
+- Review #36, the sheets' share that isn't above: every display enrich on the
+  actor and item sheets goes through `enrichForDisplay` (utils.js), which
+  throws without a `secrets` value, and passes `secrets: isOwner`, core's rule
+  for its own sheets, so a secret block shows only to an owner (the
+  background line asks the background item's owner test; the printed page
+  passes false); a save rolled from a world actor's sheet speaks as that
+  actor; a locked or observer item sheet refuses `editImage`.
 
 ## Creation routes
 

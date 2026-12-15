@@ -2,7 +2,7 @@ import { resolveGearItem } from "../gear.js";
 import { previewBackground, duplicateBackgroundToWorld } from "../character-generator.js";
 import { t, itemNamespaces } from "../i18n-content.js";
 import { TRANSPORT_KINDS } from "../icons.js";
-import { bindEditorClickAwaySave, cleanDescription, formatCount, sourceLabel, nameEditorToggles, isBulky } from "../utils.js";
+import { bindEditorClickAwaySave, enrichForDisplay, formatCount, sourceLabel, nameEditorToggles, isBulky } from "../utils.js";
 import { pickArt } from "../art-picker.js";
 import { glogEnabled, grimoiresEnabled } from "../glog.js";
 import { confirmBroken } from "./item.js";
@@ -393,17 +393,13 @@ export class CairnItemSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
     context.nameDisplay = t(this.#nameNs, this.item.name);
     const descSrc = t(this.#descNs, this.item.system.description);
     // Every enriched field on this sheet reaches innerHTML via {{{ }}}, so it
-    // goes through cleanDescription first — the sheet-XSS sink (cleanDescription
-    // in utils.js): a player owns the browser that writes system.description, so
-    // an injected data-action/name/on* would otherwise ride the enriched output
-    // into the viewer's sheet. Baked into the local enrich so no field skips it;
-    // enricher output (content-link/inline-roll) carries no data-action, safe.
-    // `secrets: isOwner` is core's rule for its own sheets (base-sheet.mjs):
-    // without it an owner's Secret block showed only while the editor was open
-    // (review #36 S2).
-    const enrich = async (html) =>
-      cleanDescription(await foundry.applications.ux.TextEditor.implementation.enrichHTML(
-        html ?? "", { relativeTo: this.item, secrets: this.item.isOwner }));
+    // goes through `enrichForDisplay` (utils.js), which cleans after it
+    // enriches and won't run without `secrets`; its docblock keeps why (the
+    // sheet-XSS sink, review #36 S2). Baked into the local enrich so no field
+    // skips it. `secrets` is the item's own owner test, core's rule for its own
+    // sheets.
+    const enrich = (html) =>
+      enrichForDisplay(html, { relativeTo: this.item, secrets: this.item.isOwner });
     context.enrichedDescription = await enrich(descSrc);
     context.enrichedCriticalDamage = await enrich(this.item.system.criticalDamage);
     // Recharge rides the overlay like the description above (issue #22 put it

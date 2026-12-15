@@ -6,8 +6,9 @@
       _prepareBiographyContext): a character's, and a person npc's since
       2026-11-20; a monster or companion draws none. The Gold band follows
       system.showGold (a companion has no purse); statMax is the
-      character's 18 cap, absent on an npc (no cap); holdShieldNoneKey is
-      _wording's, so an npc reads "They don't have a shield to equip." --}}
+      character's 18 cap, absent on an npc (no cap); the badges' reasons
+      while none is carried go through _wording (_computeStatContext), so an
+      npc reads "They don't have a shield to equip." --}}
                 <div class="cairn-body">
                     <div class="cairn-left">
                         {{!-- The trait sentence, FIRST in the left column: under the
@@ -155,7 +156,7 @@
                                   slashed shield with none. No tooltip while live. Equipped,
                                   "+1 Armor" under the label in the light radius's face
                                   (2026-11-21, user ask). --}}
-                            <button type="button" class="shield-hold cairn-equip-badge" id="{{@root.idp}}-hold-shield" data-action="toggleHold" data-hold="shield" role="switch" aria-checked="{{#if shieldSwitch.held}}true{{else}}false{{/if}}"{{#if shieldSwitch.none}} data-tooltip="{{ localize holdShieldNoneKey }}"{{/if}}{{#if (or shieldSwitch.none (not @root.editable))}} disabled{{/if}}>
+                            <button type="button" class="shield-hold cairn-equip-badge" id="{{@root.idp}}-hold-shield" data-action="toggleHold" data-hold="shield" role="switch" aria-checked="{{#if shieldSwitch.held}}true{{else}}false{{/if}}"{{#if shieldSwitch.tip}} data-tooltip="{{shieldSwitch.tip}}"{{/if}}{{#if (or shieldSwitch.none (not @root.editable))}} disabled{{/if}}>
                                 <span class="shield-icon" style="--shield-icon: url('{{shieldSwitch.icon}}')" inert></span>
                                 <span class="shield-label">{{shieldSwitch.label}}</span>
                                 {{#if shieldSwitch.bonus}}<span class="shield-bonus">{{shieldSwitch.bonus}}</span>{{/if}}

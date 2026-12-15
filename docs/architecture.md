@@ -286,10 +286,12 @@ the hardest things here.
 ## The five places where "explain it" is a real test
 
 1. **`_prepareContext` in `actor/actor-sheet.js`** — the sheet's whole context
-   object, about 550 lines, re-run on *every* committed keystroke because
-   `submitOnChange` is on. That is why the pack-document cache exists near the
-   top of the same file: without it, every keystroke would re-read compendium
-   packs.
+   object, re-run on *every* committed keystroke because `submitOnChange` is
+   on. That is why the pack-document cache exists near the top of the same
+   file: without it, every keystroke would re-read compendium packs. About 310
+   lines of its own; it hands each sheet type's part to
+   `_prepareCharacterContext` or `_prepareNpcContext` (about 190 and 230
+   lines), which share `_computeStatContext` and `_prepareBiographyContext`.
 
 2. **`#fillPrintPage` in `actor/actor-sheet.js`** — about 365 lines that write
    a whole document into a browser window its caller opened. Self-contained, and
