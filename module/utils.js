@@ -460,7 +460,8 @@ const explodeKeptPoolDie = async (roll) => {
  * keep chose the shield's d4 on a 4-4, which then exploded and earned a
  * maneuver line though the weapon's die was not at its maximum. The total is
  * the same either way; only which member is kept moves. Any roll that is not
- * a lone pool comes back as it was. The ONE call the three damage sites make.
+ * a lone pool comes back as it was. Called by `postDamageCard` alone, the one
+ * poster the three player-character damage sites share.
  * @param {Roll} roll  an evaluated roll
  * @param {{explode: Boolean}} o
  * @returns {Promise<Roll>}
@@ -499,8 +500,9 @@ export const explosionCap = (faces) => Math.max(0, Math.floor(Number(faces) / 2)
 
 /**
  * What a damage roll BECOMES under the optional combat rules, and whether the
- * card may say a maneuver is possible — the ONE gate the three player-character damage
- * sites read (`actor-sheet.js` `#onRollDamage` and `#onImprovisedAttack`,
+ * card may say a maneuver is possible — the ONE gate, read by `postDamageCard`
+ * alone, which the three player-character damage sites post through
+ * (`actor-sheet.js` `_postWeaponDamage` and `_postImprovisedDamage`,
  * `macros.js` `rollItemMacro`). It was spelled three times, and the d6 floor
  * had to be removed from all three on the same afternoon; a gate written once
  * cannot drift.
@@ -525,9 +527,9 @@ export const explosionCap = (faces) => Math.max(0, Math.floor(Number(faces) / 2)
  * Called AFTER the quality substitution, so an ENHANCED roll (1d12) and an
  * IMPAIRED one (1d4) are each judged on the die they actually roll rather than
  * on the weapon's, and after the quality dialog, so its buttons advertise the
- * plain formula rather than `1d6x`. Tested at the call site because
- * `evaluateFormula` is handed `(formula, data)` and `getRollData()` carries no
- * document: the evaluator cannot know who rolled.
+ * plain formula rather than `1d6x`. Asked in `postDamageCard`, which is handed
+ * the rolling actor, because `evaluateFormula` is handed `(formula, data)` and
+ * `getRollData()` carries no document: the evaluator can't know who rolled.
  *
  * @param {String} base       the formula after the quality substitution
  * @param {Object} [o]
@@ -551,6 +553,120 @@ export const combatDamageFormula = (base, { pc = false } = {}) => {
     : maneuver ? judged.formula
     : base;
   return { formula, maneuver, explodeKept: exploding && !die && judged !== null };
+};
+
+/* -------------------------------------------- */
+/*  The damage card, posted once                */
+/* -------------------------------------------- */
+
+/** The damage card every damage roll posts. */
+const DAMAGE_CARD_TEMPLATE = "systems/air-bladder/templates/chat/dmg-roll-card.html";
+
+/**
+ * The damage card's attack line in this client's language: "Rolling damage
+ * with {weapon}", its panic twin, or, for an improvised attack with nothing
+ * typed, the pair that names the attack itself. "" when there's no weapon and
+ * the attack wasn't improvised, because then there's nothing to name.
+ *
+ * Whole-sentence keys, never fragments glued with `+`: word order isn't
+ * universal, and the translator couldn't move the weapon name or the
+ * parenthetical (the rule `_buildTraitSentence` follows too). The three PC
+ * damage sites (`_postWeaponDamage`, `_postImprovisedDamage` and
+ * `rollItemMacro`) build their card's line with it for `postDamageCard`, and
+ * `relabelWeaponLine` (cairn.js) rebuilds a stored card's line with it per
+ * viewer, so the words a card is posted with and the words each viewer reads
+ * come from one place.
+ * @param {Object} o
+ * @param {String} [o.weapon]     the weapon's display name, or what an
+ *   improvised attack was made with ("" for none)
+ * @param {Boolean} [o.panicked]  picks the "(Panic)" key
+ * @param {Boolean} [o.unarmed]   an improvised attack (`data-unarmed`)
+ * @return {String}
+ */
+export const damageLineText = ({ weapon = "", panicked = false, unarmed = false } = {}) => {
+  if (weapon) {
+    return game.i18n.format(panicked ? "CAIRN.RollingDmgWithWeaponPanic" : "CAIRN.RollingDmgWithWeapon", { weapon });
+  }
+  if (!unarmed) return "";
+  return game.i18n.localize(panicked ? "CAIRN.RollingDmgImprovisedPanic" : "CAIRN.RollingDmgImprovised");
+};
+
+/**
+ * The user's current Foundry targets as the damage card stores them
+ * (token ids joined by ";"), or null for none. Null draws no Apply button
+ * (the template's `isNotNull`), where "" would draw one with nobody on it.
+ * The inventory rows' rolls and the hotbar macro read them; the Attack window
+ * passes its own choice instead.
+ * @return {String|null}
+ */
+export const userTargetIds = () => {
+  const ids = Array.from(game.user.targets).map((tk) => tk.id);
+  return ids.length ? ids.join(";") : null;
+};
+
+/**
+ * Does a typed damage formula have to be refused? Empty, carrying an `@`
+ * reference, or one `Roll.validate` rejects, tested in that order. The `@`
+ * test comes before `Roll.validate` because the validator swaps every `@ref`
+ * for 1 and then says yes to a formula the evaluator would quietly gut (the
+ * whole story is at `rollWardenDamage`). The improvised attack and the
+ * Warden's Damage page both ask, and each warns for itself.
+ * @param {String} formula  already trimmed
+ * @return {Boolean}
+ */
+export const badDamageFormula = (formula) => !formula || formula.includes("@") || !Roll.validate(formula);
+
+/**
+ * Roll an actor's damage and post the damage card: the ONE poster behind the
+ * sheet's weapon roll (`_postWeaponDamage`, for the inventory row and the
+ * Attack window), its improvised attack (`_postImprovisedDamage`) and the
+ * hotbar macro (`rollItemMacro`). Each of those used to run the gate, the
+ * roll, the kept-pool settle, the template and `toMessage` itself.
+ *
+ * In order: `combatDamageFormula` on `base`, with `pc` true only for a
+ * character, so the optional combat rules stay player characters' alone;
+ * `evaluateFormula` with the actor's roll data; `settleKeptPool`; the card,
+ * rendered from the caller's fields plus `targets` and the gate's `maneuver`;
+ * then `toMessage`. The Warden's Damage page never comes here
+ * (`rollWardenDamage`): a trap has no actor, so it never reaches the gate.
+ *
+ * - `targetIds` goes on the card as given. Null means no Apply button and ""
+ *   would draw one with nobody on it, so nothing here turns one into the
+ *   other. A FUNCTION is called after the roll: the hotbar macro has always
+ *   read the user's targets then, and a roll can wait on the player (manual
+ *   dice open core's resolver and await it, dice/roll.mjs:330-333,
+ *   roll-resolver.mjs:86-91), who may retarget meanwhile.
+ * - `speaker` is called as the card posts, for the same reason: core's
+ *   `getSpeaker` reads which of the actor's tokens is controlled
+ *   (chat-message.mjs:229-233). Each caller keeps its own: the sheet's
+ *   `sheetSpeaker`, the macro's plain `getSpeaker`.
+ * - `toMessage` isn't awaited, as no caller ever awaited it: the promise
+ *   settles once the card is rendered and the post is on its way.
+ *
+ * @param {Object} o
+ * @param {Actor} o.actor   who rolls
+ * @param {String} o.base   the formula after the quality substitution
+ * @param {Object} o.card   the template's own fields: label, weapon, quality,
+ *   qualityKind, panic, and unarmed for an improvised attack
+ * @param {String|null|function(): (String|null)} o.targetIds
+ * @param {function(): Object} o.speaker  the ChatSpeakerData to post as
+ * @return {Promise<void>}
+ */
+export const postDamageCard = async ({ actor, base, card, targetIds, speaker }) => {
+  const { formula, maneuver, explodeKept } = combatDamageFormula(base, { pc: actor.type === "character" });
+  // A keep-highest pool keeps first, then its kept die explodes (2026-11-20).
+  let roll = await evaluateFormula(formula, actor.getRollData());
+  roll = await settleKeptPool(roll, { explode: explodeKept });
+  const flavor = await foundry.applications.handlebars.renderTemplate(DAMAGE_CARD_TEMPLATE, {
+    ...card,
+    targets: typeof targetIds === "function" ? targetIds() : targetIds,
+    // The ONE thing the render hook can't work out for itself: that this was a
+    // player character's attack and the maneuver option was on when the die was
+    // thrown. Die size and "did it roll its max" are both in the stored roll,
+    // so the hook reads those rather than trusting a datum for them.
+    maneuver,
+  });
+  roll.toMessage({ speaker: speaker(), flavor });
 };
 
 /* -------------------------------------------- */
@@ -653,6 +769,69 @@ export const shieldPoolFormula = (weaponFormula) => {
 export const IMPROVISED_FORMULA = "1d4";
 
 /**
+ * A labelled field: `.form-group` holding the label and a `.form-fields`
+ * around the control. The Improvised Attack dialog, the Attack window's
+ * target picker and improvised fields, and the Warden's Damage page
+ * (`buildForm`, warden-damage.js) all build this shape, and the caller places
+ * it. Classes and text only, both of which survive DialogV2 serializing the
+ * content to innerHTML (dialog.mjs:187-190); the control's own attributes are
+ * the caller's to SET.
+ * @param {String} labelKey
+ * @param {HTMLElement} control
+ * @return {HTMLDivElement}
+ */
+export const formGroup = (labelKey, control) => {
+  const wrap = document.createElement("div");
+  wrap.className = "form-group";
+  const label = document.createElement("label");
+  label.textContent = game.i18n.localize(labelKey);
+  const fields = document.createElement("div");
+  fields.className = "form-fields";
+  fields.append(control);
+  wrap.append(label, fields);
+  return wrap;
+};
+
+/**
+ * An improvised attack's two fields, appended to `container`: what it's made
+ * with (empty, with a placeholder) and its damage formula (starting at
+ * `IMPROVISED_FORMULA`), then, for a panicked character, the note saying the
+ * typed formula will be overridden. The Improvised Attack dialog and the
+ * Attack window both ask this, and they ask it with the same markup.
+ *
+ * Every value is SET with `setAttribute`: the content is serialized to
+ * innerHTML, and `input.value = x` never reaches the markup, so the field
+ * would arrive empty.
+ * @param {HTMLElement} container
+ * @param {Object} [o]
+ * @param {Boolean} [o.panicked]
+ */
+export const improvisedFields = (container, { panicked = false } = {}) => {
+  const description = document.createElement("input");
+  description.setAttribute("type", "text");
+  description.setAttribute("name", "description");
+  description.setAttribute("placeholder", game.i18n.localize("CAIRN.Improvised.WithPlaceholder"));
+  container.append(formGroup("CAIRN.Improvised.With", description));
+
+  // ALWAYS, panicked or not. The override is announced beneath the field rather
+  // than enforced by removing it: a greyed or absent field cannot show what the
+  // panic rule is replacing, and the value typed into it is still the player's
+  // answer for the next attack they make.
+  const formula = document.createElement("input");
+  formula.setAttribute("type", "text");
+  formula.setAttribute("name", "formula");
+  formula.setAttribute("value", IMPROVISED_FORMULA);
+  container.append(formGroup("CAIRN.Damage", formula));
+
+  if (panicked) {
+    const note = document.createElement("p");
+    note.className = "cairn-improvised-panic";
+    note.textContent = game.i18n.format("CAIRN.Improvised.PanicNote", { formula: IMPROVISED_FORMULA });
+    container.append(note);
+  }
+};
+
+/**
  * Ask what an improvised attack is made with and what it rolls.
  *
  * TWO FIELDS AND TWO BUTTONS (user ruling 2026-10-02, reversing the three-question
@@ -682,9 +861,10 @@ export const IMPROVISED_FORMULA = "1d4";
  * die would advertise one the roll may not use. That is the trap the deleted
  * `relabelQualityButtons` existed to paper over.
  *
- * NOTHING IS VALIDATED HERE. The caller checks the formula the way
- * `rollWardenDamage` does, because the same three rules apply (no empty, no `@`,
- * and `Roll.validate` last since it lies about `@` references).
+ * NOTHING IS VALIDATED HERE. The caller checks the formula with
+ * `badDamageFormula`, as `rollWardenDamage` does, because the same three rules
+ * apply (no empty, no `@`, and `Roll.validate` last since it lies about `@`
+ * references).
  *
  * @param {Object} [opts]
  * @param {Boolean} [opts.panicked]  panic replaces the typed formula with 1d4
@@ -699,40 +879,9 @@ export const askImprovisedAttack = async ({ panicked = false, windowId = undefin
   inner.className = "cairn-improvised";
   content.append(inner);
 
-  const group = (labelKey, control) => {
-    const wrap = document.createElement("div");
-    wrap.className = "form-group";
-    const label = document.createElement("label");
-    label.textContent = game.i18n.localize(labelKey);
-    const fields = document.createElement("div");
-    fields.className = "form-fields";
-    fields.append(control);
-    wrap.append(label, fields);
-    inner.append(wrap);
-  };
-
-  const description = document.createElement("input");
-  description.setAttribute("type", "text");
-  description.setAttribute("name", "description");
-  description.setAttribute("placeholder", game.i18n.localize("CAIRN.Improvised.WithPlaceholder"));
-  group("CAIRN.Improvised.With", description);
-
-  // ALWAYS, panicked or not. The override is announced beneath the field rather
-  // than enforced by removing it: a greyed or absent field cannot show what the
-  // panic rule is replacing, and the value typed into it is still the player's
-  // answer for the next attack they make.
-  const formula = document.createElement("input");
-  formula.setAttribute("type", "text");
-  formula.setAttribute("name", "formula");
-  formula.setAttribute("value", IMPROVISED_FORMULA);
-  group("CAIRN.Damage", formula);
-
-  if (panicked) {
-    const note = document.createElement("p");
-    note.className = "cairn-improvised-panic";
-    note.textContent = game.i18n.format("CAIRN.Improvised.PanicNote", { formula: IMPROVISED_FORMULA });
-    inner.append(note);
-  }
+  // The two fields and, when panicked, the note (`improvisedFields`, the
+  // Attack window's too).
+  improvisedFields(inner, { panicked });
 
   // `button.form` is the dialog's form, so the fields are read at CLICK time
   // rather than captured when the content was built.
@@ -801,15 +950,19 @@ const lastAttackWeapon = new Map();
  *
  *   - WHO: the tokens this user may be told about on the viewed scene
  *     (`nameableTokens`, the one concealment test), the attacker's own left
- *     out, in the target picker's two groups. The user's one current target
- *     comes preselected; several make a "current targets" choice of their own.
+ *     out, in the target picker's two groups (`groupByParty`, the split
+ *     `damageTargetGroups` makes, over this window's own scene-ordered list).
+ *     The user's one current target comes preselected; several make a
+ *     "current targets" choice of their own, naming them in scene order.
  *     "No one in particular" rolls a card with no target, as an untargeted
  *     damage click always has.
  *   - WITH WHAT: the equipped items that roll damage (the rows that carry a
  *     damage die in the inventory), then the improvised attack with its two
- *     fields, the description and the formula, exactly as its own dialog asks.
- *   - HOW: the quality dialog's three buttons (Standard (die) / Impaired 1d4 /
- *     Enhanced 1d12), Standard relabelled with the chosen weapon's die. An
+ *     fields, the description and the formula, exactly as its own dialog asks
+ *     (`improvisedFields`, the one builder for both).
+ *   - HOW: the quality dialog's three buttons (`qualityButtons`: Standard
+ *     (die) / Impaired 1d4 / Enhanced 1d12), each given a callback here that
+ *     reads the form, and Standard relabelled with the chosen weapon's die. An
  *     improvised attack keeps the 2026-10-02 ruling, reaffirmed 2026-11-19: no
  *     quality, the typed die is the quality, so its choice swaps the three for
  *     its own Roll Damage. PANIC imposes impaired (ruling 2026-08-07): only
@@ -858,9 +1011,6 @@ export const askAttack = async ({ actor, weapons, panicked = false, windowId = u
   };
 
   // Who.
-  const who = el("div", "form-group");
-  who.append(el("label", "", L("CAIRN.AttackDialog.Target")));
-  const fields = el("div", "form-fields");
   const select = el("select");
   select.setAttribute("name", "target");
   const option = (value, text, selected = false) => {
@@ -869,23 +1019,22 @@ export const askAttack = async ({ actor, weapons, panicked = false, windowId = u
     if (selected) o.setAttribute("selected", "");
     return o;
   };
+  // Named from `listed`, so in scene order, not the groups' order below.
   if (current.length > 1) {
     const names = listed.filter((t) => current.includes(t.id)).map((t) => t.name).join(", ");
     select.append(option("current", game.i18n.format("CAIRN.AttackDialog.Current", { names }), true));
   }
   select.append(option("", L("CAIRN.AttackDialog.NoTarget")));
-  const isPC = (id) => scene?.tokens?.get(id)?.actor?.type === "character";
-  for (const [key, pcs] of [["CAIRN.DamageTargets.Foes", false], ["CAIRN.DamageTargets.Party", true]]) {
-    const entries = listed.filter((t) => isPC(t.id) === pcs);
+  // The picker's split (`groupByParty`); the preselection is this window's own.
+  const { foes, pcs } = groupByParty(listed, scene);
+  for (const [key, entries] of [["CAIRN.DamageTargets.Foes", foes], ["CAIRN.DamageTargets.Party", pcs]]) {
     if (!entries.length) continue;
     const group = el("optgroup");
     group.setAttribute("label", L(key));
     for (const t of entries) group.append(option(t.id, t.name, current.length === 1 && current[0] === t.id));
     select.append(group);
   }
-  fields.append(select);
-  who.append(fields);
-  inner.append(who);
+  inner.append(formGroup("CAIRN.AttackDialog.Target", select));
 
   // With what.
   // A held shield under "Shields are d4 weapons" attacks with its derived d4
@@ -931,22 +1080,7 @@ export const askAttack = async ({ actor, weapons, panicked = false, windowId = u
   }
   // The improvised attack's own two fields, shown while it is the choice.
   const impro = el("div", "cairn-attack-improvised");
-  const field = (labelKey, name, value = "", placeholder = "") => {
-    const g = el("div", "form-group");
-    g.append(el("label", "", L(labelKey)));
-    const f = el("div", "form-fields");
-    const input = el("input");
-    input.setAttribute("type", "text");
-    input.setAttribute("name", name);
-    if (value) input.setAttribute("value", value);
-    if (placeholder) input.setAttribute("placeholder", L(placeholder));
-    f.append(input);
-    g.append(f);
-    impro.append(g);
-  };
-  field("CAIRN.Improvised.With", "description", "", "CAIRN.Improvised.WithPlaceholder");
-  field("CAIRN.Damage", "formula", IMPROVISED_FORMULA);
-  if (panicked) impro.append(el("p", "cairn-improvised-panic", game.i18n.format("CAIRN.Improvised.PanicNote", { formula: IMPROVISED_FORMULA })));
+  improvisedFields(impro, { panicked });
   set.append(impro);
   inner.append(set);
   // "Hands full" (2026-11-20): why the list is short, as the panic note says
@@ -1042,13 +1176,8 @@ export const askAttack = async ({ actor, weapons, panicked = false, windowId = u
       sync();
     },
     buttons: [
-      { action: "standard", label: game.i18n.format("CAIRN.DamageQuality.Standard", { formula: all[0].formula || IMPROVISED_FORMULA }),
-        icon: dieIcon(all[0].formula || IMPROVISED_FORMULA), default: true, class: "cairn-quality-default",
-        tooltip: "CAIRN.DamageQuality.DefaultTip", callback: read("standard") },
-      { action: "impaired", label: game.i18n.format("CAIRN.DamageQuality.Impaired", { formula: IMPAIRED_FORMULA }),
-        icon: dieIcon(IMPAIRED_FORMULA), callback: read("impaired") },
-      { action: "enhanced", label: game.i18n.format("CAIRN.DamageQuality.Enhanced", { formula: ENHANCED_FORMULA }),
-        icon: dieIcon(ENHANCED_FORMULA), callback: read("enhanced") },
+      // The quality dialog's three, each reading the form for its own quality.
+      ...qualityButtons(all[0].formula || IMPROVISED_FORMULA).map((b) => ({ ...b, callback: read(b.action) })),
       { action: "roll", label: L("CAIRN.Improvised.Roll"), icon: "fa-solid fa-hand-fist", callback: read(null) },
       // Cancel (2026-11-20, user ask): LAST, so implicit submission (Enter
       // presses the first submit on offer) never reaches it. It resolves null,
@@ -1611,11 +1740,47 @@ export const damageDiceIcons = (formula) => {
 };
 
 /**
+ * The quality dialog's three buttons: Standard with the weapon's own die,
+ * Impaired 1d4 and Enhanced 1d12, each wearing its die's glyph (`dieIcon`),
+ * Standard first and the default (the ORDER note at `askDamageQuality`).
+ * `askDamageQuality` hands them to DialogV2 as they are, and the Attack window
+ * (`askAttack`) adds a callback to each that reads its form. So NONE is given
+ * a callback here: the quality dialog's buttons must resolve to their action
+ * string (the trap is spelled out at `askDamageQuality`). Fresh objects on
+ * every call.
+ * @param {String} standardFormula  the weapon's die, shown on the first button
+ * @return {Object[]}  DialogV2 button configs, in order
+ */
+export const qualityButtons = (standardFormula) => {
+  const opt = (action, key, formula) => ({
+    action,
+    label: game.i18n.format(key, { formula }),
+    icon: dieIcon(formula),
+  });
+  return [
+    {
+      ...opt("standard", "CAIRN.DamageQuality.Standard", standardFormula),
+      // Enter rolls the ordinary roll, which is most of them. But `default:
+      // true` emits ONLY `autofocus` (dialog.mjs:242) — no class, no attribute
+      // of its own — and core ships no `button[autofocus]` rule, so which
+      // button Enter presses is invisible unless we say so. The class is that
+      // cue for a sighted reader; `tooltip` is the same fact for a screen
+      // reader, since it lands in `aria-label` (dialog.mjs:239-241).
+      default: true,
+      class: "cairn-quality-default",
+      tooltip: "CAIRN.DamageQuality.DefaultTip",
+    },
+    opt("impaired", "CAIRN.DamageQuality.Impaired", IMPAIRED_FORMULA),
+    opt("enhanced", "CAIRN.DamageQuality.Enhanced", ENHANCED_FORMULA),
+  ];
+};
+
+/**
  * Ask whether this damage roll is impaired, standard or enhanced.
  *
  * ONE helper, called by both producers — the sheet's damage control and
- * `macros.js`, which builds the same card independently. The panic substitution
- * was written twice and drifted; this is not repeating that.
+ * `macros.js`, both posting the card through `postDamageCard`. The panic
+ * substitution was written twice and drifted; this is not repeating that.
  *
  * The FIRST button shows the WEAPON's own die, so a d6 weapon offers d6 / d4 /
  * d12 and the player sees what they are choosing rather than three words. Each
@@ -1627,7 +1792,8 @@ export const damageDiceIcons = (formula) => {
  * is the kind of drift a translator has no way to resolve.
  *
  * DialogV2 notes, all three of which this repo has paid for:
- *   - Buttons carry `action` and NO callback. `DialogV2` resolves a button to
+ *   - Buttons carry `action` and NO callback (`qualityButtons` makes them
+ *     bare). `DialogV2` resolves a button to
  *     `(await callback(...)) ?? button.action` (dialog.mjs:273), so a callback
  *     returning null is indistinguishable from no callback at all. Having none
  *     means the resolved value is exactly the action string, with no trap to
@@ -1637,8 +1803,8 @@ export const damageDiceIcons = (formula) => {
  *     choices ARE the dialog's buttons.
  *   - `rejectClose: false`, so dismissing resolves rather than throwing.
  *   - `icon`, `class` and `tooltip` are all supported per button
- *     (dialog.mjs:227-246), so the decoration below needs no custom markup and
- *     stays clear of `content` entirely.
+ *     (dialog.mjs:227-246), so the decoration in `qualityButtons` needs no
+ *     custom markup and stays clear of `content` entirely.
  *
  * ORDER: STANDARD, impaired, enhanced (user ruling 2026-08-07), superseding the
  * first cut's "impaired → standard → enhanced is the scale the rule is described
@@ -1657,11 +1823,6 @@ export const damageDiceIcons = (formula) => {
  *   a dismissal must roll NOTHING — a ✕ is an instruction, not a default.
  */
 export const askDamageQuality = async (standardFormula, weaponName = "", { windowId } = {}) => {
-  const opt = (action, key, formula) => ({
-    action,
-    label: game.i18n.format(key, { formula }),
-    icon: dieIcon(formula),
-  });
   const chosen = await foundry.applications.api.DialogV2.wait({
     // The launching sheet's own window when it is popped out (review #34
     // finding 1; the reasoning is at `confirmYesNo`).
@@ -1680,22 +1841,7 @@ export const askDamageQuality = async (standardFormula, weaponName = "", { windo
         : game.i18n.localize("CAIRN.DamageQuality.Title"),
     },
     content: `<p>${game.i18n.localize("CAIRN.DamageQuality.Prompt")}</p>`,
-    buttons: [
-      {
-        ...opt("standard", "CAIRN.DamageQuality.Standard", standardFormula),
-        // Enter rolls the ordinary roll, which is most of them. But `default:
-        // true` emits ONLY `autofocus` (dialog.mjs:242) — no class, no attribute
-        // of its own — and core ships no `button[autofocus]` rule, so which
-        // button Enter presses is invisible unless we say so. The class is that
-        // cue for a sighted reader; `tooltip` is the same fact for a screen
-        // reader, since it lands in `aria-label` (dialog.mjs:239-241).
-        default: true,
-        class: "cairn-quality-default",
-        tooltip: "CAIRN.DamageQuality.DefaultTip",
-      },
-      opt("impaired", "CAIRN.DamageQuality.Impaired", IMPAIRED_FORMULA),
-      opt("enhanced", "CAIRN.DamageQuality.Enhanced", ENHANCED_FORMULA),
-    ],
+    buttons: qualityButtons(standardFormula),
     rejectClose: false,
   });
   return chosen ?? null;
@@ -1946,28 +2092,48 @@ export const warnNotEditable = (doc, displayName) => {
 };
 
 /**
- * The tokens on `scene` damage may be applied to, in the target picker's two
- * groups: creatures first (monsters and NPCs, the common case), then the
- * player characters. ONE builder for both lists that offer it (2026-11-21):
- * the splat's picker (`askDamageTargets`) and the Dashboard's Damage page, so
- * the two can never disagree about who is offered or in what order.
- *
- * Concealment is `nameableTokens`, the one test. NOTHING is read from the
- * canvas — neither the selection nor `game.user.targets` — and nothing here
- * proposes anybody (the 2026-08-07 ruling; see `askDamageTargets`).
- * @param {Scene} [scene]
+ * Split listed tokens into the target picker's two groups: creatures
+ * (monsters and NPCs, anything whose token's actor isn't a character), then
+ * the player characters, each keeping the order it was listed in. The one
+ * split for every list that offers targets: `damageTargetGroups` below, and
+ * the Attack window (`askAttack`), which splits its own list.
+ * @param {{id: string, name: string}[]} listed  token entries, as
+ *   `nameableTokens` returns them
+ * @param {Scene} [scene]  the scene the tokens are on
  * @return {{foes: {id: string, name: string}[], pcs: {id: string, name: string}[]}}
  */
-export const damageTargetGroups = (scene) => {
-  const listed = nameableTokens((scene?.tokens?.contents ?? []).map((tk) => tk.id), scene);
+export const groupByParty = (listed, scene) => {
   const foes = [];
   const pcs = [];
   for (const entry of listed) {
-    const isPC = scene.tokens.get(entry.id)?.actor?.type === "character";
+    const isPC = scene?.tokens?.get(entry.id)?.actor?.type === "character";
     (isPC ? pcs : foes).push(entry);
   }
   return { foes, pcs };
 };
+
+/**
+ * The tokens on `scene` damage may be applied to, in the target picker's two
+ * groups (`groupByParty`): creatures first (monsters and NPCs, the common
+ * case), then the player characters. ONE builder for both lists that offer it
+ * (2026-11-21): the splat's picker (`askDamageTargets`) and the Dashboard's
+ * Damage page, so the two can never disagree about who is offered or in what
+ * order.
+ *
+ * Concealment is `nameableTokens`, the one test. NOTHING is read from the
+ * canvas — neither the selection nor `game.user.targets` — and nothing here
+ * proposes anybody (the 2026-08-07 ruling; see `askDamageTargets`).
+ *
+ * The Attack window shares the split but not this list: it lists the viewed
+ * scene's tokens without the attacker's own, names several current targets in
+ * scene order, and preselects the user's current target in its own code
+ * (`askAttack`). That's a deliberate difference, recorded there; the ruling
+ * above covers this list and the picker.
+ * @param {Scene} [scene]
+ * @return {{foes: {id: string, name: string}[], pcs: {id: string, name: string}[]}}
+ */
+export const damageTargetGroups = (scene) =>
+  groupByParty(nameableTokens((scene?.tokens?.contents ?? []).map((tk) => tk.id), scene), scene);
 
 /**
  * Append the target rows to `content`: a heading per non-empty group, then a

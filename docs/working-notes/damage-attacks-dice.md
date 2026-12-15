@@ -27,6 +27,10 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   only the page's OWN ticks are carried across its redraw, and only while it's
   the same scene: a duplicated scene keeps its tokens' ids, review #37). Ticks
   clear after a roll that applied (user ruling). Gate `dev:hazard` legs 6, 7.
+  The Attack window (`askAttack`) shares the split (`groupByParty`) but not the
+  list: its own is in scene order without the attacker's tokens, names several
+  current targets in that order, and preselects the user's one current target
+  in its own code, on purpose. Gate `dev:attack`.
 - Damage to an ability (`Damage.applyToTarget`'s `pool` branch, the Warden's
   hazards) floors the rolled amount at 0: the Warden's formula may subtract
   ("1d4-2"), and a negative roll used to raise the score (review #36).
@@ -60,7 +64,8 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
 - **Optional combat rules** (Hacks submenu): `exploding-damage-dice`,
   `fatigue-for-critical-damage`, `maneuver-on-max-damage`. Off by default, never
   greyed, read at roll time, **PCs only** (`type === "character"`). Read through
-  `combatOption(key)`; the three PC damage sites call `combatDamageFormula`; guide
+  `combatOption(key)`; the three PC damage sites post through `postDamageCard`
+  (utils.js), which calls `combatDamageFormula`; guide
   `docs/optional-combat-rules.md`; gate `dev:combat-options`.
   - **`2d6kx` is right, `2d6xk` is the trap** — modifiers apply in written order.
   - **Explosion cap = half the faces less one**, written `x{cap}={faces}`
@@ -73,7 +78,7 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
     2026-11-20, revising that morning's explode-each-then-keep): rolled unexploded,
     then `explodeKeptPoolDie` marks the kept die's maximum `exploded` and adds its
     capped chain (`{a,b}kh + 1dFx…`); `combatDamageFormula`'s `explodeKept` tells
-    the three call sites, which all call `settleKeptPool` (review #35): on a TIE the
+    `postDamageCard`, which calls `settleKeptPool` (review #35): on a TIE the
     FIRST member, the weapon's die, is kept (user ruling 2026-11-20), then the kept
     die explodes. Every die of a summed kept member at its maximum explodes, sharing
     one cap (`{2d6,1d4}kh`, as `2d6x2` unshielded). `shieldPoolFormula` puts a
@@ -85,8 +90,14 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   - **A `+` pool is judged only while `use-cairn-dice-notation` is on**
     (`judgedDie` returns null otherwise). `judgedDie` is the one recogniser, no
     size floor: every die explodes, impaired and enhanced included.
-  - Gate at the call site (`#onRollDamage`, `rollItemMacro`, improvised row);
-    `warden-damage.js` is not one. Transform runs after `damageFormulaFor`.
+  - One poster, one gate: `postDamageCard` (utils.js) is handed the rolling
+    actor and asks `combatDamageFormula` with `pc` = a character, because the
+    evaluator can't know who rolled. The three PC damage sites call it
+    (`_postWeaponDamage` for the inventory row and the Attack window,
+    `_postImprovisedDamage`, `rollItemMacro`), each with its own card fields
+    and speaker; `warden-damage.js` never does. Transform runs after
+    `damageFormulaFor`. The card's line is `damageLineText`, which
+    `relabelWeaponLine` rebuilds per viewer from the card's data attributes.
   - Explosions announced by `nameExplodedDice` reading the message (one line per
     explosion); maximum adds one line via `nameManeuverAvailable` — damage always
     stands, melee AND ranged, `isContentVisible` first, `[data-maneuver]` trigger,

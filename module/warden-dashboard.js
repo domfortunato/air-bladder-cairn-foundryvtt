@@ -400,9 +400,11 @@ const postTableDraw = async (name, messageMode) => {
       // (roll-table.mjs:54-61) and `mergeObject` recurses, so supplying
       // `alias` alone left `scene`, `token` and `actor` naming WHATEVER TOKEN
       // THE WARDEN HAD SELECTED on the canvas. Two things then read them:
-      // `localizeSpeakerName` resolves the token and rewrites the card header
-      // to its name (its token branch has no name guard, unlike its actor
-      // branch), and core enriches the description with
+      // cairn.js's `renderChatMessageHTML` hook resolves the token and hands
+      // it to `localizeSpeakerName` for the card header (which rewrote the
+      // header to the token's name until review #34 finding 242; the token
+      // now answers only while the alias is its own name, as the actor always
+      // did), and core enriches the description with
       // `secrets: speakerActor?.isOwner`. A table is nobody's token.
       speaker: { scene: null, actor: null, token: null, alias: label },
       // AND THE FLAVOR, for the same reason the alias is overridden at all.

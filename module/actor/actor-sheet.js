@@ -2,7 +2,7 @@ import { dieIconOrGeneric } from "../utils.js";
 import { drawBond, bondRecordFrom, withGrantSource, bondEntitlement, bondsEnabled, backgroundDescriptionText, resolveRefs, replaceGrantedContainers, promptBackground, changeBackground, promptFailedCareer, rollFailedCareerName, buildFailedCareerItem, getPortraitManifest, pairedTokenFor, randomPortraitInSameFolder, portraitCategoryFor, regenerateNpc, regenerateHireling, rerollNpcBackground, rerollHirelingCareer, rerollNpcName, rerollNpcFaction, promptHirelingCareer, promptNpcBackground, promptNpcFaction, promptPickOmen, promptPickBond, promptPickQuestionOption, promptPickName, rollCharacterName, findOmensTable, rollAge, rollTextItems, effectiveAgeFormula, effectivePcAbilityFormula, effectivePcGoldFormula, effectivePcHpFormula, rollPcHitProtection, resolveActorBackground, redealBackgroundGear, redealBarebonesKit, rerollAllBonds, reorderInventory, postGenerationRolls, isHandBuilt, clearHandBuilt, isBackgroundDisabled, equipIfArms, failedCareerActive, FLAG_SCOPE } from "../character-generator.js";
 import { promptMonsterTier, regenerateMonster } from "../monster-generator.js";
 import { openMarketplace, TRANSPORTS_CATEGORY } from "../marketplace.js";
-import { evaluateFormula, cairnSavePasses, cleanDescription, enrichForDisplay, concealSecrets, holdsProse, bindEditorClickAwaySave, formatCount, sourceLabel, askDamageQuality, damageFormulaFor, damageQualityLabel, damageQualityKind, d20CardBody, d20CardFlavor, D20_CARD_ABILITIES, combatOption, combatDamageFormula, settleKeptPool, askImprovisedAttack, askAttack, IMPROVISED_FORMULA, IMPROVISED_ID, nameEditorToggles,
+import { evaluateFormula, cairnSavePasses, cleanDescription, enrichForDisplay, concealSecrets, holdsProse, bindEditorClickAwaySave, formatCount, sourceLabel, askDamageQuality, damageFormulaFor, damageQualityLabel, damageQualityKind, d20CardBody, d20CardFlavor, D20_CARD_ABILITIES, combatOption, damageLineText, userTargetIds, badDamageFormula, postDamageCard, askImprovisedAttack, askAttack, IMPROVISED_FORMULA, IMPROVISED_ID, nameEditorToggles,
   attackFormula, shieldDamage, isShield, handsFullHack, shieldWeaponHack, isTwoHanded, shieldPoolFormula, askWhichHeld, confirmYesNo,
   bindEmptyEditorClick, warnNotEditable, handOverData } from "../utils.js";
 import { lightIcon, lightRadiusText, LIGHT_ICON_NEUTRAL, bookIcon, BOOK_ICON_NEUTRAL } from "../light-sources.js";
@@ -370,16 +370,6 @@ const owned = (fn) => function (event, target) {
     return undefined;
   }
   return fn.call(this, event, target);
-};
-
-/**
- * The user's current Foundry targets as the damage card stores them
- * (token ids joined by ";"), or null for none. The inventory rows' rolls read
- * them; the Attack window passes its own choice instead.
- */
-const userTargetIds = () => {
-  const ids = Array.from(game.user.targets).map((tk) => tk.id);
-  return ids.length ? ids.join(";") : null;
 };
 
 /**
@@ -5033,7 +5023,9 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   /**
    * Roll a weapon's damage at the chosen quality and post the damage card: the
    * inventory row's die and the Attack window both end here (2026-11-19), so
-   * the card one attack makes is the card the other makes.
+   * the card one attack makes is the card the other makes. This builds the
+   * card's fields; `postDamageCard` (utils.js) rolls and posts, as it does for
+   * the improvised attack and the hotbar macro.
    * @param {Object} o
    * @param {String} o.formula   the weapon's own damage formula
    * @param {String} o.weapon    its display name ("" for none)
@@ -5042,33 +5034,18 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    * @param {String|null} o.targetIds  token ids joined by ";", or null
    */
   async _postWeaponDamage({ formula: weaponFormula, weapon, quality, panicked, targetIds }) {
-    // THE OPTIONAL COMBAT RULES, through the ONE gate (`combatDamageFormula`,
-    // utils.js): a player character's die explodes at roll time when that
-    // option is on, and the card is marked for the maneuver line when that one
-    // is. Called AFTER the quality substitution and after the dialog, for the
-    // reasons its docblock states. NO DIE-SIZE FLOOR since 2026-10-03 (user
-    // ruling): an impaired 1d4 is judged like any other die. Melee and ranged
-    // are the same to both since the night of 2026-10-03.
-    const base = damageFormulaFor(quality, weaponFormula);
-    const { formula, maneuver: mayManeuver, explodeKept } = combatDamageFormula(base, {
-      pc: this.actor.type === "character",
-    });
-
-    // A keep-highest pool keeps first, then its kept die explodes (2026-11-20).
-    let roll = await evaluateFormula(formula, this.actor.getRollData());
-    roll = await settleKeptPool(roll, { explode: explodeKept });
-    // Two whole-sentence keys, not fragments glued with `+`: word order is not
-    // universal, and the translator could not move the weapon name or the
-    // parenthetical. Same rule as _buildTraitSentence and _prepareConnectionLabel.
-    const label = weapon
-      ? game.i18n.format(panicked ? "CAIRN.RollingDmgWithWeaponPanic" : "CAIRN.RollingDmgWithWeapon",
-        { weapon })
-      : "";
-
-    const flavor = await foundry.applications.handlebars.renderTemplate(
-      "systems/air-bladder/templates/chat/dmg-roll-card.html",
-      {
-        label, targets: targetIds,
+    // THE OPTIONAL COMBAT RULES go through the ONE gate (`combatDamageFormula`,
+    // which `postDamageCard` asks): a player character's die explodes at roll
+    // time when that option is on, and the card is marked for the maneuver line
+    // when that one is. Asked AFTER the quality substitution here and after the
+    // dialog, for the reasons its docblock states. NO DIE-SIZE FLOOR since
+    // 2026-10-03 (user ruling): an impaired 1d4 is judged like any other die.
+    // Melee and ranged are the same to both since the night of 2026-10-03.
+    await postDamageCard({
+      actor: this.actor,
+      base: damageFormulaFor(quality, weaponFormula),
+      card: {
+        label: damageLineText({ weapon, panicked }),
         // The weapon travels as a datum too — the attack line rebuilds the
         // sentence at render and cannot read it back out of localized prose.
         weapon,
@@ -5080,14 +5057,10 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         // Which of the two whole-sentence weapon keys was used, so the hook can
         // rebuild the line for a card that never got a target.
         panic: panicked,
-        // The ONE thing the render hook cannot work out for itself: that this was
-        // a player character's attack and the maneuver option was on when the die
-        // was thrown. Die size and "did it roll its max" are both in the stored
-        // roll, so the hook reads those rather than trusting a datum for them.
-        maneuver: mayManeuver,
-      }
-    );
-    roll.toMessage({ speaker: sheetSpeaker(this.actor), flavor });
+      },
+      targetIds,
+      speaker: () => sheetSpeaker(this.actor),
+    });
   }
 
   /* -------------------------------------------- */
@@ -5592,7 +5565,8 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    * this is the refusal behind it.
    *
    * THE OPTIONAL COMBAT RULES FALL OUT WITH NO NEW RULES: `_postImprovisedDamage`
-   * asks `combatDamageFormula` exactly as a weapon's `_postWeaponDamage` does.
+   * posts through `postDamageCard`, which asks `combatDamageFormula`, exactly
+   * as a weapon's `_postWeaponDamage` does.
    *
    * @this {CairnActorSheet}
    */
@@ -5625,9 +5599,10 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
    */
   async _postImprovisedDamage({ description, formula: typed, panicked, targetIds }) {
 
-    // The same three rules, in the same order, as the Warden's Damage field.
-    // The `@` guard comes FIRST because `Roll.validate` stubs every `@ref` to 1
-    // and then says yes to a formula the evaluator would silently gut.
+    // The same three rules, in the same order, as the Warden's Damage field:
+    // `badDamageFormula`, whose `@` test comes FIRST because `Roll.validate`
+    // stubs every `@ref` to 1 and then says yes to a formula the evaluator
+    // would silently gut.
 
     // PANIC OVERRIDES WHATEVER WAS TYPED, and it is overridden HERE rather than
     // in the dialog: this is the one place that decides what gets rolled, and it
@@ -5641,22 +5616,11 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // case the dialog's note had just promised could not fail. What is validated
     // is what will be rolled.
     const base = panicked ? IMPROVISED_FORMULA : typed;
-    if (!base || base.includes("@") || !Roll.validate(base)) {
+    if (badDamageFormula(base)) {
       ui.notifications.warn(
         "CAIRN.Notify.WardenDamageBadFormula", { format: { formula: base || "" } });
       return;
     }
-
-    // The same gate _postWeaponDamage reads, and since 2026-10-03 no die is too
-    // small: a panicked 1d4 explodes, and earns the maneuver line at its max,
-    // like any other.
-    const { formula, maneuver: mayManeuver, explodeKept } = combatDamageFormula(base, {
-      pc: this.actor.type === "character",
-    });
-
-    // A keep-highest pool keeps first, then its kept die explodes (2026-11-20).
-    let roll = await evaluateFormula(formula, this.actor.getRollData());
-    roll = await settleKeptPool(roll, { explode: explodeKept });
 
     // THE DESCRIPTION RIDES AS THE WEAPON. `data-weapon` exists to carry "the
     // thing this attack was made with" verbatim so the sentences rebuild per
@@ -5677,16 +5641,15 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // dmg-roll-card.html for why it cannot be -- so `weapon: what` below stays
     // "" when blank, and `unarmed: true` is what the two rebuilds read instead.
     const what = description;
-    const label = what
-      ? game.i18n.format(panicked ? "CAIRN.RollingDmgWithWeaponPanic" : "CAIRN.RollingDmgWithWeapon",
-        { weapon: what })
-      : game.i18n.localize(panicked ? "CAIRN.RollingDmgImprovisedPanic" : "CAIRN.RollingDmgImprovised");
 
-
-    const flavor = await foundry.applications.handlebars.renderTemplate(
-      "systems/air-bladder/templates/chat/dmg-roll-card.html",
-      {
-        label, targets: targetIds,
+    // Through the same poster, and so the same gate, as `_postWeaponDamage`;
+    // since 2026-10-03 no die is too small: a panicked 1d4 explodes, and earns
+    // the maneuver line at its max, like any other.
+    await postDamageCard({
+      actor: this.actor,
+      base,
+      card: {
+        label: damageLineText({ weapon: what, panicked, unarmed: true }),
         weapon: what,
         // Provenance, not a description of the field: emitted even when text
         // WAS typed, because the attribute says "no item was behind this" and
@@ -5701,10 +5664,10 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         quality: panicked ? damageQualityLabel("impaired", { panicked }) : "",
         qualityKind: panicked ? damageQualityKind("impaired", { panicked }) : "",
         panic: panicked,
-        maneuver: mayManeuver,
-      }
-    );
-    roll.toMessage({ speaker: sheetSpeaker(this.actor), flavor });
+      },
+      targetIds,
+      speaker: () => sheetSpeaker(this.actor),
+    });
   }
 
   /**

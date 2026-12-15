@@ -1,4 +1,4 @@
-import { evaluateFormula, askDamageQuality, damageFormulaFor, damageQualityLabel, damageQualityKind, combatDamageFormula, settleKeptPool } from "./utils.js";
+import { askDamageQuality, damageFormulaFor, damageQualityLabel, damageQualityKind, damageLineText, userTargetIds, postDamageCard } from "./utils.js";
 import { SETTINGS_NS } from "./settings.js";
 import { t, actorDisplayName, itemNamespaces } from "./i18n-content.js";
 import { handsBlock } from "./gear.js";
@@ -168,56 +168,30 @@ export const rollItemMacro = async (actorId, itemId) => {
     quality = await askDamageQuality(item.system.damageFormula, weaponName);
     if (quality === null) return; // dismissed: roll nothing
   }
-  // One of the three PC damage call sites — the hotbar macro. Gated through the
-  // SAME function as the sheet's two (actor-sheet.js `#onRollDamage` and
-  // `#onImprovisedAttack`, both through `combatDamageFormula` in utils.js);
-  // those three are the only places a damage roll can be a player
-  // character's, and the Warden's Damage tool is
+  // One of the three PC damage sites, the hotbar macro, posting through the
+  // SAME poster as the sheet's two (actor-sheet.js `_postWeaponDamage` and
+  // `_postImprovisedDamage`, all three through `postDamageCard` in utils.js,
+  // which asks `combatDamageFormula`). Those three are the only places a damage
+  // roll can be a player character's, and the Warden's Damage page is
   // deliberately NOT one of them (a trap has no actor). No die-size floor since
   // 2026-10-03, and melee and ranged are the same to both options since.
-  const base = damageFormulaFor(quality, item.system.damageFormula);
-  const { formula: rollSchema, maneuver: mayManeuver, explodeKept } = combatDamageFormula(base, {
-    pc: actor.type === "character",
-  });
-
-  // determine roll result (a keep-highest pool keeps first, then explodes)
-  let roll = await evaluateFormula(rollSchema, actor.getRollData());
-  roll = await settleKeptPool(roll, { explode: explodeKept });
-  // Whole-sentence keys, same as the sheet's damage roll — this was the third
-  // copy of the localize()+concat shape and the one nobody remembered.
-  const label = weaponName
-    ? game.i18n.format(panicked ? "CAIRN.RollingDmgWithWeaponPanic" : "CAIRN.RollingDmgWithWeapon",
-      { weapon: weaponName })
-    : "";
-
-  const targetedTokens = Array.from(game.user.targets).map((tk) => tk.id);
-
-  let targetIds;
-  if (targetedTokens.length == 0) targetIds = null;
-  else if (targetedTokens.length == 1) targetIds = targetedTokens[0];
-  else {
-    targetIds = targetedTokens[0];
-    for (let index = 1; index < targetedTokens.length; index++) {
-      const element = targetedTokens[index];
-      targetIds = targetIds.concat(";", element);
-    }
-  }
-  
-  const rollMessageTpl = "systems/air-bladder/templates/chat/dmg-roll-card.html";
-  const tplData = {
-    label: label, targets: targetIds,
-    weapon: weaponName,
-    quality: damageQualityLabel(quality, { panicked }),
-    // The datum the render hook rebuilds the badge from — see the sheet's
-    // roller and templates/chat/dmg-roll-card.html.
-    qualityKind: damageQualityKind(quality, { panicked }),
-    panic: panicked,
-    // See the sheet's roller: the datum says "a PC's attack, maneuver option on".
-    maneuver: mayManeuver,
-  };
-  const msg = await foundry.applications.handlebars.renderTemplate(rollMessageTpl, tplData);
-  roll.toMessage({    
-    speaker: ChatMessage.getSpeaker({ actor: actor }),
-    flavor: msg,
+  await postDamageCard({
+    actor,
+    base: damageFormulaFor(quality, item.system.damageFormula),
+    card: {
+      // Whole-sentence keys, the sheet's own (`damageLineText`): this was the
+      // third copy of the localize()+concat shape, and the one nobody remembered.
+      label: damageLineText({ weapon: weaponName, panicked }),
+      weapon: weaponName,
+      quality: damageQualityLabel(quality, { panicked }),
+      // The datum the render hook rebuilds the badge from — see the sheet's
+      // roller and templates/chat/dmg-roll-card.html.
+      qualityKind: damageQualityKind(quality, { panicked }),
+      panic: panicked,
+    },
+    // The FUNCTION, not its answer: the user's targets are read after the
+    // roll, as this macro always read them (see `postDamageCard`).
+    targetIds: userTargetIds,
+    speaker: () => ChatMessage.getSpeaker({ actor }),
   });
 };

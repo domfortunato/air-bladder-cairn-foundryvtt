@@ -200,7 +200,7 @@ Six things carry roughly half the logic, and nothing routes around them.
    where Foundry's document model has to be understood properly rather than
    worked around.
 
-5. **`module/actor/actor-sheet.js` — the actor sheet.** 2,757 code lines,
+5. **`module/actor/actor-sheet.js` — the actor sheet.** 2,736 code lines,
    about 15% of all the logic in the system, in one class, and since
    2026-11-20 the one sheet every actor type and role opens in. It is the
    largest single thing to learn and the one most changes touch.

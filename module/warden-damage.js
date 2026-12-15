@@ -1,4 +1,4 @@
-import { evaluateFormula, buildDiceBuilder } from "./utils.js";
+import { evaluateFormula, buildDiceBuilder, formGroup, badDamageFormula } from "./utils.js";
 import { DAMAGE_POOLS, Damage } from "./damage.js";
 
 /**
@@ -52,29 +52,18 @@ export const buildForm = () => {
   hint.textContent = game.i18n.localize("CAIRN.WardenDamage.Hint");
   content.append(hint);
 
-  const group = (labelKey, control) => {
-    const wrap = document.createElement("div");
-    wrap.className = "form-group";
-    const label = document.createElement("label");
-    label.textContent = game.i18n.localize(labelKey);
-    const fields = document.createElement("div");
-    fields.className = "form-fields";
-    fields.append(control);
-    wrap.append(label, fields);
-    content.append(wrap);
-  };
-
+  // Each field in the attack dialogs' labelled row (`formGroup`, utils.js).
   const source = document.createElement("input");
   source.setAttribute("type", "text");
   source.setAttribute("name", "source");
   source.setAttribute("placeholder", game.i18n.localize("CAIRN.WardenDamage.SourcePlaceholder"));
-  group("CAIRN.WardenDamage.Source", source);
+  content.append(formGroup("CAIRN.WardenDamage.Source", source));
 
   const formula = document.createElement("input");
   formula.setAttribute("type", "text");
   formula.setAttribute("name", "formula");
   formula.setAttribute("value", DEFAULT_FORMULA);
-  group("CAIRN.WardenDamage.Formula", formula);
+  content.append(formGroup("CAIRN.WardenDamage.Formula", formula));
 
   // The dice builder. It lives in utils.js: it was factored out there when a
   // second dialog wanted it, and stayed when that dialog stopped wanting it.
@@ -91,7 +80,7 @@ export const buildForm = () => {
     if (value === "hp") opt.setAttribute("selected", "");
     pool.append(opt);
   }
-  group("CAIRN.WardenDamage.Pool", pool);
+  content.append(formGroup("CAIRN.WardenDamage.Pool", pool));
 
   return content;
 };
@@ -141,7 +130,9 @@ export const rollWardenDamage = async ({ source = "", formula = "", pool = "hp",
   // "1d6 + @abilities.STR.value" rolled as "1d6 + 0" with no warning anywhere. A
   // hazard genuinely has nothing to resolve against, so refusing is the honest
   // answer rather than a workaround. This comment used to claim the opposite.
-  if (!formula || formula.includes("@") || !Roll.validate(formula)) {
+  // The three tests are `badDamageFormula` (utils.js), which the improvised
+  // attack asks too.
+  if (badDamageFormula(formula)) {
     ui.notifications.warn(
       "CAIRN.Notify.WardenDamageBadFormula", { format: { formula: formula || "" } });
     return null;

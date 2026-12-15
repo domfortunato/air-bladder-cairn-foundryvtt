@@ -29,7 +29,7 @@ import { loadContentOverlay, t, translationOf, contentLocalized, tokenDisplayNam
 import { injectEncounterButton, localizeEncounterQty, resolveTable } from "./encounters.js";
 import { bindGrimoireFatigueButton, localizeGlogCastCard } from "./grimoire.js";
 import { resumeGlogConversion, seedGlogGrimoires } from "./glog.js";
-import { nameableTokens, DAMAGE_QUALITY_KEYS, localizeD20Card, localizeRollFlavor, damageDiceIcons, windowIdOf, relayedLabel, labelIconControl } from "./utils.js";
+import { nameableTokens, DAMAGE_QUALITY_KEYS, localizeD20Card, localizeRollFlavor, damageDiceIcons, windowIdOf, relayedLabel, labelIconControl, damageLineText } from "./utils.js";
 import { movedArt, movedFields, registerArtArrival } from "./art-paths.js";
 import { openWelcome, welcomeDue, maybeOpenWelcome, guidePack, openGuide } from "./welcome.js";
 
@@ -3535,9 +3535,10 @@ const offerUntargetedApply = (html) => {
  * however the formula was shaped.
  *
  * Three things that buys, and they are the reason it is built this way:
- *  - Every PC damage site is covered without touching any of them
- *    (`#onRollDamage`, `#onImprovisedAttack` and macros.js — the three that can
- *    explode), and so is any future one.
+ *  - Every PC damage site is covered without touching any of them (the
+ *    sheet's weapon and improvised rolls and the hotbar macro, the three that
+ *    can explode, all posting through `postDamageCard`), and so is any future
+ *    one.
  *  - It is language-neutral BY CONSTRUCTION. The only text is built here, per
  *    viewer, from one key and a number — so this cannot join review #24's class
  *    of cards frozen in the composer's language, because there is no stored
@@ -3760,35 +3761,31 @@ const attackerDisplayName = (speaker, scene) => {
  * the 2026-08-14 ruling names exactly this). Display-only, like everything in
  * this hook: the message is never written.
  *
- * The same two rules the attack line follows. Spoken AS a token, the token's
- * name rules (`tokenDisplayName` — a Warden's "Goblin A" stays "Goblin A");
- * spoken as a world actor, that actor's (`actorDisplayName` — a player's
- * character never localizes). A speaker nothing resolves — a compendium
- * sheet's roll, a user speaking as themself, a Warden-typed alias that is not
- * the actor's name — keeps what core printed.
+ * The name is `speakerDisplayName`'s (i18n-content.js), the one rule the
+ * per-viewer flavors read too, so a card's flavor and its header can't
+ * disagree: the token's display name while the alias is the token's own name,
+ * else the world actor's while the alias is the actor's, else the alias as
+ * core printed it (a player's character never localizes). Its docblock has the
+ * rule's history. What stays here is the header's alone: nothing happens
+ * without a content overlay, or unless the header reads exactly the stored
+ * alias; and the token is the one the hook resolved (the scene the message was
+ * spoken in, else the viewed one), handed over as resolved, so a speaker with
+ * a token and no scene is looked up where it always was.
  *
  * @param {ChatMessage} message
  * @param {HTMLElement} html
- * @param {TokenDocument} [token]  the speaker's token on the scene it spoke in
+ * @param {TokenDocument} [token]  the speaker's token as the hook resolved it
+ *   (on the scene it spoke in, else the viewed one)
  */
 const localizeSpeakerName = (message, html, token) => {
   if (!contentLocalized()) return;
   const header = html.querySelector(".message-sender");
   if (!header) return;
-  const speaker = message.speaker ?? {};
-  const alias = speaker.alias ?? "";
+  const alias = message.speaker?.alias ?? "";
   if (!alias || header.textContent.trim() !== alias) return;
-  let display;
-  // Only while the alias IS the token's name (review #34 finding 242,
-  // speakerDisplayName): a card's own alias over a token is its snapshot.
-  if (token && token.name === alias) {
-    display = tokenDisplayName(token);
-  } else {
-    const actor = speaker.actor ? game.actors?.get(speaker.actor) : null;
-    if (!actor || actor.name !== alias) return;
-    display = actorDisplayName(actor);
-  }
-  if (display && display !== alias) header.textContent = display;
+  // `?? null`: resolved and missing means no token, never a second lookup.
+  const display = speakerDisplayName(message, alias, token ?? null);
+  if (display !== alias) header.textContent = display;
 };
 
 /**
@@ -3815,6 +3812,9 @@ const localizeSpeakerName = (message, html, token) => {
  * to the translator. The attribute keeps the feature's earlier name on
  * purpose: it is STORED on every such card already in a log (see
  * dmg-roll-card.html).
+ *
+ * The sentence itself is `damageLineText` (utils.js), the one the card was
+ * posted with, read here from the three data attributes.
  */
 const relabelWeaponLine = (label) => {
   // A CARD OLDER THAN `data-panic` CANNOT BE REBUILT, and must be left alone
@@ -3829,25 +3829,23 @@ const relabelWeaponLine = (label) => {
   // card. Same shape as the rest of the class — `localizeDamageQuality` and
   // `localizeD20Card` both bail when their datum is missing.
   //
-  // THE GUARD SITS ABOVE THE WEAPON TEST, deliberately: there are two sentences
-  // to rebuild now, and the "leave an older card alone" rule covers both with
-  // one line rather than being spelled twice.
+  // THE GUARD SITS ABOVE THE REBUILD, deliberately: there are two sentences to
+  // rebuild now (a weapon's, and a blank improvised attack's), and the "leave
+  // an older card alone" rule covers both with one line rather than being
+  // spelled twice.
   if (label?.dataset?.panic === undefined) return;
-  const weapon = label.dataset.weapon ?? "";
-  if (!weapon) {
-    // AN IMPROVISED ATTACK WITH THE FIELD LEFT BLANK NAMES ITSELF. Before this the
-    // function returned here and the card rendered an EMPTY `.dmg-label` -- a
-    // damage roll with no sentence at all. Anything else with no weapon (a
-    // hazard, a card from before the improvised route existed) still stands as
-    // posted, because there is genuinely nothing to name.
-    if (label.dataset.unarmed !== "1") return;
-    label.textContent = game.i18n.localize(
-      label.dataset.panic === "1" ? "CAIRN.RollingDmgImprovisedPanic" : "CAIRN.RollingDmgImprovised");
-    return;
-  }
-  label.textContent = game.i18n.format(
-    label.dataset.panic === "1" ? "CAIRN.RollingDmgWithWeaponPanic" : "CAIRN.RollingDmgWithWeapon",
-    { weapon });
+  // AN IMPROVISED ATTACK WITH THE FIELD LEFT BLANK NAMES ITSELF (`unarmed`).
+  // Before that this function returned on an empty weapon and the card
+  // rendered an EMPTY `.dmg-label` -- a damage roll with no sentence at all.
+  // Anything else with no weapon (a hazard, a card from before the improvised
+  // route existed) gets "" back and still stands as posted, because there is
+  // genuinely nothing to name.
+  const text = damageLineText({
+    weapon: label.dataset.weapon ?? "",
+    panicked: label.dataset.panic === "1",
+    unarmed: label.dataset.unarmed === "1",
+  });
+  if (text) label.textContent = text;
 };
 
 /**
@@ -3900,11 +3898,11 @@ const localizeDamageQuality = (html) => {
  * the names then localize per VIEWER (so the content overlay translates a
  * monster's name in a Spanish client and leaves a player-authored PC name
  * alone), every producer is covered without touching any of them
- * (`#onRollDamage`, `#onImprovisedAttack`, macros.js and warden-damage.js all
- * render dmg-roll-card.html with the same `data-targets`), and every damage card
- * already in the log gains the line the next time it renders. Resolving at
- * creation would freeze the sentence in the roller's language and have to be
- * written twice.
+ * (`postDamageCard`, for the sheet and the hotbar macro, and warden-damage.js
+ * both render dmg-roll-card.html with the same `data-targets`), and every
+ * damage card already in the log gains the line the next time it renders.
+ * Resolving at creation would freeze the sentence in the roller's language and
+ * have to be written twice.
  *
  * ORDERING: must run BEFORE the player-trim below, which REMOVES `.apply-dmg`
  * from a non-GM's copy and with it the only copy of the ids. Deliberately not

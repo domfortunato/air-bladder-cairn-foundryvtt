@@ -1014,8 +1014,8 @@ export const registerSettings = () => {
   // sheet write here and is gated exactly this way. Each is read at ROLL or
   // CARD-BUILD time, so none needs a reload.
   //
-  // Read live per roll through `combatDamageFormula` (utils.js) at the three
-  // PC damage call sites.
+  // Read live per roll through `combatDamageFormula` (utils.js), which
+  // `postDamageCard` asks for the three PC damage sites.
   game.settings.register(SETTINGS_NS, "exploding-damage-dice", {
     name: "CAIRN.Settings.ExplodingDamageDice.label",
     hint: "CAIRN.Settings.ExplodingDamageDice.hint",
