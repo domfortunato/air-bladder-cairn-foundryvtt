@@ -15,7 +15,7 @@
  * inside the click, before anything awaits, and a lazy `import()` ahead of
  * `window.open` would let a popup blocker eat it.
  */
-import { enrichForDisplay, holdsProse, formatCount, sourceLabel } from "../utils.js";
+import { enrichForDisplay, holdsProse, formatCount, sourceLabel, slotsMaxLabel } from "../utils.js";
 import { bondsEnabled, backgroundDescriptionText, failedCareerActive } from "../character-generator.js";
 import { groupPagesUnderBooks } from "../grimoire.js";
 import { itemRowName } from "../item/item.js";
@@ -327,14 +327,15 @@ export async function fillPrintPage(sheet, win) {
     hasSide: !!(traitsProse || backgroundDesc),
     backgroundDesc,
     questions,
-    // A standalone npc page takes the same rule as the connected sections
-    // below (the falcon trap): the slot fraction only where slots are
-    // AUTHORED — derived slotsMax floors at the world setting — and no
-    // Items section at all on a slotless creature carrying nothing. A
-    // character always shows both.
+    // The actor this page is FOR always has its slot numbers, the same two
+    // its sheet's slots line shows (user, 2026-12-16): a monster's, hireling's
+    // or NPC's heading read "Slots used" with nothing after it, because the
+    // numbers printed only where slots are AUTHORED. Authored slots still
+    // decide two things: the connected sections below (the falcon trap), and
+    // whether a creature carrying nothing gets an Items section at all. A
+    // character always does.
     main: {
-      used: sys.slotsUsed, max: sys.slotsMax, rows: mainRows,
-      showSlots: isChar || (sys.slots ?? 0) > 0,
+      used: sys.slotsUsed, max: slotsMaxLabel(actor), rows: mainRows,
       show: isChar || mainRows.length > 0 || (sys.slots ?? 0) > 0,
     },
     // One inventory section per connected actor that can HOLD something —
@@ -348,7 +349,7 @@ export async function fillPrintPage(sheet, win) {
     containers: actor.connectedActors().map((c) => ({
       name: t("monster.name", c.name),
       used: c.system.slotsUsed,
-      max: c.system.slotsMax,
+      max: slotsMaxLabel(c),
       showSlots: (c.system.slots ?? 0) > 0,
       rows: rows(c, c.items.contents, sheet._itemNamespaces(c).nameNs),
     })).filter((s) => s.showSlots || s.rows.length),

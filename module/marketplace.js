@@ -3,7 +3,7 @@ import { Cairn } from "./config.js";
 import { iconForTransport, TRANSPORT_KINDS, ROLE_OF_KIND } from "./icons.js";
 import { atConnectionLimit, maxConnections, connectedOwnershipShape, ownershipFields, askWardenToSync } from "./connections.js";
 import { actorDisplayName, localizeNameDesc, t } from "./i18n-content.js";
-import { formatCount, concealSecrets, isBulky } from "./utils.js";
+import { formatCount, concealSecrets, isBulky, slotsMaxLabel } from "./utils.js";
 import { capacityVerdict, slotsNeeded } from "./gear.js";
 import { SETTINGS_NS } from "./settings.js";
 import { THING_ROLES } from "./data-models.js";
@@ -720,11 +720,7 @@ export const openMarketplace = async (actor, opts = {}) => {
     if (!root) return;
     const gold = actor.system.gold ?? 0;
     root.querySelector(".mkt-coins").textContent = gold;
-    // The Dropped Item Pile's maximum is Infinity, which a template string
-    // prints as the WORD (review #33: "3/Infinity"); the npc sheet's
-    // `slotsMaxLabel` already shows the symbol, and this is the second readout.
-    const max = actor.system.slotsMax;
-    root.querySelector(".mkt-slotval").textContent = `${actor.system.slotsUsed}/${Number.isFinite(max) ? max : "∞"}`;
+    root.querySelector(".mkt-slotval").textContent = `${actor.system.slotsUsed}/${slotsMaxLabel(actor)}`;
     // A full pack greys the rows it cannot take, rather than leaving a live
     // button that answers with a refusal — the shop should not offer what it is
     // about to turn down. `acquire` still refuses on its own: this is the

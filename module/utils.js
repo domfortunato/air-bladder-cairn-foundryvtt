@@ -2381,6 +2381,20 @@ export const itemSlotCost = (item) => {
 };
 
 /**
+ * An actor's slot limit as a reader sees it. The Dropped Item Pile's is
+ * Infinity (`calcCurrentMaxSlots`), which a template prints as the WORD. The
+ * symbol isn't localized because it IS a symbol, the same reasoning as the ⏎
+ * cue on the quality dialog. One copy for the sheet's slots line, the shop and
+ * the printed page.
+ * @param {Actor} actor
+ * @return {Number|String}
+ */
+export const slotsMaxLabel = (actor) => {
+  const max = actor?.system?.slotsMax;
+  return Number.isFinite(max) ? max : "∞";
+};
+
+/**
  * Format a counted noun, choosing the locale's plural form.
  *
  * Foundry's Localization has no plural support at all, so "{n} uses" shipped

@@ -790,11 +790,9 @@ const r = await page.evaluate(async ({ xssName }) => {
   // hold gear worth handing across the table). A thing's page is its CARGO:
   // no statblock (the schema's 10/10/10 on a sack is noise, not
   // information), the role where a PC's background goes, and the standalone
-  // Items section takes the connected-section rule — the slot fraction only
-  // where slots are AUTHORED (derived slotsMax floors at the world setting,
-  // the falcon trap), no empty heading on a slotless creature carrying
-  // nothing. Both fixtures were disconnected in pass 2, so these are
-  // genuine standalone pages.
+  // Items section shows its slot numbers as its sheet does, with no empty
+  // heading on a slotless creature carrying nothing. Both fixtures were
+  // disconnected in pass 2, so these are genuine standalone pages.
   await sack.sheet.render(true);
   await sleep(600);
   const calls6 = [];
@@ -1316,9 +1314,9 @@ check("no limit at all prints the sheet's sign, not the word Infinity", slotHead
   JSON.stringify(slotHeads.endless));
 
 console.log("\nthe thing's page");
-check("a container prints its cargo with the AUTHORED slot fraction",
+check("a container prints its cargo with its slot numbers",
   r.sackPageGear && r.sackPageHead === `${r.slotsUsedLabel} ( 1 / 4 )`,
-  `gear=${r.sackPageGear} head="${r.sackPageHead}" — the point of printing a sack is what's in it (user ruling 2026-08-11); the fraction reads authored slots, the falcon trap's standalone corollary`);
+  `gear=${r.sackPageGear} head="${r.sackPageHead}" — the point of printing a sack is what's in it (user ruling 2026-08-11)`);
 check("and no statblock — a thing's page is its cargo",
   r.sackPageNoStats && r.sackPageSubtitle === r.containerRoleLabel,
   `stats-gone=${r.sackPageNoStats} subtitle="${r.sackPageSubtitle}" — the schema's 10/10/10 on a sack is noise; the role prints where a PC's background goes`);

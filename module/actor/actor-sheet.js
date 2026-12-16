@@ -4,7 +4,7 @@ import { promptMonsterTier, regenerateMonster } from "../monster-generator.js";
 import { openMarketplace, TRANSPORTS_CATEGORY } from "../marketplace.js";
 import { evaluateFormula, cairnSavePasses, cleanDescription, enrichForDisplay, concealSecrets, holdsProse, bindEditorClickAwaySave, sourceLabel, askDamageQuality, damageFormulaFor, damageQualityLabel, damageQualityKind, d20CardBody, d20CardFlavor, D20_CARD_ABILITIES, combatOption, damageLineText, userTargetIds, badDamageFormula, postDamageCard, askImprovisedAttack, askAttack, IMPROVISED_FORMULA, IMPROVISED_ID, nameEditorToggles,
   attackFormula, shieldDamage, isShield, handsFullHack, shieldWeaponHack, isTwoHanded, shieldPoolFormula, askWhichHeld, confirmYesNo,
-  bindEmptyEditorClick, warnNotEditable, handOverData } from "../utils.js";
+  bindEmptyEditorClick, warnNotEditable, handOverData, slotsMaxLabel } from "../utils.js";
 import { lightIcon, lightRadiusText, LIGHT_ICON_NEUTRAL, bookIcon, BOOK_ICON_NEUTRAL } from "../light-sources.js";
 import { resultText, resultPlainText, compendiumInfoFromString } from "../compendium.js";
 import { SETTINGS_NS, omenVisible, traitsVisible } from "../settings.js";
@@ -1095,12 +1095,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // The row's damage tag AND its glyphs both derive from this, so Cairn's
     // unarmed d4 is stated in exactly one place in the running system.
     context.improvisedFormula = IMPROVISED_FORMULA;
-    // The Dropped Item Pile's maximum is Infinity (calcCurrentMaxSlots), which
-    // a template prints as the WORD. The symbol is not localized because it is
-    // a symbol, the same reasoning as the ⏎ cue on the quality dialog.
-    context.slotsMaxLabel = Number.isFinite(this.actor.system?.slotsMax)
-      ? this.actor.system.slotsMax
-      : "∞";
+    context.slotsMaxLabel = slotsMaxLabel(this.actor);   // ∞ for the pile
     // Drop: an owner may put something on the floor. NOT on the pile itself,
     // where it would offer to move an item from the pile to the pile.
     // NOT on a compendium actor either (review #33): `owned()` tests only

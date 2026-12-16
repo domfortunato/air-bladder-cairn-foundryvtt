@@ -218,13 +218,14 @@
 </section>
 {{/if}}
 
-{{!-- The standalone-page corollary of the falcon trap below: the slot
-      fraction only where slots are AUTHORED, no Items section at all on a
-      slotless creature carrying nothing. --}}
+{{!-- Whoever the page is for has its slot numbers, as its sheet does (user,
+      2026-12-16). A slotless creature carrying nothing has no Items section
+      at all; a connected one's numbers print only where its slots are
+      AUTHORED (print-page.js says why). --}}
 {{#if main.show}}
 <section>
   <h2>{{ localize "CAIRN.Items" }}</h2>
-  <div class="inv-head">{{ localize "CAIRN.PrintSlotsUsed" }}{{#if main.showSlots}} ( {{ main.used }} / {{ main.max }} ){{/if}}</div>
+  <div class="inv-head">{{ localize "CAIRN.PrintSlotsUsed" }} ( {{ main.used }} / {{ main.max }} )</div>
   <ul class="inv">
     {{#each main.rows}}
     <li{{#if page}} class="page"{{/if}}>{{ name }}{{#if notes}} <span class="notes">{{ notes }}</span>{{/if}}</li>
