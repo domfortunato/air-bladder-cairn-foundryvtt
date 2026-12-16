@@ -58,7 +58,8 @@ character after all, press **Roll Character** and leave **Background** or
 **Starting gear** ticked. From then on the sheet behaves like a generated one,
 and a background you pick later brings its gear. The items you typed in stay, so
 delete anything you end up with two of. On an NPC, hireling or monster, **Roll
-NPC** or **Roll Monster** in the title bar does the same.
+NPC** or **Roll Monster** in the title bar does the same, but on a hireling or
+monster it deletes everything it's carrying first.
 
 A player only sees the tick-box on Create PC, and only while **Let players use
 Character Creation tools on their sheets** is on, because those tools are the
