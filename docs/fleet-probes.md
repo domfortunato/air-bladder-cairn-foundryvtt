@@ -81,7 +81,10 @@ GM client in the world is the two-brokers confound, and it leaves the failure it
     `chromium-<pid>.log` (Chromium's stderr, so its GPU errors, with each page's console echoed into the
     same timeline; since 2026-11-06). Read it first when a page reports a WebGL or shader failure. Its
     "GPU stall due to ReadPixels" ERROR lines are performance notices and turn up in every run;
-  - `conductor.log` and `meta.json`.
+  - `conductor.log` and `meta.json`;
+  - `gpu-mem.tsv`, each probe's peak on the GPU. Since 2026-12-15 a probe waits until its usual peak fits on
+    the card, after runs of ours were measured filling it. So a run that's slower than usual may be waiting for
+    room: `conductor.log` ends with how full the card got, and says when something else was holding it.
 
   ```sh
   ssh fleet@192.168.30.50 cat /srv/fleet/runs/<id>/report.md
