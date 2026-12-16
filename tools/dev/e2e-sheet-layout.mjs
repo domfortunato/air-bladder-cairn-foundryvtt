@@ -692,6 +692,22 @@ try {
           style.remove();
         }
       }
+      // THE LABELS AGAIN, WITH A SCROLL BAR. An item sheet always scrolls (its
+      // editor is 480px tall whatever the window is), and a desk's browser draws
+      // a bar that takes 10px of it. This one draws none, so the window gives up
+      // the 10px itself. A label is cut when a line of it is hidden or, on one
+      // that ends in an ellipsis, when its text is wider than it is: the weapon
+      // sheet read "Dama…" for one pixel, with every check above green.
+      const view = root?.querySelector(".window-content");
+      if (view) {
+        const bar = 10 - (view.offsetWidth - view.clientWidth);
+        if (bar > 0) item.sheet.setPosition({ width: item.sheet.position.width - bar });
+        await new Promise((r) => setTimeout(r, 100));
+        entry.narrowed = view.clientWidth;
+        entry.cutLabels = [...root.querySelectorAll(".resource-counter > label")]
+          .filter((l) => l.scrollWidth > l.clientWidth || l.scrollHeight > l.clientHeight + 1)
+          .map((l) => `"${l.textContent.trim()}" (${l.scrollWidth}x${l.scrollHeight}px of text in ${l.clientWidth}x${l.clientHeight}px)`);
+      }
       out.push(entry);
       await item.sheet.close();
       await item.delete();
@@ -735,6 +751,10 @@ try {
     if (r.clippedLabels?.length) fail(r.type, `counter label does not fit: ${r.clippedLabels.join(", ")}`);
     else if (r.hidden?.length) fail(r.type, `counter present but not visible: ${r.hidden.join(", ")}`);
     else ok(r.type, `${r.count} regions, ${r.counters ?? "all"} counters visible, no clipped labels`);
+
+    if (!r.cutLabels) fail(r.type, "the labels were never read at a scroll bar's width");
+    else if (r.cutLabels.length) fail(r.type, `counter label cut off beside a scroll bar: ${r.cutLabels.join(", ")}`);
+    else if (r.counters) ok(r.type, `every label is whole beside a scroll bar (${r.narrowed}px of sheet)`);
 
     if (r.type === "item (grimoire)" && r.counters !== 12) fail(r.type, `precondition: ${r.counters} counters, not the twelve a Grimoire shows`);
     if (r.strays === null) fail(r.type, "no portrait to place the counters against");
