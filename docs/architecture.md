@@ -317,8 +317,8 @@ them line by line wastes days.
   four Create buttons), and `VALD_CALENDAR_CONFIG` in
   `game-time.js` is a calendar written out as data.
 
-The inverse also holds. `item-offer.js` is only 543 code lines and is one of
-the hardest things here.
+The inverse also holds. `item-offer.js` is only about 550 code lines and is one
+of the hardest things here.
 
 ---
 

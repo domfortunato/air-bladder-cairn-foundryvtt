@@ -925,7 +925,17 @@ const runLocalTransfer = async (message, consent) => {
       return;
     }
     await message.setFlag(FLAG_SCOPE, FLAG, { state: "accepted", acceptorUserId: game.user.id });
-    const created = await deliverItem(target, buildOfferItemData(item), consent);
+    // Caught, logged and reopened, as the socket route does (`handleOfferSocket`'s
+    // offerRelease branch). Uncaught, a throw here left the card at "accepted"
+    // with no buttons while the giver still held the item. Only the delivery is
+    // inside: by `removeGiverHalf` the item has landed, and reopening the card
+    // then would deal a second one.
+    let created = null;
+    try {
+      created = await deliverItem(target, buildOfferItemData(item), consent);
+    } catch (err) {
+      console.error("Air Bladder | offer delivery failed:", err);
+    }
     if (!created) {
       await message.setFlag(FLAG_SCOPE, FLAG, { state: "open", acceptorUserId: null });
       ui.notifications.warn("CAIRN.Notify.OfferFailed", { localize: true });
