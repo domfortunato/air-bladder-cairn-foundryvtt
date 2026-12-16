@@ -746,7 +746,7 @@ try {
     // character that is page 1's Gold BAND ROW since 2026-11-19, which has no
     // counter frame to paint: its cue is the red label and figure, and the
     // input's red edge (cairn.css, "Too much gold"). Reading the row's own
-    // border, as this did, would now read a `border: none` that is never
+    // border, as this did, would now read a row with no border at all, never
     // maroon — a pass with nothing measured. So the cue's three colours are
     // read, and the palette's peril red is RESOLVED in the same place (a
     // throwaway span taking var(--ab-peril), as the For Hire leg does) to be

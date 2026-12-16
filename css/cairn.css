@@ -20,7 +20,8 @@
  ******************************************************************************/
 
 /******************************************************************************
- * PALETTE. Every colour the system chooses for itself is named here, once.
+ * PALETTE. Every colour the system chooses for itself is named here, once,
+ * and so is the sheet's serif face (--ab-serif, first in the block).
  *
  * DECIDED 2026-07-28: the sheets FOLLOW THE VIEWER'S COLOUR SCHEME. They are not
  * pinned to `theme-light`. See docs/theming.md for the decision and its evidence;
@@ -39,6 +40,13 @@
  * default appearance is untouched. Only the dark block below is new.
  ******************************************************************************/
 :root {
+    /* The serif face: Alegreya (the @font-face blocks at the top of this
+       file) and the fallbacks it has always shipped with. Every rule that
+       sets the face names this token, so the stack is written once. No dark
+       value below: a face doesn't change with the scheme. Not core's
+       --font-serif, which is Amiri. */
+    --ab-serif: "Alegreya", Times, "Times New Roman", Georgia, serif;
+
     /* Text, darkest to faintest. */
     --ab-ink: #191813;              /* primary sheet text */
     --ab-muted: #4a4335;            /* secondary: hints, labels, disabled states */
@@ -309,45 +317,18 @@
 }
 
 /******************************************************************************
- * Character sheet grid.                                                      * 
+ * The vitals column's buttons.                                               *
  ******************************************************************************/
 
-.character-sheet-section-name {
-    grid-column-start: 2;
-    grid-column-end: 4;
-
-    display: grid;
-    column-gap: 8px;
-    row-gap: 2px;
-    /* The old rows: name / background line / background description (or
-       failed career) / HP + Gold, the 1fr row taking the slack under a 140px
-       portrait. No sheet lays out by them now. The HP and Gold counters left
-       this block, and every actor sheet wears `cairn-character-sheet`, whose
-       `.cairn-character-sheet .cairn-identity` rule further down replaces these
-       rows (name, Pronouns and Age, background line, description, beside a
-       104px portrait), and the `> child` rules after it pin each child to its
-       row. The npc sheet turns the
-       block into a flex stack (`.cairn-npc-sheet .character-sheet-section-name`).
-       The rest of this rule is still live on the character sheet, since the
-       `.cairn-identity` rule sets only the rows and the minimum sizes. */
-    grid-template-rows: 46px 24px 1fr min-content;
-    align-content: start;
-    grid-template-columns: 1fr 1fr;
-}
-
-/* The three buttons stack flush as one evenly-spaced set. They are a touch
-   shorter than a counter row (32px) so the stack has a little slack at its foot
-   rather than crowding the tabs below. Row 2 is `auto`, not a fixed 112px (see
-   the grid note above), but the three ability rows beside it still size it to
-   about 112px (3 x 36px + 2 x 2px). */
+/* Rest, Restore Abilities, Die of Fate and Attack stack in one column. Their
+   gap and height are set with the rest of page 1, at
+   `.cairn-character-sheet .cairn-vital-buttons` near the end of this file. */
 .character-sheet-section-buttons {
     display: flex;
     flex-direction: column;
-    gap: 2px;
 }
 
 .character-sheet-section-buttons button {
-    height: 32px;
     flex: 0 0 auto;
 }
 
@@ -400,7 +381,7 @@
 .item-sheet-section-name .name-input { flex: 1 1 auto; min-width: 0; }
 .item-sheet-section-name .item-broken {
     flex: 0 0 auto; display: flex; align-items: center; gap: 4px; margin: 0;
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif;
+    font-family: var(--ab-serif);
     font-weight: bold; font-variant: small-caps; font-size: 15px; white-space: nowrap;
 }
 .item-sheet-section-name .item-broken input { margin: 0; }
@@ -462,11 +443,12 @@
     width: auto;
 }
 
-/* The name and its random-name die share row 1 of the name grid: the input
-   grows, the die sits at its right (present only in random-generation mode). */
+/* The name and its random-name die share the name grid's first line: the
+   input grows, the die sits at its right (present only in random-generation
+   mode). Its row is pinned with the rest of the grid's, at
+   `.cairn-character-sheet .cairn-identity > .name-line`. */
 .name-line {
     grid-column: 1 / 3;
-    grid-row: 1;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -501,10 +483,10 @@
     opacity: 1;
 }
 
-/* Row 3 of the name grid: 2e's background description. */
+/* 2e's background description, under the Background line. Its row is pinned
+   with the rest of the name grid's, near the end of this file. */
 .background-description {
     grid-column: 1 / 3;
-    grid-row: 3;
     font-size: 13px;
 }
 
@@ -516,14 +498,14 @@
     margin-bottom: 0;
 }
 
-/* Barebones "Failed career:" line. Sits in the same row-3 slot the 2e background
-   description occupies -- the two never coexist -- so it renders directly under
-   the Background line. Its labels and names share the Background line's rules
+/* Barebones "Failed career:" line. Sits in the name grid's row the 2e background
+   description takes -- the two never coexist -- so it renders directly under
+   the Background line (the row is pinned near the end of this file, with the
+   description's). Its labels and names share the Background line's rules
    (.background-label and .background-name, under Header polish), and the
    ruling that sizes the three lines as one block sits with them. */
 .failed-career-block {
     grid-column: 1 / 3;
-    grid-row: 3;
     align-self: start;
     display: flex;
     flex-direction: column;
@@ -658,31 +640,24 @@
     white-space: nowrap;
 }
 
+/* The name bar, on every actor and item sheet. No !important: core's input
+   rules all sit in layers before `system` (the @layer order at the top of
+   core's foundry2.css), so a plain declaration here already beats them, and
+   the character sheet's own size (`.cairn-character-sheet .name-input`) wins
+   over this one on specificity. */
 .name-input {
     grid-column-start: 1;
     grid-column-end: 3;
 
-    background: var(--ab-bar) !important;
-    border: none !important;
-    color: var(--ab-on-bar) !important;
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif !important;
-    font-size: 23px !important;
+    background: var(--ab-bar);
+    border: none;
+    color: var(--ab-on-bar);
+    font-family: var(--ab-serif);
+    font-size: 23px;
     font-variant: small-caps;
     font-weight: 500;
-    padding: 8px !important;
-    height: 100% !important;
-}
-
-.background-input {
-    background: none !important;
-    border: none !important;
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif !important;
-    font-size: 17px !important;
-    font-variant: small-caps;
-    /* Fill the background line so the content-source note sits at its end. */
-    flex: 1 1 auto;
-    min-width: 0;
-    height: auto !important;
+    padding: 8px;
+    height: 100%;
 }
 
 /******************************************************************************
@@ -700,7 +675,7 @@
 .resource-counter label {
     background-color: var(--ab-bar);
     color: var(--ab-on-bar);
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif;
+    font-family: var(--ab-serif);
     font-size: 17px;
     font-weight: 500;
     line-height: 32px;
@@ -750,35 +725,22 @@
     appearance: none;
     -webkit-appearance: none;
     box-sizing: border-box;
-    /* width/height/background/border took !important + the .cairn prefix's
-       extra specificity to beat `.resource-input-wrapper input` (width:100%,
-       background/border: none) back when the Deprived/Panicked boxes sat in
-       that wrapper: the character sheet's until 31af7348, the npc sheet's
-       until 76eec32b (2026-11-20, every actor sheet in the character sheet's
-       format). None of these boxes has sat in one since, so that reason is
-       gone. The !important stays until a computed-style comparison shows the
-       18px box unchanged without it on every kind here: dev:ui-parity prints
-       the Deprived/Panicked size but asserts only that each of those two
-       draws one box (core's glyph off), and doesn't look at the other four. */
-    width: 18px !important;
-    height: 18px !important;
-    background: var(--ab-surface) !important;
-    border: 2px solid var(--ab-line) !important;
+    /* Plain declarations: core's checkbox rules all sit in layers before
+       `system` (the @layer order at the top of core's foundry2.css), and
+       nothing else in this file sets the box's size, ground or border. They
+       carried !important (and the .cairn prefix) to beat
+       `.resource-input-wrapper input` while Deprived and Panicked sat in that
+       wrapper, which they left in 31af7348 (the character sheet) and 76eec32b
+       (the npc sheet). */
+    width: 18px;
+    height: 18px;
+    background: var(--ab-surface);
+    border: 2px solid var(--ab-line);
     border-radius: 3px;
     cursor: pointer;
     position: relative;
     flex: 0 0 auto;
     vertical-align: middle;
-}
-
-/* Written for when Deprived / Panicked sat alone in a flex
-   .resource-input-wrapper (until 76eec32b; see above): centre the box.
-   They sit in the stat block's `.cairn-states` rows now (a thing's sheet has
-   no stat block, so no boxes), and a `.cairn-character-sheet .cairn-states`
-   rule further down sets both boxes' margin to 0 over this. */
-.cairn .deprived-check,
-.cairn .panicked-check {
-    margin: auto;
 }
 
 /* Switch OFF the glyph Foundry draws inside the box.
@@ -845,17 +807,11 @@
 }
 
 /******************************************************************************
- * Specific resources counters style.                                         * 
+ * Specific resources counters style.                                         *
  ******************************************************************************/
 
-.hp-counter label {
-    width: 50%;
-}
-
-.hp-counter .resource-input-wrapper {
-    width: 50%;
-}
-
+/* HP's split (the label half, the number half) is with the rest of page 1,
+   at `.cairn-character-sheet .hp-counter`. These are the item sheets'. */
 .long-counter label {
     width: 70%;
 }
@@ -881,14 +837,6 @@
     padding-right: 4px;
 }
 
-.hp-counter {
-    align-self: end;
-}
-
-/* STR/DEX/WIL are three separate boxes with a 2px gap, NOT one welded stack, so
-   they each inherit border-radius:5px from .resource-counter. Do not reinstate
-   the squared-off middle corners -- DEX ends up the odd box out. */
-
 /******************************************************************************
  * Tabs.                                                                      * 
  ******************************************************************************/
@@ -901,7 +849,7 @@
     border-bottom: 2px solid var(--ab-line);
     border-top: 2px solid var(--ab-line);
     flex-grow: 1;
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif;
+    font-family: var(--ab-serif);
     font-size: 17px;
     font-weight: bold;
     line-height: 32px;
@@ -927,7 +875,7 @@
 .cairn-items-list-header {
     border-bottom: 1px solid var(--ab-rule);
     display: flex;
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif !important;
+    font-family: var(--ab-serif) !important;
     font-weight: bold;
     justify-content: space-between;
     line-height: 36px;
@@ -1190,14 +1138,6 @@
    rules above and the disabled state below are ours now. */
 .character-sheet-section-buttons .strict-size-button:disabled {
     opacity: 0.45;
-}
-
-/* --ab-peril, the palette's in-peril red with a dark value (review #34 finding
-   101). Core's --color-level-error-border is one fixed maroon, #750003: about
-   1.6:1 against the dark ground and barely different from the black border in
-   light, so the "this counter is the problem" cue read as no cue. */
-.overburdened-gold {
-    border-color: var(--ab-peril);
 }
 
 /* .cairn scope: see the note at .cairn .portrait. */
@@ -1679,9 +1619,14 @@
 
 /* THE ATTACK WINDOW (askAttack in module/utils.js; user ask 2026-11-19). It
    wears the quality dialog's class too, so its footer is that column of
-   buttons; the ones not on offer for the chosen attack are hidden, and core's
-   `button { display: flex }` would otherwise outrank the [hidden] attribute. */
-.cairn-attack-dialog [hidden] { display: none !important; }
+   buttons; the ones not on offer for the chosen attack are hidden. The
+   `hidden` attribute needs nothing from this file: core's
+   `.hidden, [hidden]:not([hidden="until-found"]) { display: none !important }`
+   is in @layer blocks.base, and an !important declaration in an earlier layer
+   beats every declaration in `system`, !important or not. So the buttons'
+   `display: flex`, the improvised fields' grid and the shield row's flex all
+   lose to it while `hidden` is set (askAttack's sync sets it as a boolean,
+   never "until-found"). */
 .cairn-attack-dialog .cairn-attack-weapons {
     display: flex; flex-direction: column; gap: 2px; margin: 8px 0; padding: 4px 8px 8px;
     border: 1px solid var(--ab-rule); border-radius: 4px;
@@ -1714,7 +1659,6 @@
    Their "Hands full" note shares the panic notes' rule, under the improvised
    dialog above. */
 .cairn-attack-dialog .cairn-attack-addshield { display: flex; align-items: center; gap: 8px; margin: 2px 0 0 24px; cursor: pointer; }
-.cairn-attack-dialog .cairn-attack-addshield[hidden] { display: none; }
 .cairn-attack-dialog .cairn-attack-addshield input { margin: 0; flex: 0 0 auto; }
 .cairn-attack-dialog .cairn-attack-addshield:has(input:disabled) { cursor: default; opacity: 0.55; }
 
@@ -2244,28 +2188,23 @@ textarea.omen-input {
 /******************************************************************************
  * Header polish, status banners, critical damage, armor override.
  ******************************************************************************/
-/* 2e background: name reads as a header; the content source note sits at the
-   right of the same line. */
+/* The Background line: its label, the field, the dice, and the content source
+   note at the right. Where it sits in the name grid, and how its items line
+   up, are set with the rest of page 1 (`.cairn-character-sheet
+   .background-line`, near the end of this file). */
 .background-line {
-    /* Spans BOTH columns of the name grid and is pinned to row 2. Without this
-       it is a single-column auto-flow item, which pushes HP up beside it into
-       row 2 / column 2 and strands Gold alone on row 3 -- the counters must
-       instead sit together on the last row, HP above STR and Gold above Armor. */
-    grid-column: 1 / 3;
-    grid-row: 2;
     display: flex;
-    align-items: baseline;
     gap: 6px;
     min-width: 0;
 }
 
-/* The background name reads as a header, matching the size of the free-text
-   .background-input it replaces on a hand-made character, and a "Background:"
-   label precedes it. Barebones' two failed-career lines under it (Failed
-   Career, Failed Career Item) wear the same two rules: the earlier 15px/13px
-   "quieting" of those lines was overruled 2026-08-08 by the user with all
-   three on screen -- they read as one block, so they size as one. The greyed
-   labels keep the label/value distinction.
+/* The background name reads as a header, the same size as the free-text box
+   a hand-made character has in its place (both wear `.background-field`), and
+   a "Background" label precedes it. Barebones' two failed-career lines under
+   it (Failed Career, Failed Career Item) wear the same two rules: the earlier
+   15px/13px "quieting" of those lines was overruled 2026-08-08 by the user
+   with all three on screen -- they read as one block, so they size as one.
+   The greyed labels keep the label/value distinction.
 
    17px is still live: .background-label is also the label on the npc sheet's
    head lines (Role, Career, Background, Kind, Faction, Day rate), and nothing
@@ -2282,7 +2221,7 @@ textarea.omen-input {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif;
+    font-family: var(--ab-serif);
     font-size: 17px;
     font-variant: small-caps;
 }
@@ -2291,7 +2230,7 @@ textarea.omen-input {
 .failed-career-label,
 .failed-career-item-label {
     flex: 0 0 auto;
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif;
+    font-family: var(--ab-serif);
     font-size: 17px;
     font-variant: small-caps;
     color: var(--ab-muted);
@@ -2615,43 +2554,28 @@ textarea.omen-input {
     appearance: textfield;
 }
 
-/* Armor is editable (override). Numeric, no spinners; an active override shows
-   amber, with a reset-to-auto icon beside it. */
-.armor-input {
-    width: 3em;
-    text-align: center;
-    -moz-appearance: textfield;
-    appearance: textfield;
-}
-
-/* No spinners on either of the two above in Chromium and WebKit, which draw
-   them as these pseudo-elements. */
+/* No spinners on them either, in Chromium and WebKit, which draw them as these
+   pseudo-elements. The Armor box does the same with the rest of page 1
+   (`.cairn-character-sheet .cairn-shield .armor-input`). */
 .stat-input::-webkit-outer-spin-button,
-.stat-input::-webkit-inner-spin-button,
-.armor-input::-webkit-outer-spin-button,
-.armor-input::-webkit-inner-spin-button {
+.stat-input::-webkit-inner-spin-button {
     -webkit-appearance: none;
     margin: 0;
 }
 
+/* Armor is editable (an override): an active override shows amber, with a
+   reset-to-auto icon beside it. The box's size, alignment and weight, its
+   spinners, and where the icon sits are page 1's
+   (`.cairn-character-sheet .cairn-shield`). */
 .armor-counter.armor-overridden .armor-input {
     color: var(--ab-amber);
-    font-weight: bold;
 }
 
 .armor-reset {
-    margin-left: 4px;
     cursor: pointer;
     opacity: 0.7;
 }
 .armor-reset:hover { opacity: 1; }
-
-/* The d20 save-roll icon at the left of the STR/DEX/WIL labels. */
-.resource-roll .roll-icon {
-    font-size: 11px;
-    margin-right: 3px;
-    opacity: 0.9;
-}
 
 /* Save dice while Character Creation Mode is On (2026-09-01): grayed and
    inert. The templates drop the data-action (that is what makes it dead);
@@ -3141,8 +3065,11 @@ ol.combat-tracker li.combatant.cairn-drop-below {
  * stack; same tab set, same counters.                                          *
  ******************************************************************************/
 
-/* The character sheet lays this section out as a grid (name / background line /
-   counters). An NPC has none of that, so it becomes a simple stack. */
+/* The character sheet lays this section out as a grid (the name, Pronouns
+   and Age, the Background line, the description). An NPC's head is a simple
+   stack instead. The character's grid is scoped
+   `.cairn-character-sheet:not(.cairn-npc-sheet) .cairn-identity`, near the
+   end of this file, so it can't win over this. */
 .cairn-npc-sheet .character-sheet-section-name {
     display: flex;
     flex-direction: column;
@@ -3182,7 +3109,7 @@ ol.combat-tracker li.combatant.cairn-drop-below {
     display: flex;
     align-items: center;
     gap: 6px;
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif;
+    font-family: var(--ab-serif);
     font-variant: small-caps;
     font-size: 15px;
     /* The muted voice of the "Hired by…" label beside it. It named
@@ -3261,7 +3188,7 @@ ol.combat-tracker li.combatant.cairn-drop-below {
 }
 
 .cairn .cairn-limited-name {
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif;
+    font-family: var(--ab-serif);
     font-variant: small-caps;
     color: var(--ab-ink);
     border: none;
@@ -3480,10 +3407,10 @@ ol.combat-tracker li.combatant.cairn-drop-below {
     border-radius: 2px;
 }
 
-/* Breathing room between the tab headers and the tab content.
-   .cairn scope: see the note at .cairn .portrait. */
-.cairn .description,
-.cairn .tab[data-tab="notes"] {
+/* Breathing room at the top of the npc's Description page. Background & Notes
+   took it too until the pages moved to the rail, which left no tab headers
+   above it. .cairn scope: see the note at .cairn .portrait. */
+.cairn .description {
     padding-top: 12px;
 }
 
@@ -5257,7 +5184,7 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
 .ab-welcome-bookend img { display: block; width: 104px; height: 104px; object-fit: contain; border: none; }
 .ab-welcome-titles { display: flex; flex-direction: column; align-items: center; gap: 0; }
 .ab-welcome-title {
-    margin: 0; border: none; font-family: "Alegreya", Times, "Times New Roman", Georgia, serif;
+    margin: 0; border: none; font-family: var(--ab-serif);
     font-variant: small-caps; font-weight: bold; font-size: 30px; color: var(--ab-ink);
 }
 .ab-welcome-title sup { font-size: 0.45em; font-variant: normal; vertical-align: super; margin-left: 1px; }
@@ -5268,7 +5195,7 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
    reads as part of the ™ mark. */
 .ab-welcome-origin {
     margin: 10px 0 0; padding: 6px 12px; border: 1px solid var(--ab-accent); border-radius: 4px; background: var(--ab-accent-wash);
-    text-align: center; text-wrap: balance; font-family: "Alegreya", Times, "Times New Roman", Georgia, serif;
+    text-align: center; text-wrap: balance; font-family: var(--ab-serif);
     font-size: 16px; line-height: 1.3; color: var(--ab-ink);
 }
 .ab-welcome-byline { margin: 0; color: var(--ab-muted); font-size: 13px; }
@@ -5283,7 +5210,7 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
 .ab-welcome-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ab-welcome-heading {
     margin: 8px 0 0; padding-bottom: 2px; border-bottom: 1px solid var(--ab-rule);
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif; font-variant: small-caps;
+    font-family: var(--ab-serif); font-variant: small-caps;
     font-size: 17px; color: var(--ab-ink);
 }
 .ab-welcome-col > .ab-welcome-heading:first-child { margin-top: 0; }
@@ -5347,7 +5274,7 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
 .ab-welcome-folds { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .ab-welcome-fold > summary {
     display: flex; align-items: baseline; gap: 6px; list-style: none; cursor: pointer;
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif; font-variant: small-caps; font-weight: bold;
+    font-family: var(--ab-serif); font-variant: small-caps; font-weight: bold;
     font-size: 14px; color: var(--ab-ink);
 }
 .ab-welcome-fold > summary::-webkit-details-marker { display: none; }
@@ -5403,6 +5330,9 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
     position: absolute;
     top: calc(var(--header-height, 36px) + 12px);
     left: 100%;
+    /* A limited viewer's rail carries `hidden` (tab-rail.html), and core's
+       `[hidden]` rule, display: none !important in @layer blocks.base, beats
+       this: an earlier layer's !important beats everything in `system`. */
     display: flex;
     flex: none;
     flex-direction: column;
@@ -5420,7 +5350,6 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
     box-shadow: 3px 3px 8px var(--ab-shadow);
     line-height: normal;
 }
-.cairn.cairn-railed > .window-content > nav.cairn-tab-rail[hidden] { display: none; }
 .cairn.cairn-railed > .window-content > nav.cairn-tab-rail button {
     /* Core keeps a button at least --button-size (2em) tall; a tab is a 32px square. */
     --button-size: 32px;
@@ -5466,8 +5395,6 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
 .cairn-character-sheet .cairn-character { display: flex; flex-direction: column; min-height: 100%; }
 .cairn-character-sheet .cairn-pages { flex: 1 0 auto; display: flex; flex-direction: column; }
 .cairn-character-sheet .cairn-pages > .tab.active { display: flex; flex-direction: column; flex: 1 0 auto; height: auto; }
-/* The breathing room under the old tab strip is not wanted under a window header. */
-.cairn-character-sheet .cairn-pages .tab[data-tab="notes"] { padding-top: 0; }
 
 /* ---- Character page: head ------------------------------------------------- */
 .cairn-character-sheet .cairn-head {
@@ -5481,24 +5408,42 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
 .cairn-character-sheet .cairn-head .portrait-roll { right: 32px; }
 /* The name grid without the HP/Gold row it used to end in: the name, then
    Pronouns and Age (moved up from Description, user ask 2026-11-19), then the
-   background line and its description. */
+   background line and its description, beside the portrait. Placed from the
+   head's second column line to its fourth, as the shared name grid it
+   replaced always was. Every actor sheet takes this rule; on the npc sheet,
+   where this block is a flex column, the row and column templates compute
+   but lay nothing out. */
 .cairn-character-sheet .cairn-identity {
+    grid-column: 2 / 4;
     min-width: 0;
     min-height: 104px;
     grid-template-rows: 46px 28px 24px auto;
+    grid-template-columns: 1fr 1fr;
+    align-content: start;
 }
-/* Every row PINNED: the shared name grid pins the name to row 1 and the
-   description / failed career to row 3 and leaves the background line to
-   auto-placement, so a new row 2 pushed the background line onto the
-   description (seen on CT 123, 2026-11-19). */
+/* The grid itself is the character's alone. The npc sheet's name block
+   stacks in a flex column (`.cairn-npc-sheet .character-sheet-section-name`),
+   and that rule sits earlier in this file at the specificity the rule above
+   has, so an unscoped `display: grid` here would win and turn every npc head
+   (person, monster, companion, container, transport) into a grid. */
+.cairn-character-sheet:not(.cairn-npc-sheet) .cairn-identity {
+    display: grid;
+    column-gap: 8px;
+    row-gap: 2px;
+}
+/* Every row is pinned here, and only here. The shared rules used to pin the
+   background line to row 2 and the description to row 3, so Pronouns and Age,
+   the new row 2, landed in the background line's cell (seen on CT 123,
+   2026-11-19). */
 .cairn-character-sheet .cairn-identity > .name-line { grid-row: 1; }
 /* The character's name a size up (2026-11-20, user ask: "room for the
    character name in a little larger font"): 28px in the same 46px row, the
-   vertical padding halved to keep it. !important against the shared
-   .name-input's own, same layer. A long name scrolls in its input as before. */
+   vertical padding halved to keep it. It beats the shared .name-input on
+   specificity, in the same layer, with no !important on either. A long name
+   scrolls in its input as before. */
 .cairn-character-sheet .name-input {
-    font-size: 28px !important;
-    padding: 4px 8px !important;
+    font-size: 28px;
+    padding: 4px 8px;
 }
 .cairn-character-sheet .cairn-identity > .identity-bio-line { grid-row: 2; grid-column: 1 / 3; }
 .cairn-character-sheet .cairn-identity > .background-line { grid-row: 3; grid-column: 1 / 3; }
@@ -5506,7 +5451,7 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
 .cairn-character-sheet .cairn-identity > .failed-career-block { grid-row: 4; }
 .cairn-character-sheet .identity-bio-line {
     display: flex; align-items: center; gap: 12px; min-width: 0;
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif; font-size: 15px;
+    font-family: var(--ab-serif); font-size: 15px;
 }
 .cairn-character-sheet .identity-bio-line > div { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .cairn-character-sheet .identity-bio-line label {
@@ -5529,10 +5474,10 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
    fields. The box is core's own text input, stated from core's variables
    (foundry2.css, @layer elements.forms) — the Pronouns input's border,
    ground, radius and ink — at the identity line's 24px, on both branches: the
-   hand-made input (whose generic rule strips its box) and the generated
-   background's name, a read-only input the picker fills (an input because core
-   scopes those variables to input elements: a span measured transparent).
-   dev:sheet-rail compares the boxes property by property. */
+   hand-made input and the generated background's name, a read-only input the
+   picker fills (an input because core scopes those variables to input
+   elements: a span measured transparent). dev:sheet-rail compares the boxes
+   property by property. */
 .cairn-character-sheet .background-line { align-items: center; }
 .cairn-character-sheet .background-line .background-label { flex: 0 0 auto; margin: 0; white-space: nowrap; }
 /* The label FACE, one rule for every label on the character sheet that reads
@@ -5546,7 +5491,7 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
 .cairn-character-sheet .character-description .character-description-heading,
 .cairn-character-sheet .notes-omen .omen-label {
     color: var(--ab-ink);
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif;
+    font-family: var(--ab-serif);
     font-size: 15px; font-weight: bold; font-variant: small-caps; line-height: 18px;
 }
 /* ...and the answers under them indented, on a thin accent rule — Omen's
@@ -5567,15 +5512,18 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
 }
 .cairn-character-sheet .notes-omen .omen-input:focus-visible { box-shadow: -2px 0 0 var(--ab-accent); }
 .cairn-character-sheet .notes-omen .omen-display { margin-top: 2px; }
+/* No !important: core's input rules all sit in layers before `system` (the
+   @layer order at the top of core's foundry2.css), and this beats the shared
+   .background-name on specificity. */
 .cairn-character-sheet .background-line .background-field {
     flex: 1 1 auto; min-width: 0; box-sizing: border-box;
-    height: 24px !important; line-height: 22px; padding: 0 0.5rem;
-    background: var(--input-background-color) !important;
-    border: 1px solid var(--input-border-color) !important;
+    height: 24px; line-height: 22px; padding: 0 0.5rem;
+    background: var(--input-background-color);
+    border: 1px solid var(--input-border-color);
     border-radius: 4px; box-shadow: var(--input-box-shadow);
     color: var(--input-text-color);
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif !important;
-    font-size: 15px !important; font-variant: small-caps;
+    font-family: var(--ab-serif);
+    font-size: 15px; font-variant: small-caps;
 }
 /* The generated name keeps its ellipsis; in Creation Mode a click picks, and
    outside it the read-only field shows no text caret. */
@@ -5605,7 +5553,7 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
    13px and a 26px box, with the row's 6px and 1px gaps. */
 .cairn-character-sheet .cairn-abilities-head,
 .cairn-character-sheet .cairn-hp-head {
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif;
+    font-family: var(--ab-serif);
     font-weight: bold; font-variant: small-caps; color: var(--ab-muted); line-height: 14px;
 }
 .cairn-character-sheet .cairn-abilities-head { display: flex; align-items: flex-end; gap: 6px; margin-bottom: 2px; font-size: 12px; }
@@ -5634,8 +5582,8 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
 .cairn-character-sheet .cairn-hp-head .head-slash { margin: auto; font-size: 13px; }
 /* HP's fill (round 5, Base Knavery's bar): behind the numbers, its width the
    share of max, one colour at full and another below it; a red frame and
-   number at 0. */
-.cairn-character-sheet .hp-counter .resource-input-wrapper { position: relative; overflow: hidden; }
+   number at 0. The number half is the box's other 50%. */
+.cairn-character-sheet .hp-counter .resource-input-wrapper { width: 50%; position: relative; overflow: hidden; }
 .cairn-character-sheet .hp-counter .hp-fill {
     position: absolute; left: 0; top: 0; bottom: 0;
     background: var(--ab-hp-fill); pointer-events: none;
@@ -5643,16 +5591,15 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
 .cairn-character-sheet .hp-counter.low .hp-fill { background: var(--ab-hp-fill-low); }
 .cairn-character-sheet .hp-counter .resource-input-wrapper > :not(.hp-fill) { position: relative; }
 /* HP's + and − (round 6, user ask 2026-11-20) around the "HP" label, inside
-   its half of the box: the half takes the label's 50%, the buttons copy Base
-   Knavery's step-button reset at a size that fits the box's line, so the row
-   does not grow. */
+   its half of the box (`.hp-label-half` is 50% wide, the numbers the other
+   50%); the buttons copy Base Knavery's step-button reset at a size that
+   fits the box's line, so the row does not grow. */
 .cairn-character-sheet .hp-counter .hp-label-half {
     width: 50%; display: flex; align-items: center; justify-content: center; gap: 6px;
     /* The WHOLE half wears the label's bar (.resource-counter label), not just
        the letters: seen in the light theme, where the bar differs from the page. */
     background-color: var(--ab-bar); color: var(--ab-on-bar);
 }
-.cairn-character-sheet .hp-counter .hp-label-half label { width: auto; }
 .cairn-character-sheet .hp-counter .hp-step {
     --button-size: 20px; flex: 0 0 auto; width: 20px; height: 20px; min-height: 20px;
     padding: 0; margin: 0; line-height: 1;
@@ -5713,7 +5660,7 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
    Die of Fate's teal. */
 .cairn-character-sheet .cairn-ability .resource-roll {
     display: inline-flex; align-items: center; gap: 6px;
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif;
+    font-family: var(--ab-serif);
     font-size: 18px; font-weight: bold; font-variant: small-caps;
     color: var(--ab-ink); cursor: pointer;
 }
@@ -5741,7 +5688,7 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
 .cairn-character-sheet .cairn-band {
     margin-top: 10px; padding-top: 8px; border-top: 2px solid var(--ab-line);
     display: flex; flex-direction: column; gap: 6px;
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif; font-size: 16px;
+    font-family: var(--ab-serif); font-size: 16px;
 }
 /* A row and its label, shared with .cairn-states (Deprived and Panicked,
    further down), whose two boxes line up on the one label width. */
@@ -5768,9 +5715,12 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
 .cairn-character-sheet .cairn-left > .trait-sentence .trait-edit:focus-visible { color: var(--ab-ink); }
 /* No traits and no age: the label and the pen alone. */
 .cairn-character-sheet .cairn-left > .trait-sentence.trait-sentence-empty .trait-edit { margin-left: 0; }
-/* Too much gold: the shared .overburdened-gold paints a COUNTER's frame red
-   over a black fill; a band row has neither, so the cue is the red figure. */
-.cairn-character-sheet .cairn-band .band-gold.overburdened-gold { background: none; border: none; }
+/* Too much gold: the Gold label, the figure and the figure's box go red (a
+   band row has no frame of its own to paint). The red is --ab-peril, the
+   palette's in-peril red with a dark value (review #34 finding 101): core's
+   --color-level-error-border is one fixed maroon, #750003, about 1.6:1
+   against the dark ground and barely different from the black border in
+   light, so the cue read as no cue. */
 .cairn-character-sheet .cairn-band .band-gold.overburdened-gold .band-label,
 .cairn-character-sheet .cairn-band .band-gold.overburdened-gold .gold-input { color: var(--ab-peril); }
 .cairn-character-sheet .cairn-band .band-gold.overburdened-gold .gold-input { border-color: var(--ab-peril); }
@@ -5801,17 +5751,22 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
     display: flex; flex-direction: column; align-items: center; justify-content: center;
 }
 .cairn-character-sheet .cairn-armor-box > .armor-label {
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif;
+    font-family: var(--ab-serif);
     /* line-height above the size: Alegreya's glyphs run taller than their
        size, and a line box of exactly the size clips them (dev:sheet-layout,
        2026-11-19). */
     font-size: 15px; font-weight: bold; font-variant: small-caps; line-height: 19px; margin: 0;
 }
+/* A number box with no spinners: textfield for Firefox, and Chromium and
+   WebKit draw theirs as the two pseudo-elements below. */
 .cairn-character-sheet .cairn-shield .armor-input {
     width: 34px; height: 24px !important; padding: 0;
     background: none !important; border: none !important;
     text-align: center; font-size: 18px; font-weight: bold;
+    -moz-appearance: textfield; appearance: textfield;
 }
+.cairn-character-sheet .cairn-shield .armor-input::-webkit-outer-spin-button,
+.cairn-character-sheet .cairn-shield .armor-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .cairn-character-sheet .cairn-shield .armor-input:focus { box-shadow: none; }
 /* Off the shield's lower right, short of the label beside it. */
 .cairn-character-sheet .cairn-shield .armor-reset { position: absolute; right: -6px; bottom: -4px; margin: 0; font-size: 11px; }
@@ -5827,7 +5782,7 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
     display: flex; flex-direction: column; align-items: center; gap: 2px;
     width: auto; height: auto; min-height: 0; min-width: 0; padding: 2px 0; margin: 0;
     background: none; border: none; box-shadow: none; line-height: 1;
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif;
+    font-family: var(--ab-serif);
     font-size: 12px; font-weight: bold; font-variant: small-caps; color: var(--ab-ink);
     text-align: center; white-space: normal; cursor: pointer;
 }
@@ -5850,10 +5805,10 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
     filter: drop-shadow(0 0 3px var(--ab-accent)) drop-shadow(0 0 6px var(--ab-accent));
 }
 /* The light's radius, and "+1 Armor" under an equipped shield in the same
-   face (2026-11-21, user ask). */
+   face (2026-11-21, user ask): core's sans, Signika, by core's own token. */
 .cairn-character-sheet .light-hold .light-radius,
 .cairn-character-sheet .shield-hold .shield-bonus {
-    font-family: "Signika", ui-sans-serif, sans-serif; font-size: 10px; font-weight: normal;
+    font-family: var(--font-sans); font-size: 10px; font-weight: normal;
     font-variant: normal; line-height: 12px; color: var(--ab-muted);
 }
 /* Greyed, and still hoverable for its tooltip (a disabled button gets
@@ -5862,7 +5817,7 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
 .cairn-character-sheet .cairn-vitals .hp-counter { align-self: stretch; }
 .cairn-character-sheet .cairn-slots-line {
     display: flex; justify-content: center; align-items: baseline; gap: 6px; width: 100%;
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif; font-size: 16px;
+    font-family: var(--ab-serif); font-size: 16px;
 }
 .cairn-character-sheet .cairn-slots-line i { opacity: 0.5; }
 .cairn-character-sheet .cairn-slots-line .slots-label { font-weight: bold; font-variant: small-caps; }
@@ -5878,7 +5833,7 @@ header.character-generator.directory-header .header-actions > button:not(.cairn-
    one label width, so the two boxes line up. */
 .cairn-character-sheet .cairn-states {
     display: flex; flex-direction: column; gap: 4px;
-    font-family: "Alegreya", Times, "Times New Roman", Georgia, serif; font-size: 16px;
+    font-family: var(--ab-serif); font-size: 16px;
 }
 .cairn-character-sheet .cairn-states .deprived-check,
 .cairn-character-sheet .cairn-states .panicked-check { margin: 0; }

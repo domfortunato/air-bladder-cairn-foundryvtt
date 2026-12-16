@@ -194,6 +194,17 @@ If you find yourself wanting a dark value that is just the light one dimmed, che
 contrast first: the dark backdrop is `rgb(10, 9, 17)`, which is much darker than most
 "dark mode" palettes assume, and mid-greys that look safe disappear on it.
 
+## Fonts work the same way
+
+The sheet's serif face is a token too: `--ab-serif`, first in the `:root` block of
+`css/cairn.css`. It's Alegreya and the fallbacks it has always shipped with, and it has
+no dark value, since a face doesn't change with the scheme. A rule that wants the serif
+says `font-family: var(--ab-serif)`; don't write the stack out again. Don't swap in
+core's `--font-serif` either: that one's Amiri.
+
+Where a rule wants core's sans face, it names core's own token, `var(--font-sans)`
+(Signika), rather than spelling the stack out.
+
 ---
 
 ## The print page is exempt — on purpose

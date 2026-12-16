@@ -92,8 +92,10 @@
                             <span class="content-source-label">({{ localize 'CAIRN.Source' }} {{contentSourceLabel}})</span>
                             {{/if}}
                         </div>
-                        {{! Row 3 of the name grid: 2e carries the background's description
-                            here, Barebones the failed-career line. The two never coexist. }}
+                        {{! Row 4 of the name grid, under the Background line (pinned at
+                            `.cairn-character-sheet .cairn-identity > .background-description`):
+                            2e carries the background's description here, Barebones the
+                            failed-career line. The two never coexist. }}
                         {{#if backgroundDescription}}
                         <div class="background-description">{{{backgroundDescription}}}</div>
                         {{/if}}
