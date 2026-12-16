@@ -398,23 +398,22 @@ export const withGrantSource = (item, source) => ({
 
 /**
  * A weapon or armour that generation grants arrives EQUIPPED, so Armor derives
- * to what the prose promises: a 2e character's starting gear at generation,
- * any background's on a background swap and on a re-deal, a hireling's career
- * gear, an NPC's
- * Background gear, and what a background's QUESTION or a BOND grants (review
- * #34 finding 224 brought those two into line with the starting gear). The
- * pack document's own `equipped` is copied verbatim by itemDataFromDocument,
- * and every shipped Item pack stores it false (`check:fields` holds that since
- * 2026-11-25), so without this every Fletchwind's question-2 bow arrived
- * unequipped. A new object, never a write into the resolved data it was given.
+ * to what the prose promises: a background's starting gear, at generation, on a
+ * background swap and on a re-deal, 2e and Barebones alike (a Barebones
+ * character's at generation since 2026-12-15, user ruling: a Soldier's Spiked
+ * Boots used to arrive unequipped there and equipped on a swap), a hireling's
+ * career gear, an NPC's Background gear, and what a background's QUESTION or a
+ * BOND grants (review #34 finding 224 brought those two into line with the
+ * starting gear). The pack document's own `equipped` is copied verbatim by
+ * itemDataFromDocument, and every shipped Item pack stores it false
+ * (`check:fields` holds that since 2026-11-25), so without this every
+ * Fletchwind's question-2 bow arrived unequipped. A new object, never a write
+ * into the resolved data it was given.
  *
- * Not Barebones generation's own grants. generateBarebonesCharacter leaves its
- * background gear as the pack stores it, so a Soldier's Spiked Boots arrive
- * unequipped while a swap onto Soldier equips them. Whether it should equip is
- * an open ruling (refactor survey 2026-12-14, GEN-7). Its Additional Gear rolls
- * and the failed-career keepsake aren't equipped either. The kit's weapon and
- * armor (rollBarebonesEquipment) don't come through here: those equip whatever
- * their table dealt without asking its type.
+ * The Barebones kit's Additional Gear rolls and the failed-career keepsake stay
+ * unequipped, weapon or not. The kit's own weapon and armor
+ * (rollBarebonesEquipment) are equipped, but they don't come through here: that
+ * function equips whatever their table dealt without asking its type.
  * @param {Object} item  item data
  * @returns {Object}
  */
@@ -1826,9 +1825,10 @@ const rollBarebonesEquipment = async (avoid = new Set()) => {
 /**
  * Generate a Cairn Barebones character: a random d100 background (a name plus
  * three items), 3d6 abilities, 1d6 HP, 3d6 coins, the same eight traits and age
- * as 2e, and the SRD's equipment procedure — the background's gear, the base
- * Rations and Torch, a rolled Armor and Weapon (equipped), and one roll on
- * Additional Gear (a second if Armor came up None).
+ * as 2e, and the SRD's equipment procedure — the background's gear (a weapon or
+ * armor among it equipped, as at 2e generation), the base Rations and Torch, a
+ * rolled Armor and Weapon (equipped), and one roll on Additional Gear (a second
+ * if Armor came up None).
  *
  * No bond: bonds are 2e's alone (the setting that lent one to Barebones was
  * removed 2026-08-09). One GM-gated extra, the "failed career": a second
@@ -1848,8 +1848,9 @@ export const generateBarebonesCharacter = async (chosenBg = null) => {
   // The background's three items, and (Merchant/Peddler only) its transport.
   // `avoid` is threaded in because one of those "items" can be a roll on the
   // Additional Gear table, which must not hand back something already granted.
+  // Weapons and armor equipped (equipIfArms), as on a swap or a re-deal.
   const avoid = new Set(["rations", "torch"]);
-  const bgItems = tagBackgroundGear(await resolveStartingGear(bg, avoid));
+  const bgItems = tagBackgroundGear(await resolveStartingGear(bg, avoid)).map(equipIfArms);
   const containers = (bg.system.containers ?? []).map((c) => ({ ...c, grantSource: "background" }));
 
   // Steps 5 and 6 — the shared equipment procedure (rollBarebonesEquipment).
@@ -3148,10 +3149,13 @@ export const changeBackground = async (actor, newBg = null, { ignoreHandBuilt = 
     const backgrounds = await getBackgroundsFor(source);
     // Say why nothing happened. An empty pool is now reachable on purpose (a
     // homebrew-only game with nothing authored yet), so a bare `return` would
-    // read as a dead button.
+    // read as a dead button. `customOnly` is about the 2e pool alone, so a
+    // Barebones character gets its own sentence whatever the 2e toggles say.
     if (!backgrounds.length) {
-      ui.notifications?.warn(game.i18n.localize(
-        source === "2e" && customOnly() ? "CAIRN.NoCustomBackgrounds" : "CAIRN.NoBackgrounds2e"));
+      let key = "CAIRN.NoBackgrounds2e";
+      if (source === "barebones") key = "CAIRN.NoBackgroundsBarebones";
+      else if (source === "2e" && customOnly()) key = "CAIRN.NoCustomBackgrounds";
+      ui.notifications?.warn(game.i18n.localize(key));
       return false;
     }
     const pool = backgrounds.filter((b) => b.uuid !== actor.system.backgroundUuid);
@@ -3172,7 +3176,7 @@ export const changeBackground = async (actor, newBg = null, { ignoreHandBuilt = 
   if (toDelete.length) await actor.deleteEmbeddedDocuments("Item", toDelete, { render: false, abNoStatusCard: true });
   await clearGrantedContainers(actor);
 
-  // In with the new. Weapons and armor arrive equipped (equipIfArms), as at 2e
+  // In with the new. Weapons and armor arrive equipped (equipIfArms), as at
   // generation, so Armor derives to the value the background intends.
   // resolveStartingGear, not a plain reference lookup, so a Barebones
   // background whose gear includes an SRD instruction ("Spellbook", "Random
@@ -4289,9 +4293,8 @@ const rollNpcTraits = async () => ({
  * in the system whose entries carry gear — an NPC Background is a word off a
  * d20 table and a 2e background grants far more than a stranger should have.
  * Lord and Politician map to nothing and get nothing. Weapons and armor arrive
- * equipped (equipIfArms), as a hireling's career gear and a 2e character's
- * starting gear do (a Barebones character's isn't equipped at generation; see
- * equipIfArms).
+ * equipped (equipIfArms), as a hireling's career gear and a character's
+ * starting gear do.
  *
  * Through `resolveStartingGear`, NOT a bare `resolveRefs`. Nine Barebones
  * backgrounds write a row as an INSTRUCTION rather than an item ("Random
