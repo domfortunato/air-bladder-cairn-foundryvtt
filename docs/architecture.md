@@ -51,11 +51,11 @@ and a set of feature files that mostly do not know about each other.
 | Stylesheet | 1 file, ~6,000 lines |
 | Compendium source documents | ~1,140 YAML files across 29 packs |
 | Interface translations | 7 languages, plus 1 content overlay |
-| Development tooling | ~101,300 lines of `.mjs`, none of it shipped to a browser |
+| Development tooling | ~104,200 lines of `.mjs`, none of it shipped to a browser |
 
 Rounded on purpose, every row measured 2026-11-21, after the Equip round and
 review #36 (the time before was 2026-11-01, review #34), except the tooling
-row, re-measured 2026-12-15 when the importers' shared `lib.mjs` landed. An exact line
+row, re-measured 2026-12-15 when the probe kit landed. An exact line
 count in prose drifts with every commit, and this table did, the day after it
 was written (review #27) — and again when one row was re-measured and the rest
 kept the old date (review #34 finding 261). A **code line** is a line carrying
@@ -393,10 +393,10 @@ Worth knowing before anyone counts lines and draws a conclusion.
 - **`art/` and `icons/`** are images: roughly 2,900 gallery images plus 25
   interface icons. Provenance for every set is in
   [`provenance.md`](provenance.md).
-- **`tools/`** never reaches a browser. It holds 114 browser probes
+- **`tools/`** never reaches a browser. It holds 116 browser probes
   (`tools/dev/e2e-*.mjs`), 27 scripts under `tools/import/` (three of them,
   `lib.mjs`, `uuid.mjs` and `svg-size.mjs`, are code the importers share), and
-  the offline gates and translation tooling — around 101,300 lines, more than
+  the offline gates and translation tooling — around 104,200 lines, more than
   twice the system itself. [`release-testing.md`](release-testing.md) lists what
   each probe covers.
 

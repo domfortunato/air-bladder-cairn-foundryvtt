@@ -22,7 +22,7 @@
  *
  * It holds more than wiring now, each rule with its story below: the run list,
  * the fleet's own rule, the file-name rule (a dev: probe runs
- * e2e-<script name>.mjs), four rules over the probes' text, the import
+ * e2e-<script name>.mjs), five rules over the probes' text, the import
  * check (every module export a probe reaches still exists, in
  * probe-imports.mjs, which reads module/ for those exports), the probe
  * reporter's self-test (report-self-test.mjs, run as a child process), and
@@ -36,6 +36,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import { execPath } from "node:process";
+import { parse } from "acorn";
 import { checkProbeImports, probeImportsSelfTest } from "./probe-imports.mjs";
 
 const require = createRequire(import.meta.url);
@@ -193,6 +194,167 @@ for (const f of files) {
 shadowProblems.length === 0
   ? ok("every settings.get shadow, function or arrow form, forwards its arguments and passes document requests through")
   : fail(`${shadowProblems.length} settings.get shadow(s) that would make a world-setting write create a duplicate document:\n         ${shadowProblems.join("\n         ")}`);
+
+// A TOAST RECORDER FORMATS WHAT IT RECORDS (refactor survey 2026-12-15,
+// PROBE-6). Core makes a toast's text inside Notifications#notify (client
+// applications/ui/notifications.mjs): with {format} or {localize: true} the
+// message argument is a translation KEY. A recorder that pushes the argument
+// as it came records the key, so a leg comparing it with the text reads red,
+// and a leg asserting that some warning didn't come passes even when it did.
+// That's what redded three probes on 2026-11-21 (c1d3b279), when S35 moved
+// names into {format}: eight recorders in six probes pushed String(msg), six
+// of them on an alias (`notes.warn = …`) and one put on with
+// Object.defineProperty, so a rule that read only `ui.notifications.warn = `
+// would have seen one of them. This finds
+// every function put on a toast method (info, warn, error, success, notify) of
+// ui.notifications: assigned there directly, through a name bound to
+// ui.notifications, as a const named on the right-hand side, or with
+// Object.defineProperty. If it pushes anything, it has to branch on the
+// options' format (`o?.format ? …`, `rest[0]?.format ? …`) or go through the
+// probe kit's toastMessage (lib.mjs), a copy of core's formatting. It's read
+// with acorn, so a recorder over several lines is one function and a comment
+// in it doesn't count. What it can't see: a recorder handed over any way but a
+// const in the same file, or a toast method reached by a spelling it doesn't
+// know. Same rule as NOT_PROBES for the exemptions: short, each with its
+// reason. An exempt file's recorder must carry the entry's needle, and an
+// entry with nothing left to match fails.
+const TOAST_METHODS = new Set(["info", "warn", "error", "success", "notify"]);
+const FORMAT_BRANCH = /(?:\?\.|\.)format\s*\?(?![.?])|\btoastMessage\s*\(/;
+const RAW_RECORDER_EXEMPT = new Map([
+  ["e2e-broken.mjs", { needle: "heard.push(String(m))", why: "its two notify recorders keep the KEY on purpose: the legs ask whether a toast was raised and which one (`heard.includes(\"CAIRN.Notify.CastNotEquipped\")`), whatever the language" }],
+  ["e2e-hotbar.mjs", { needle: "seen.push(String(msg))", why: "createCairnMacro localizes its refusals before it raises them (`warn(game.i18n.localize(\"CAIRN.Macro.OwnedItemsOnly\"))`), so the message already is the text the leg compares; move it onto recordToasts when the leg is next touched" }],
+]);
+
+/**
+ * The toast recorders in `src` that push without formatting: for each, the line
+ * where it's put on the toast method, and its text with the comments blanked.
+ * @param {string} src
+ * @returns {{line: number, body: string}[]}
+ */
+function rawToastRecorders(src) {
+  const comments = [];
+  const ast = parse(src, {
+    ecmaVersion: "latest", sourceType: "module", locations: true,
+    onComment: (_block, _text, start, end) => comments.push([start, end]),
+  });
+  let code = "";
+  let at = 0;
+  for (const [start, end] of comments) {
+    code += src.slice(at, start) + src.slice(start, end).replace(/[^\n]/g, " ");
+    at = end;
+  }
+  code += src.slice(at);
+
+  const nodes = [];
+  const walk = (n) => {
+    nodes.push(n);
+    for (const [k, v] of Object.entries(n)) {
+      if (k === "loc") continue;
+      for (const c of Array.isArray(v) ? v : [v]) if (c && typeof c.type === "string") walk(c);
+    }
+  };
+  walk(ast);
+
+  const unchain = (n) => (n?.type === "ChainExpression" ? n.expression : n);
+  // A member's name; null when it's computed from something that isn't a literal.
+  const nameOf = (m) => (m.computed ? (m.property.type === "Literal" ? String(m.property.value) : null) : m.property.name);
+  const isUiNotes = (n) => {
+    const m = unchain(n);
+    if (m?.type !== "MemberExpression" || nameOf(m) !== "notifications") return false;
+    const o = unchain(m.object);
+    return (o.type === "Identifier" && o.name === "ui")
+      || (o.type === "MemberExpression" && nameOf(o) === "ui" && o.object.type === "Identifier"
+        && ["globalThis", "window", "self"].includes(o.object.name));
+  };
+  const aliases = new Set(nodes
+    .filter((n) => n.type === "VariableDeclarator" && n.id.type === "Identifier" && isUiNotes(n.init))
+    .map((n) => n.id.name));
+  const isNotes = (n) => isUiNotes(n) || (n?.type === "Identifier" && aliases.has(n.name));
+  // A computed key (the kit's `notes[level]`) might be any of them.
+  const isToastKey = (key) => key === null || TOAST_METHODS.has(key);
+  const isFn = (n) => n?.type === "ArrowFunctionExpression" || n?.type === "FunctionExpression";
+  const named = [];
+  for (const n of nodes) {
+    if (n.type === "VariableDeclarator" && n.id.type === "Identifier" && isFn(n.init)) named.push({ name: n.id.name, at: n.start, fn: n.init });
+    if (n.type === "FunctionDeclaration" && n.id) named.push({ name: n.id.name, at: n.start, fn: n });
+  }
+  // The function a site puts on: written in place, or the nearest one of that name above it.
+  const fnAt = (value, site) => {
+    if (isFn(value)) return value;
+    if (value?.type !== "Identifier") return null;
+    return named.filter((d) => d.name === value.name && d.at < site).at(-1)?.fn ?? null;
+  };
+
+  const sites = [];
+  for (const n of nodes) {
+    if (n.type === "AssignmentExpression" && n.operator === "=" && n.left.type === "MemberExpression"
+      && isNotes(n.left.object) && isToastKey(nameOf(n.left))) {
+      sites.push({ node: n, fn: fnAt(n.right, n.start) });
+    }
+    if (n.type === "CallExpression" && n.callee.type === "MemberExpression" && !n.callee.computed
+      && n.callee.object.type === "Identifier" && n.callee.object.name === "Object"
+      && n.callee.property.name === "defineProperty" && isNotes(n.arguments[0])
+      && n.arguments[2]?.type === "ObjectExpression") {
+      const key = n.arguments[1]?.type === "Literal" ? String(n.arguments[1].value) : null;
+      const value = n.arguments[2].properties
+        .find((p) => p.type === "Property" && !p.computed && (p.key.name ?? p.key.value) === "value")?.value;
+      if (isToastKey(key)) sites.push({ node: n, fn: fnAt(value, n.start) });
+    }
+  }
+  return sites
+    .filter((s) => s.fn)
+    .map((s) => ({ line: s.node.loc.start.line, body: code.slice(s.fn.start, s.fn.end) }))
+    .filter((s) => /\.push\s*\(/.test(s.body) && !FORMAT_BRANCH.test(s.body));
+}
+
+// The rule's own self-test: each fixture has to be flagged exactly as many
+// times as it says, so a form the rule stops seeing shows here first.
+const RECORDER_FIXTURES = [
+  ["a raw recorder", "ui.notifications.warn = (m) => { seen.push(String(m)); };", 1],
+  ["one over several lines, on an alias", "const notes = ui.notifications;\nnotes.error = function (m, ...rest) {\n  seen.push(String(m));\n  return null;\n};", 1],
+  ["a const put on with defineProperty", "const shadow = (m) => { seen.push(m); };\nObject.defineProperty(ui.notifications, \"info\", { value: shadow, configurable: true });", 1],
+  ["one whose only format branch is in a comment", "ui.notifications.warn = (m) => {\n  // o?.format ? game.i18n.format(m, o.format) : m\n  seen.push(m);\n};", 1],
+  ["notify, on globalThis.ui", "globalThis.ui.notifications.notify = (m) => { seen.push(m); };", 1],
+  ["a const assigned by name", "const rec = (m) => { seen.push(m); };\nui.notifications.success = rec;", 1],
+  ["one that formats", "ui.notifications.warn = (m, o) => { seen.push(o?.format ? game.i18n.format(String(m), o.format) : String(m)); };", 0],
+  ["the kit's, through toastMessage", "const notes = ui.notifications;\nconst rec = function (m, ...rest) { records.push(toastMessage(m, ...rest)); };\nnotes[level] = rec;", 0],
+  ["a restore, a counter and a method that isn't a toast", "const orig = ui.notifications.warn;\nui.notifications.warn = () => { count += 1; };\nui.notifications.warn = orig;\nui.notifications.clear = () => { seen.push(1); };", 0],
+];
+const recorderSelfTest = RECORDER_FIXTURES
+  .map(([label, src, want]) => {
+    try {
+      const got = rawToastRecorders(src).length;
+      return got === want ? null : `${label}: flagged ${got} time(s), should be ${want}`;
+    } catch (e) {
+      return `${label}: ${e.message}`;
+    }
+  })
+  .filter(Boolean);
+
+const rawRecorders = [];
+const rawRecorderHits = new Map();
+for (const f of files) {
+  let flagged;
+  try {
+    flagged = rawToastRecorders(fs.readFileSync(path.join(dir, f), "utf8"));
+  } catch (e) {
+    rawRecorders.push(`${f} doesn't parse, so its recorders can't be read (${e.message})`);
+    continue;
+  }
+  for (const { line, body } of flagged) {
+    const exempt = RAW_RECORDER_EXEMPT.get(f);
+    if (exempt && body.includes(exempt.needle)) rawRecorderHits.set(f, (rawRecorderHits.get(f) ?? 0) + 1);
+    else rawRecorders.push(`${f}:${line}`);
+  }
+}
+const staleRecorderExempt = [...RAW_RECORDER_EXEMPT.keys()].filter((f) => !rawRecorderHits.has(f));
+rawRecorders.length === 0 && staleRecorderExempt.length === 0 && recorderSelfTest.length === 0
+  ? ok(`every toast recorder formats what it records or goes through the kit's toastMessage (${RAW_RECORDER_EXEMPT.size} files exempt, with their reasons; the rule's self-test passes on its ${RECORDER_FIXTURES.length} fixtures)`)
+  : fail([
+    rawRecorders.length && `${rawRecorders.length} toast recorder(s) pushing a message with no format branch, so a toast that moves its names into {format} hands them the KEY; use abProbeKit.recordToasts, or push abProbeKit.toastMessage(m, ...rest), which format it as core does; the least this rule takes is a branch on the options' format (o?.format ? game.i18n.format(String(m), o.format) : String(m)), which still records a {localize: true} toast's key and doesn't escape the values:\n         ${rawRecorders.join("\n         ")}`,
+    staleRecorderExempt.length && `stale RAW_RECORDER_EXEMPT entries (missing, or nothing left to exempt): ${staleRecorderExempt.join(", ")}`,
+    recorderSelfTest.length && `the recorder rule's self-test failed, so its result above can't be trusted:\n         ${recorderSelfTest.join("\n         ")}`,
+  ].filter(Boolean).join("\n         "));
 
 // `game.i18n.format` CANNOT BE SHADOWED BY ASSIGNMENT. Core aliases it with
 // `Object.defineProperties(Localization.prototype, {format: …})`, which is

@@ -760,6 +760,205 @@ export function createReport() {
 }
 
 /**
+ * THE PROBE KIT: a settings shadow and a toast recorder, on every page a probe
+ * joins with (refactor survey 2026-12-15, PROBE-6).
+ *
+ *   const unshadow = abProbeKit.shadowSettings({ "air-bladder.use-bonds": false });
+ *   const { records, restore } = abProbeKit.recordToasts("warn", { swallow: true });
+ *   try { ...the leg... } finally { restore(); unshadow(); }
+ *
+ * Both run in the page, inside a page.evaluate. `abProbeKit` is a global that
+ * joinAsGM and joinAs put on the page with page.addInitScript before they
+ * navigate, so every document the page loads from then on has it, a reload
+ * included. Loading it does nothing else: the init script only defines
+ * functions on that one global, inside a try, so it can't throw into a page
+ * that hasn't loaded Foundry yet, and nothing is shadowed or recorded until a
+ * probe calls one. It uses no API that needs a secure context, because the
+ * fleet serves Foundry over plain http on a LAN address, where crypto.subtle
+ * and its kind are undefined (batch 35's dev:css-snapshot crashed on one).
+ *
+ * shadowSettings(forced) answers each "namespace.key" in `forced` (a plain
+ * object or a Map) with its forced value and never calls the getter under it
+ * for that key, so a retired key that isn't registered any more can be forced
+ * too. Every other read goes to the getter under it with every argument. A
+ * {document: true} request goes to ClientSettings.prototype.get first, forced
+ * key or not, in the shape check:probes holds every shadow to. That's the
+ * request ClientSettings#set makes for the Setting document it's about to
+ * update, and a shadow that answers it with a value turns the write into the
+ * creation of a duplicate Setting (the dev world held 131 once). This shadow
+ * is in every probe that uses the kit, so a mistake in it would be in all of
+ * them at once: dev:probe-kit writes a world setting under it and shows the
+ * write lands on the setting's own document, with every Setting creation
+ * refused in the page.
+ *
+ * recordToasts(level, {swallow}) records each ui.notifications[level] call
+ * (info, warn, error or success) as the message core would show, worked out by
+ * toastMessage below, a copy of core's own formatting. With swallow false, the
+ * default, the toast still goes to the method under it and shows. With swallow
+ * true nothing shows and nothing reaches the console, so a swallowed error
+ * isn't a console error, and the caller gets a stand-in notification back.
+ * Only that one method is shadowed, so a call straight to notify isn't
+ * recorded. With a translation key and {format}, a format value holding &,
+ * <, >, " or ' is recorded escaped, the way core shows it (a message that
+ * isn't a key is cleaned too, which turns " and ' back): build the expected
+ * text with
+ * abProbeKit.toastMessage(key, options), or escape the value yourself.
+ *
+ * Each returns a restore, and they NEST: a second shadow of the same method
+ * sits over the first, and restores run newest first. A restore that isn't the
+ * newest one left on its method throws and changes nothing, and one that has
+ * already run does nothing and returns false. restoreAll() takes off
+ * everything the kit put on the page, newest first, and never throws, for a
+ * Node finally after a leg died between an install and its restore. It returns
+ * how many it restored and what refused: a kit shadow with a hand-written one
+ * still over it stays, and says so.
+ *
+ * It doesn't cover every shadow, and isn't meant to: a shadow that counts
+ * calls, a negative control and a recorder that keeps the key are still
+ * written by hand, and check:probes still holds those to its rules. Older
+ * probes keep their own until they're next touched.
+ */
+function probeKit() {
+  try {
+    if (globalThis.abProbeKit) return;
+
+    // Every install not yet restored, oldest first.
+    const installed = [];
+    const track = (what, isNewest, undo) => {
+      const entry = { done: false };
+      entry.restore = () => {
+        if (entry.done) return false;
+        if (!isNewest()) {
+          throw new Error(`abProbeKit: something else shadows ${what} over this one, so restore that first (restores run newest first)`);
+        }
+        undo();
+        entry.done = true;
+        installed.splice(installed.indexOf(entry), 1);
+        return true;
+      };
+      installed.push(entry);
+      return entry.restore;
+    };
+
+    const shadowSettings = (forced) => {
+      const map = forced instanceof Map ? new Map(forced) : new Map(Object.entries(forced ?? {}));
+      for (const id of map.keys()) {
+        if (typeof id !== "string" || !/^[^.]+\..+/.test(id)) {
+          throw new TypeError(`abProbeKit.shadowSettings: "${String(id)}" isn't a "namespace.key" id`);
+        }
+      }
+      const hadOwn = Object.hasOwn(game.settings, "get");
+      const under = game.settings.get;
+      game.settings.get = function (ns, key, ...rest) {
+        if (rest[0]?.document) return foundry.helpers.ClientSettings.prototype.get.call(this, ns, key, ...rest);
+        const id = `${ns}.${key}`;
+        if (map.has(id)) return map.get(id);
+        return under.call(this, ns, key, ...rest);
+      };
+      const shadow = game.settings.get;
+      return track("game.settings.get", () => game.settings.get === shadow, () => {
+        if (hadOwn) game.settings.get = under;
+        else delete game.settings.get;
+      });
+    };
+
+    // What a toast shows: a copy of the formatting at the top of core's
+    // Notifications#notify (client/applications/ui/notifications.mjs, 14.371),
+    // branch for branch. With {format}, each value is escaped unless escape is
+    // false, and then a message that's a translation key isn't cleaned; with
+    // {localize} alone, a key isn't cleaned; either one runs the message
+    // through _loc, which is game.i18n.localize bound when the game was built
+    // (client/game.mjs), so a probe's shadow on game.i18n doesn't reach it;
+    // and whatever isn't marked safe goes through cleanHTML. dev:probe-kit
+    // compares it with core's own result for every branch.
+    const toastMessage = (message, { localize = false, escape = true, clean = true, format } = {}) => {
+      message = String(message);
+      if (format) {
+        if (escape) {
+          format = { ...format };
+          for (const key in format) format[key] = foundry.utils.escapeHTML(format[key]);
+          if (game.i18n.has(message)) clean = false;
+        }
+      } else if (localize) {
+        if (game.i18n.has(message)) clean = false;
+      }
+      if (localize || format) message = globalThis._loc(message, format);
+      if (clean) message = foundry.utils.cleanHTML(message);
+      return message;
+    };
+
+    // Core's toast methods, and the type each one hands notify.
+    const TOAST_TYPES = { info: "info", warn: "warning", error: "error", success: "success" };
+
+    const recordToasts = (level, { swallow = false } = {}) => {
+      if (!Object.hasOwn(TOAST_TYPES, level)) {
+        throw new TypeError(`abProbeKit.recordToasts: "${String(level)}" isn't one of ${Object.keys(TOAST_TYPES).join(", ")}`);
+      }
+      const type = TOAST_TYPES[level];
+      const notes = ui.notifications;
+      const hadOwn = Object.hasOwn(notes, level);
+      const original = notes[level];
+      const records = [];
+      const recorder = function (message, ...rest) {
+        const text = toastMessage(message, ...rest);
+        records.push(text);
+        if (!swallow) return original.call(this, message, ...rest);
+        const options = rest[0] ?? {};
+        // The id is above 0 because core's Notifications#remove and #has throw
+        // on anything else, and core keeps one toast to remove later
+        // (ClientIssues' resolution error, on the next resize). It's never one
+        // of core's own ids, which count up from 1, so has() says false and
+        // remove() does nothing.
+        return Object.freeze({
+          id: Number.MAX_SAFE_INTEGER, type, message: text, timestamp: Date.now(), active: false, progress: Boolean(options.progress),
+          permanent: Boolean(options.permanent), console: options.console ?? true, pct: 0, remove() {}, update() {},
+        });
+      };
+      notes[level] = recorder;
+      const restore = track(`ui.notifications.${level}`, () => notes[level] === recorder, () => {
+        if (hadOwn) notes[level] = original;
+        else delete notes[level];
+      });
+      return { records, restore };
+    };
+
+    const restoreAll = () => {
+      let restored = 0;
+      const refused = [];
+      for (const entry of [...installed].reverse()) {
+        try {
+          if (entry.restore()) restored += 1;
+        } catch (e) {
+          refused.push(e.message);
+        }
+      }
+      return { restored, refused };
+    };
+
+    Object.defineProperty(globalThis, "abProbeKit", {
+      value: Object.freeze({ shadowSettings, recordToasts, restoreAll, toastMessage }),
+      configurable: true,
+    });
+  } catch {
+    // Nothing here may break a page's load; a probe that calls the kit finds
+    // it missing and says so.
+  }
+}
+
+/** The pages that already carry the kit's init script, so a second join on a page doesn't add another copy. */
+const kitPages = new WeakSet();
+
+/**
+ * Put the probe kit on every document `page` loads from now on.
+ * @param {import("playwright").Page} page
+ */
+async function installProbeKit(page) {
+  if (kitPages.has(page)) return;
+  await page.addInitScript(probeKit);
+  kitPages.add(page);
+}
+
+/**
  * Choose the user on the join form, whichever form this build renders.
  *
  * TWO SHAPES (measured 2026-10-04, the 0.1.24 post-publish leg). 14.365 — CT
@@ -914,7 +1113,8 @@ async function settleCurrentLoad(page) {
 }
 
 /**
- * Join the world as the Warden: the role-4 user, on every form.
+ * Join the world as the Warden: the role-4 user, on every form. The page gets
+ * the probe kit (`abProbeKit`, above) before it navigates, as with joinAs.
  * @param {import("playwright").Page} page
  * @param {{secondSession?: boolean}} [opts]  true only to open a second
  *   session of a Warden who is already in the world, on purpose
@@ -922,6 +1122,7 @@ async function settleCurrentLoad(page) {
 export async function joinAsGM(page, opts = {}) {
   noteBrowser(page);
   await settleCurrentLoad(page);
+  await installProbeKit(page);
   await page.goto(`${FOUNDRY_URL}/join`, { waitUntil: "networkidle", timeout: 60000 });
   const picked = await chooseJoinUser(page, null, opts);
   // Fail LOUDLY and immediately. Returning quietly here is what bought the
@@ -949,6 +1150,7 @@ export async function joinAsGM(page, opts = {}) {
 export async function joinAs(page, name, opts = {}) {
   noteBrowser(page);
   await settleCurrentLoad(page);
+  await installProbeKit(page);
   await page.goto(`${FOUNDRY_URL}/join`, { waitUntil: "networkidle", timeout: 60000 });
   const picked = await chooseJoinUser(page, name, opts);
   if (!picked) throw new Error(`joinAs: no user named "${name}" — run \`npm run dev:players\` first`);

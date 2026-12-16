@@ -9,6 +9,7 @@
     "backup:list": "node tools/dev/backup.mjs --list",
     "build:readme": "node --no-warnings tools/build-readme.mjs",
     "dev:smoke": "node tools/dev/smoke.mjs",
+    "dev:probe-kit": "node tools/dev/e2e-probe-kit.mjs",
     "dev:kw-traits": "node tools/dev/e2e-kw-traits.mjs",
     "dev:kw-reroll": "node tools/dev/e2e-kw-reroll.mjs",
     "dev:kw-guards": "node tools/dev/e2e-kw-guards.mjs",
