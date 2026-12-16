@@ -314,9 +314,11 @@ try {
     // equipped: stored inline, asked for outright, created in it, or worn by
     // an npc whose Role becomes one. Every actor here is this leg's own.
     {
-      const quiet = { abNoStatusCard: true };
+      // A new object for every call: core's Document#update writes `parent`
+      // into the one it's given, and the next create would go in there.
+      const quiet = () => ({ abNoStatusCard: true });
       const mk = (name, role) => getDocumentClass("Actor").create({ name, type: "npc", system: { role }, flags,
-        items: [{ name: "ZZ Cargo Mail", type: "armor", system: { armor: 2, equipped: true } }] }, quiet);
+        items: [{ name: "ZZ Cargo Mail", type: "armor", system: { armor: 2, equipped: true } }] }, quiet());
       const mailOf = (a) => a.items.find((i) => i.name === "ZZ Cargo Mail");
       const read = (a) => ({ isThing: a.isThing, stored: mailOf(a)?._source.system.equipped ?? null,
         read: mailOf(a)?.system.equipped ?? null, armor: a.system.armor });
@@ -324,20 +326,20 @@ try {
       for (const role of ["container", "transport"]) {
         const thing = await mk(`ZZ Cargo ${role}`, role);
         const res = out.cargo[role] = { inline: read(thing) };
-        await mailOf(thing).update({ "system.cost": 3 }, quiet);
+        await mailOf(thing).update({ "system.cost": 3 }, quiet());
         res.written = { ...read(thing), cost: mailOf(thing)._source.system.cost };
-        await mailOf(thing).update({ "system.equipped": true, "system.cost": 4 }, quiet);
+        await mailOf(thing).update({ "system.equipped": true, "system.cost": 4 }, quiet());
         res.asked = { ...read(thing), cost: mailOf(thing)._source.system.cost };
         const [helm] = await thing.createEmbeddedDocuments("Item", [
           { name: "ZZ Cargo Helm", type: "armor", system: { armor: 1, equipped: true } },
-        ], quiet);
+        ], quiet());
         res.created = helm?._source.system.equipped ?? null;
       }
       const person = await mk("ZZ Cargo Person", "npc");
       const roles = out.cargo.roles = { person: read(person) };
-      await person.update({ "system.role": "container" }, quiet);
+      await person.update({ "system.role": "container" }, quiet());
       roles.thing = read(person);
-      await person.update({ "system.role": "npc" }, quiet);
+      await person.update({ "system.role": "npc" }, quiet());
       roles.back = read(person);
     }
 
