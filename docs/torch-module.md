@@ -78,8 +78,8 @@ underneath. Pressing it equips a light, and its label changes from **Equip
 light** to **Light equipped**. That's the same as pressing that light's hand in
 the inventory. With more than one light carried, it asks which. Pressing it
 again puts every equipped light away. Only one light is equipped at a time, so
-equipping another by its hand puts the first away. With no light at all, the
-badge is greyed out and reads **No Light**.
+equipping another puts the first away. With no light at all, the badge is greyed
+out and reads **No Light**.
 
 With Torch active and the character's token on the scene you're viewing,
 equipping a light also lights the token, and putting it away puts the light

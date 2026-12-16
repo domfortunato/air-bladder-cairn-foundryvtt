@@ -82,7 +82,8 @@ badge glows and the label changes to **Shield equipped**, **Light equipped** or
 **No Shield**, **No Light** or **No Spell**.
 
 Anything you buy or drag onto a sheet arrives unequipped. Press its badge or the
-hand on its row to equip it.
+hand on its row to equip it. Nothing in a container or transport can be equipped,
+so take it out first.
 
 - **Shield.** A shield only adds to Armor while it's equipped, and then the
   badge says how much, like **+1 Armor**.
