@@ -56,6 +56,7 @@
     "dev:sheet-basics": "node tools/dev/e2e-sheet-basics.mjs",
     "dev:theme": "node tools/dev/e2e-theme.mjs",
     "dev:sheet-layout": "node tools/dev/e2e-sheet-layout.mjs",
+    "dev:css-snapshot": "node tools/dev/e2e-css-snapshot.mjs",
     "dev:sheet-rail": "node tools/dev/e2e-sheet-rail.mjs",
     "dev:attack": "node tools/dev/e2e-attack.mjs",
     "dev:shield": "node tools/dev/e2e-shield.mjs",

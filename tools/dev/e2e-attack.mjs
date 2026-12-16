@@ -69,6 +69,19 @@
  *      same markup, in the Attack window and an npc's Improvised Attack
  *      dialog, panicked or not, the formula starting at 1d4; the Warden's
  *      Damage page (buildForm) builds its labelled fields in the same shape.
+ *  19. (refactor survey 2026-12-14, CSS-9) every footer button off offer, the
+ *      add-shield row and the improvised fields, all [hidden], compute
+ *      display: none, with the kite chosen (Roll Damage, the row and the
+ *      fields hidden) and with Improvised (the three quality buttons and the
+ *      row hidden). Author CSS has to do that: core's `button` rule (display:
+ *      flex), our `.cairn-attack-addshield` (flex) and our
+ *      `.cairn-attack-improvised` (grid) outrank the browser's own [hidden].
+ *      The two notes, plain p's with no display of their own, aren't read:
+ *      the browser's [hidden] hides them anyway. Its control is in-page: every
+ *      stylesheet rule whose selector mentions [hidden] (core's in
+ *      `@layer blocks.base`, and any of ours) is taken out of the page's CSSOM,
+ *      every one of those has to show, and the rules go back in a finally.
+ *      Nothing is written to the world.
  *
  * Both hacks, and the two combat options, are shadowed IN-PAGE for legs 11-12
  * (never written).
@@ -695,6 +708,98 @@ try {
         S.kite = boxState(d);
         await choose(d, "improvised");
         S.improvised = boxState(d);
+        // 19 (refactor survey 2026-12-14, CSS-9): what keeps a [hidden]
+        // footer button, the [hidden] add-shield row and the [hidden]
+        // improvised fields hidden. Read with
+        // Improvised chosen (as it is now) and with the kite, then again with
+        // every [hidden] rule taken out of the page's stylesheets (the
+        // control), then once more after they're put back. The rules come out
+        // of THIS page's CSSOM only, so a reload would bring them back anyway,
+        // and nothing is written to the world. The window ends on Improvised,
+        // as it was.
+        {
+          const H19 = S.hiddenLeg = { restored: 0, restoreErrors: [] };
+          // Only what author CSS gives a display of its own: the buttons
+          // (core's flex), the add-shield row's flex and the improvised
+          // fields' grid, so taking the [hidden] rules out shows each one.
+          // The two notes (.cairn-attack-quality, .cairn-attack-panic) are
+          // p's nothing gives a display, so the browser's own [hidden] still
+          // hides them then, and the control would go red on them.
+          const hiddenIn = () => [...(d?.querySelectorAll("footer button[hidden], .cairn-attack-addshield[hidden], .cairn-attack-improvised[hidden]") ?? [])]
+            .map((n) => ({
+              what: n.matches(".cairn-attack-addshield") ? "addshield" : n.matches(".cairn-attack-improvised") ? "improvised-fields" : n.dataset.action,
+              display: getComputedStyle(n).display,
+            }));
+          // A selector that mentions the attribute itself: `[hidden]`,
+          // `[hidden="until-found"]`, `:not([hidden])`. Not `[data-hidden]`.
+          const HIDDEN_ATTR = /\[\s*hidden(?![\w-])/;
+          // Where a rule came from: the stylesheet file it sits in, which for
+          // an @import (how core loads the system's stylesheet) is the
+          // imported file.
+          const origin = (rule) => {
+            const href = rule.parentStyleSheet?.href ?? "";
+            return !href ? "inline" : href.includes("/systems/") ? "system" : href.includes("/modules/") ? "module" : "core";
+          };
+          // Every rule list in the page: each sheet, each @import's sheet, and
+          // each grouping rule inside them (@layer, @media, nesting). Returns
+          // how many sheets couldn't be read (another origin's).
+          const eachList = (visit) => {
+            let unreadable = 0;
+            const walkSheet = (sheet) => {
+              try { void sheet.cssRules.length; } catch { unreadable++; return; }
+              walkList(sheet);
+            };
+            const walkList = (list) => {
+              visit(list);
+              for (const rule of [...list.cssRules]) {
+                if (rule instanceof CSSImportRule) { if (rule.styleSheet) walkSheet(rule.styleSheet); }
+                else if (rule.cssRules?.length && !(rule instanceof CSSStyleRule && HIDDEN_ATTR.test(rule.selectorText))) walkList(rule);
+              }
+            };
+            for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) walkSheet(sheet);
+            return unreadable;
+          };
+          const countHidden = () => {
+            let n = 0;
+            eachList((list) => { for (const rule of list.cssRules) if (rule instanceof CSSStyleRule && HIDDEN_ATTR.test(rule.selectorText)) n++; });
+            return n;
+          };
+          const removed = [];
+          try {
+            H19.before = { improvised: hiddenIn() };
+            await choose(d, ids.kite);
+            H19.before.kite = hiddenIn();
+            H19.rulesBefore = countHidden();
+            try {
+              // Each list is emptied of its [hidden] rules from the END, so
+              // every recorded index still holds when they go back in reverse.
+              const lists = [];
+              H19.unreadable = eachList((list) => lists.push(list));
+              for (const list of lists) {
+                for (let i = list.cssRules.length - 1; i >= 0; i--) {
+                  const rule = list.cssRules[i];
+                  if (!(rule instanceof CSSStyleRule) || !HIDDEN_ATTR.test(rule.selectorText)) continue;
+                  removed.push({ list, index: i, text: rule.cssText, selector: rule.selectorText, from: origin(rule) });
+                  list.deleteRule(i);
+                }
+              }
+              H19.removed = removed.length;
+              H19.removedFrom = removed.reduce((t, x) => ({ ...t, [x.from]: (t[x.from] ?? 0) + 1 }), {});
+              H19.selectors = removed.map((x) => `${x.from}: ${x.selector}`);
+              H19.stripped = { kite: hiddenIn() };
+              await choose(d, "improvised");
+              H19.stripped.improvised = hiddenIn();
+            } finally {
+              for (const x of removed.toReversed()) {
+                try { x.list.insertRule(x.text, x.index); H19.restored++; } catch (e) { H19.restoreErrors.push(`${x.selector}: ${e.message}`); }
+              }
+            }
+            H19.after = { improvised: hiddenIn() };
+            H19.rulesAfter = countHidden();
+          } catch (e) {
+            H19.error = e.stack ?? e.message;
+          }
+        }
         // The mace with the shield added: Standard names both dice and rolls a
         // keep-highest pool. RNG pinned for THIS roll: the d6 a 1, the d4 a 4.
         await choose(d, ids.mace);
@@ -1002,6 +1107,29 @@ else {
   S.panicked && !S.panicked.shown
     ? ok("panicked (Impaired only), the add-shield box is not offered")
     : fail(`add-shield box while panicked: ${JSON.stringify(S.panicked)}`);
+  // 19
+  {
+    const HL = S.hiddenLeg ?? {};
+    const want19 = { kite: ["addshield", "improvised-fields", "roll"], improvised: ["addshield", "enhanced", "impaired", "standard"] };
+    const whats = (xs) => sorted((xs ?? []).map((x) => x.what));
+    const hiddenAll = (xs) => (xs ?? []).length > 0 && xs.every((x) => x.display === "none");
+    const shownAll = (xs) => (xs ?? []).length > 0 && xs.every((x) => x.display !== "none");
+    if (HL.error) fail(`the [hidden] leg threw: ${HL.error}`);
+    whats(HL.before?.kite) === sorted(want19.kite) && whats(HL.before?.improvised) === sorted(want19.improvised)
+      ? ok("precondition: the kite hides Roll Damage, the add-shield row and the improvised fields, and Improvised hides the three quality buttons and the row")
+      : fail(`what's [hidden]: ${JSON.stringify(HL.before)} want ${JSON.stringify(want19)}`);
+    hiddenAll(HL.before?.kite) && hiddenAll(HL.before?.improvised)
+      ? ok("every [hidden] footer button, the [hidden] add-shield row and the [hidden] improvised fields compute display: none")
+      : fail(`[hidden] in the Attack window: ${JSON.stringify(HL.before)}`);
+    HL.removed > 0 && (HL.removedFrom?.core ?? 0) > 0
+      && whats(HL.stripped?.kite) === sorted(want19.kite) && whats(HL.stripped?.improvised) === sorted(want19.improvised)
+      && shownAll(HL.stripped?.kite) && shownAll(HL.stripped?.improvised)
+      ? ok(`control: with the page's ${HL.removed} [hidden] rule(s) taken out (${JSON.stringify(HL.removedFrom)}), every one of them shows`)
+      : fail(`control, [hidden] rules taken out: ${JSON.stringify({ removed: HL.removed, from: HL.removedFrom, stripped: HL.stripped, selectors: HL.selectors, unreadable: HL.unreadable })}`);
+    HL.restored === HL.removed && HL.restoreErrors?.length === 0 && HL.rulesAfter === HL.rulesBefore && hiddenAll(HL.after?.improvised)
+      ? ok("...and with them put back, they're hidden again")
+      : fail(`[hidden] rules put back: ${JSON.stringify({ removed: HL.removed, restored: HL.restored, errors: HL.restoreErrors, before: HL.rulesBefore, after: HL.rulesAfter, hidden: HL.after })}`);
+  }
   // 15
   const pe = r.panicEnter ?? {};
   pe.opened && pe.posted && pe.faces === 4

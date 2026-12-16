@@ -34,6 +34,12 @@
  *      file in `lang/` is declared. Added 2026-08-07 (review #10): this was the
  *      one manifest key a contributor's PR routinely touches and the only
  *      file-naming key nothing checked.
+ *   6. Every `var(--ab-*)` in the stylesheets `styles` declares names a token
+ *      the `:root` palette declares, and every `--ab-*` declared anywhere else
+ *      (the dark block, an override) is a palette token too, bar the scoped
+ *      families SCOPED_TOKENS lists. Added 2026-12-15 (refactor survey CSS-8):
+ *      a misspelt token fails as silently as a misspelt `styles` key. It runs
+ *      its own self-test on planted CSS first.
  *
  * WHERE THESE KEYS ACTUALLY RENDER, measured against the shipped client rather
  * than assumed — because the obvious claim ("Setup's system card shows them") is
@@ -268,6 +274,195 @@ const undeclared = onDisk.filter((p) => !declared.has(p));
 undeclared.length === 0
   ? ok(`all ${onDisk.length} interface files in lang/ are declared`)
   : fail(`interface file(s) in lang/ that system.json never declares, so nobody can select them: ${undeclared.join(", ")}`);
+
+/* 6. The palette tokens the stylesheets read -------------------------------- */
+
+// A custom property that names nothing fails as silently as the keys above.
+// `color: var(--ab-ikn)` is invalid at computed-value time, so the property
+// computes as if it had never been set (inherited, or its initial value), and
+// nothing reaches the console. The probes compare faces and colours against
+// each other, not against a token, so a misspelling at every use of one passes
+// them all (refactor survey 2026-12-14, CSS-8). docs/theming.md is the rule
+// this holds: a token is declared in the `:root` block of css/cairn.css, and
+// its dark value, if it has one, in the `.theme-dark` block below it. So:
+//   - every `var(--ab-*)` names a token the `:root` block declares;
+//   - every `--ab-*` declared anywhere else (the dark block, or an override in
+//     a rule) is a `:root` token too, so a misspelt dark value can't sit there
+//     doing nothing while the dark scheme keeps the light one;
+//   - the scoped families in SCOPED_TOKENS are the exception: declared only
+//     where their entry says, never in the palette. An entry that matches
+//     nothing any more fails, so the list can't outlive its reason.
+// It doesn't ask every `:root` token for a dark value: the pinned `-chat`
+// tokens, the label bars and a few more have none on purpose (theming.md).
+// The stylesheets are read together, as the page reads them: a token one file
+// declares, another may use.
+
+/** The `--ab-*` families declared outside the palette on purpose, and where. */
+const SCOPED_TOKENS = [
+  {
+    prefix: "--ab-tone-",
+    where: /^\.cairn-calendar-bar \.tone-[\w-]+$/,
+    why: "the calendar bar's tones, fixed pairs declared on .cairn-calendar-bar .tone-* (docs/theming.md, The calendar bar is exempt too)",
+  },
+];
+
+/**
+ * Where each `--ab-*` token is declared and read in one stylesheet. Comments
+ * are blanked and strings emptied first, keeping every offset and newline, so
+ * a brace or a `var()` inside either is never read and line numbers still
+ * hold. Then each `{` opens a block whose selector is the text since the last
+ * `{`, `}` or `;`, and each declaration belongs to the innermost block round
+ * it (nesting, `@layer` and `@media` included).
+ * @param {string} file  the name problems are reported under
+ * @param {string} text
+ */
+function readTokens(file, text) {
+  const blank = (s) => s.replace(/[^\n]/g, " ");
+  const parts = [];
+  for (let i = 0; i < text.length;) {
+    if (text.startsWith("/*", i)) {
+      const end = text.indexOf("*/", i + 2);
+      const stop = end < 0 ? text.length : end + 2;
+      parts.push(blank(text.slice(i, stop)));
+      i = stop;
+    } else if (text[i] === "\"" || text[i] === "'") {
+      // A string ends at its quote, or (unclosed) at the end of the line.
+      const q = text[i];
+      let j = i + 1;
+      while (j < text.length && text[j] !== q && text[j] !== "\n") j += text[j] === "\\" ? 2 : 1;
+      j = Math.min(j, text.length);
+      const closed = text[j] === q;
+      parts.push(q + blank(text.slice(i + 1, j)) + (closed ? q : ""));
+      i = closed ? j + 1 : j;
+    } else {
+      parts.push(text[i]);
+      i++;
+    }
+  }
+  const masked = parts.join("");
+  const starts = [0];
+  for (let i = 0; i < masked.length; i++) if (masked[i] === "\n") starts.push(i + 1);
+  const lineAt = (at) => {
+    let lo = 0, hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= at) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo + 1;
+  };
+  const selectors = [];
+  const owner = new Int32Array(masked.length).fill(-1);
+  const stack = [];
+  let since = 0;
+  let balanced = true;
+  for (let i = 0; i < masked.length; i++) {
+    const c = masked[i];
+    if (c === "{") {
+      selectors.push(masked.slice(since, i).trim().replace(/\s+/g, " "));
+      stack.push(selectors.length - 1);
+      since = i + 1;
+    } else if (c === "}") {
+      if (!stack.length) balanced = false;
+      stack.pop();
+      since = i + 1;
+    } else if (c === ";") since = i + 1;
+    owner[i] = stack.at(-1) ?? -1;
+  }
+  if (stack.length) balanced = false;
+  const decls = [...masked.matchAll(/(?<=[{;}]\s*)(--ab-[\w-]+)\s*:/g)].map((m) => ({
+    file, name: m[1], line: lineAt(m.index), selector: selectors[owner[m.index]] ?? "(no block)",
+  }));
+  const uses = [...masked.matchAll(/var\(\s*(--ab-[\w-]+)/g)].map((m) => ({ file, name: m[1], line: lineAt(m.index) }));
+  return { decls, uses, balanced };
+}
+
+/**
+ * Judge the stylesheets' tokens against the rule above.
+ * @param {{file: string, text: string}[]} sheets
+ * @param {typeof SCOPED_TOKENS} scoped
+ */
+function tokenProblems(sheets, scoped = SCOPED_TOKENS) {
+  const read = sheets.map(({ file, text }) => readTokens(file, text));
+  const decls = read.flatMap((r) => r.decls);
+  const uses = read.flatMap((r) => r.uses);
+  const problems = read.flatMap((r, i) => (r.balanced ? [] : [`${sheets[i].file}: its braces don't balance, so its blocks can't be read`]));
+  const isRoot = (d) => d.selector === ":root";
+  const isDark = (d) => /\.theme-dark(?![\w-])/.test(d.selector);
+  const exemption = (d) => scoped.find((s) => d.name.startsWith(s.prefix) && s.where.test(d.selector));
+  const palette = new Set(decls.filter(isRoot).map((d) => d.name));
+  const dark = new Set(decls.filter(isDark).map((d) => d.name));
+  const scopedDeclared = new Set(decls.filter((d) => !isRoot(d) && exemption(d)).map((d) => d.name));
+  if (!palette.size) problems.push("no :root block declares an --ab-* token, so there's no palette to check against");
+  if (!dark.size) problems.push("no .theme-dark block declares an --ab-* token, so the palette has no dark values");
+  if (!uses.length) problems.push("nothing reads an --ab-* token, so this check is matching nothing rather than passing");
+  for (const u of uses) {
+    if (palette.has(u.name) || scopedDeclared.has(u.name)) continue;
+    problems.push(`${u.file}:${u.line} reads var(${u.name}), which the :root block doesn't declare`);
+  }
+  for (const d of decls) {
+    if (isRoot(d) || palette.has(d.name) || exemption(d)) continue;
+    problems.push(`${d.file}:${d.line} declares ${d.name} on ${d.selector}, and the :root block doesn't declare it`
+      + (isDark(d) ? ", so it's a dark value for a token that doesn't exist" : ""));
+  }
+  for (const s of scoped) {
+    if (!decls.some((d) => d.name.startsWith(s.prefix) && s.where.test(d.selector))) {
+      problems.push(`SCOPED_TOKENS lets ${s.prefix}* be declared on ${s.where}, and nothing is any more: take the entry out`);
+    }
+  }
+  const unread = [...palette].filter((t) => !uses.some((u) => u.name === t));
+  return { problems, palette, dark, uses, scopedDeclared, unread };
+}
+
+// The self-test, every run, before the real files: each planted case has to
+// be judged the way it says, or the check can't be trusted to fail.
+{
+  const ROOT_CSS = ":root {\n  --ab-ink: #000;\n  --ab-bg: #fff;\n}\n";
+  const DARK_CSS = ".theme-dark :is(.cairn, .application):not(.theme-light),\n:is(.cairn, .application).theme-dark {\n  --ab-ink: #fff;\n}\n";
+  const READS = ".a { color: var(--ab-ink); background: var(--ab-bg, transparent); }\n";
+  const TONES = ".cairn-calendar-bar .tab { color: var(--ab-tone-ink); }\n.cairn-calendar-bar .tone-night { --ab-tone-ink: #eee; }\n";
+  const cases = [
+    ["a palette, its dark block and two reads", ROOT_CSS + DARK_CSS + READS, 0],
+    ["a misspelt read", ROOT_CSS + DARK_CSS + READS + ".b { color: var(--ab-ikn); }\n", 1, /var\(--ab-ikn\)/],
+    ["a misspelt token in the dark block", ROOT_CSS + DARK_CSS.replace("--ab-ink: #fff", "--ab-inq: #fff") + READS, 1, /--ab-inq .*dark value/],
+    ["a read inside a comment isn't read", ROOT_CSS + DARK_CSS + READS + "/* .c { color: var(--ab-gone); } */\n", 0],
+    ["braces and a declaration inside a string", ROOT_CSS + DARK_CSS + ".d::before { content: \"} --ab-fake: 1; {\"; color: var(--ab-ink); }\n" + READS, 0],
+    ["an override of a palette token in a rule", ROOT_CSS + DARK_CSS + READS + ".e { --ab-ink: red; }\n", 0],
+    ["a token declared only in a rule", ROOT_CSS + DARK_CSS + READS + ".e { --ab-local: red; color: var(--ab-local); }\n", 2, /--ab-local/],
+    ["a nested rule's misspelt read", ROOT_CSS + DARK_CSS + READS + "@layer x { .f { & .g { color: var(--ab-bgg); } } }\n", 1, /var\(--ab-bgg\)/],
+    ["a scoped family where its entry says", ROOT_CSS + DARK_CSS + READS + TONES, 0],
+    ["a scoped family's misspelt read", ROOT_CSS + DARK_CSS + READS + TONES + ".cairn-calendar-bar .x { color: var(--ab-tone-inq); }\n", 1, /var\(--ab-tone-inq\)/],
+    ["a scoped family declared somewhere else", ROOT_CSS + DARK_CSS + READS + TONES + ".elsewhere { --ab-tone-ink: #000; }\n", 1, /--ab-tone-ink on \.elsewhere/],
+    ["a scoped family with nothing left to match", ROOT_CSS + DARK_CSS + READS, 1, /nothing is any more/, true],
+    ["unbalanced braces", ROOT_CSS + DARK_CSS + READS + ".h { color: var(--ab-ink);\n", 1, /don't balance/],
+  ];
+  const wrong = [];
+  for (const [label, css, count, pattern, withTones] of cases) {
+    const scoped = withTones || /--ab-tone-/.test(css) ? SCOPED_TOKENS : [];
+    const { problems } = tokenProblems([{ file: "planted.css", text: css }], scoped);
+    if (problems.length !== count || (pattern && !problems.some((p) => pattern.test(p)))) {
+      wrong.push(`${label}: want ${count} problem(s)${pattern ? ` matching ${pattern}` : ""}, got ${JSON.stringify(problems)}`);
+    }
+  }
+  console.log("\nPalette tokens (docs/theming.md)");
+  wrong.length === 0
+    ? ok(`the token check's self-test judged all ${cases.length} planted cases right`)
+    : wrong.forEach((w) => fail(`the token check's self-test: ${w}`));
+}
+
+{
+  const sheets = styles.map((s) => (typeof s === "string" ? s : s?.src)).filter(Boolean)
+    .filter((src) => existsSync(join(ROOT, src)))
+    .map((src) => ({ file: src, text: readFileSync(join(ROOT, src), "utf8") }));
+  const t = tokenProblems(sheets);
+  for (const p of t.problems) fail(p);
+  if (!t.problems.length) {
+    ok(`all ${t.uses.length} var(--ab-*) reads in ${sheets.map((s) => s.file).join(", ")} name one of the ${t.palette.size} :root tokens, or a scoped family (${[...t.scopedDeclared].join(", ")})`);
+    ok(`the dark block's ${t.dark.size} tokens, and every other --ab-* declared outside :root, are :root tokens or a scoped family`);
+  }
+  // A note, not a failure: an unread token costs nothing and may be on its way in.
+  if (t.unread.length) console.log(`  note  :root declares ${t.unread.length} token(s) nothing reads: ${t.unread.join(", ")}`);
+}
 
 console.log(`\n${failed ? "MANIFEST CHECK FAILED" : "Manifest check passed."}`);
 process.exit(failed ? 1 : 0);
