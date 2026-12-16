@@ -957,10 +957,13 @@
     min-height: 18px;
 }
 
-/* Top, not baseline: a dot's box is already a whole 26px line, and hung on the
-   baseline of larger text it made the row taller (28px at an 18px interface font). */
+/* Top, not baseline: hung on the baseline of larger text, a dot made the row
+   taller (28px at an 18px interface font). The line height is stated here because
+   the row icons' rule below only names the solid face, and a spent dot is the
+   regular one: without it the spent dots sit 8px above the rest. */
 .cairn-item-uses i {
     font-size: 10px;
+    line-height: 26px;
     vertical-align: top;
 }
 

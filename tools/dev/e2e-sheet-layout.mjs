@@ -500,6 +500,9 @@ try {
           if (parts[i].rects.some((a) => parts[j].rects.some((b) => window.__abOverlap(a, b)))) bad.add(`${parts[i].name} over ${parts[j].name}`);
         }
       }
+      // Full and spent dots are two faces of the font, and have to share a line.
+      const mids = [...row.querySelectorAll(".cairn-item-uses i")].map((i) => { const r = i.getBoundingClientRect(); return (r.top + r.bottom) / 2; }).sort((a, b) => a - b);
+      if (mids.some((y, n) => n && y - mids[n - 1] > 1 && y - mids[n - 1] < 20)) bad.add("the dots aren't level");
       if (icon) {
         // Its FIRST line: the icon's box stretches to the height of a name that
         // wraps, and its glyph stays at the top of that box.
