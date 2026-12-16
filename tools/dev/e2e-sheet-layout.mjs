@@ -31,6 +31,11 @@
  * 2026-11-20 (the same page 1, the same check, each role's own REQUIRED
  * regions); the item sheets keep their grids and `__abLayout`.
  *
+ * THE INVENTORY ROWS (2026-12-16, seen walking CT 123): a row was 26px tall
+ * whatever it held, so a name and tags too long for one line were drawn over
+ * the row below. A character's and an npc's crowded rows must hold all of their
+ * own text, clear of their controls, and a short row must stay one line tall.
+ *
  *   npm run dev:sheet-layout
  */
 
@@ -431,6 +436,117 @@ try {
     else if (!rl.onScreen) fail(r.type, `the rail runs off the screen (hung ${rl.side})`);
     else if (rl.covered?.length) fail(r.type, `a rail button is not on top: ${rl.covered.join(", ")}`);
     else ok(r.type, `rail: ${rl.buttons} pages, hung ${rl.side} outside the frame, on screen, every button on top`);
+  }
+
+  /* ---- inventory rows ------------------------------------------------------- */
+
+  // Text is measured from its own glyph boxes (a Range), never from the row's
+  // box or a scrollHeight: the fault was text painted OUTSIDE a box that stayed
+  // the right size. The control puts the one-line row back in page, and the same
+  // reading has to find rows that overrun.
+  console.log("\ninventory rows");
+  const rowRuns = await page.evaluate(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const items = [
+      { name: "ZZ Torch", type: "item", system: { uses: { value: 3, max: 3 } } },
+      { name: "ZZ Twin Daggers of the Vald", type: "weapon",
+        system: { damageFormula: "d6 + d6", bulky: true, equipped: true } },
+      { name: "ZZ A very long weapon name that somebody typed out in full", type: "weapon",
+        system: { damageFormula: "1d10 + 1d10", bulky: true, blast: true, quantity: 4, criticalDamage: "<p>x</p>", uses: { value: 4, max: 6 } } },
+      { name: "ZZDonaudampfschifffahrtselektrizitaetenhauptbetriebswerkbauunterbeamtengesellschaft", type: "item", system: { weightless: true } },
+      { name: "ZZ Lamp", type: "item", system: { weightless: true, uses: { value: 20, max: 30 } } },
+      { name: "ZZ Old Mail that has been broken and mended and broken", type: "armor", system: { armor: 2, broken: true, bulky: true } },
+    ];
+    const boxes = (node) => {
+      const out = [];
+      const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      while (walk.nextNode()) {
+        if (!walk.currentNode.textContent.trim()) continue;
+        range.selectNodeContents(walk.currentNode);
+        for (const r of range.getClientRects()) if (r.width > 1 && r.height > 1) out.push(r);
+      }
+      return out;
+    };
+    const measure = (root) => [...root.querySelectorAll(".cairn-page-items .cairn-items-list-row")].map((row) => {
+      const head = row.querySelector(".cairn-items-list-row-header").getBoundingClientRect();
+      const label = row.querySelector(".cairn-item-name-and-tags");
+      const controls = row.querySelector(".cairn-item-controls");
+      const edge = controls ? controls.getBoundingClientRect().left : head.right;
+      const title = row.querySelector(".cairn-item-title");
+      const icon = label.querySelector(":scope > i");
+      const bad = new Set();
+      // Each child of the label, with what it paints: its text, or its pips.
+      const parts = [...label.children].filter((el) => el !== icon).map((el) => ({
+        name: el === title ? "title" : el.matches(".cairn-item-uses") ? "pips" : `"${el.textContent.trim()}"`,
+        // A pip's own box is a whole line high, so it's read by its width and middle.
+        rects: el.matches(".cairn-item-uses")
+          ? [...el.querySelectorAll("i")].map((i) => { const r = i.getBoundingClientRect(), y = (r.top + r.bottom) / 2; return new DOMRect(r.left, y - 4, r.width, 8); })
+          : boxes(el),
+        chip: el.matches(".cairn-item-tag") ? el.getBoundingClientRect() : null,
+      })).filter((p) => p.rects.length);
+      const left = boxes(title)[0]?.left ?? 0;
+      for (const p of parts) {
+        for (const r of p.rects) {
+          if (r.top < head.top - 1 || r.bottom > head.bottom + 1) bad.add(`${p.name} leaves the row`);
+          if (r.right > edge + 1) bad.add(`${p.name} runs under the controls`);
+          if (r.left < left - 2) bad.add(`${p.name} starts left of the name`);
+          if (p.chip && (r.top < p.chip.top - 1 || r.bottom > p.chip.bottom + 1 || r.right > p.chip.right + 1)) bad.add(`${p.name} leaves its tag`);
+        }
+      }
+      for (let i = 0; i < parts.length; i++) {
+        for (let j = i + 1; j < parts.length; j++) {
+          if (parts[i].rects.some((a) => parts[j].rects.some((b) => window.__abOverlap(a, b)))) bad.add(`${parts[i].name} over ${parts[j].name}`);
+        }
+      }
+      if (icon) {
+        const i = icon.getBoundingClientRect(), t = boxes(title)[0];
+        if (Math.abs((i.top + i.bottom) / 2 - (t.top + t.bottom) / 2) > 5 || i.right > t.left + 1) bad.add("the icon isn't beside the name's first line");
+      }
+      if (controls) {
+        const c = controls.getBoundingClientRect();
+        if (c.right > head.right + 1 || [...controls.children].some((a) => a.getBoundingClientRect().width < 17)) bad.add("the controls are squeezed or cut off");
+      }
+      return { item: title.textContent.trim().replace(/\s+/g, " ").slice(0, 34), height: Math.round(row.getBoundingClientRect().height), icon: !!icon, bad: [...bad] };
+    });
+    const out = [];
+    for (const [type, system] of [["character", {}], ["npc", { role: "hireling" }]]) {
+      const actor = await Actor.create({ name: `ZZ Rows ${type}`, type, system, items });
+      const sheet = actor.sheet;
+      await sheet.render(true);
+      for (let k = 0; k < 60 && !sheet.element?.querySelector(".cairn-page-items .cairn-items-list-row[data-item-id]"); k++) await sleep(100);
+      await sheet.changeTab("items", "primary");
+      await sleep(400);
+      const run = { type, want: actor.items.map((i) => i.name), rows: measure(sheet.element) };
+      const style = document.createElement("style");
+      style.textContent = ".cairn-item-name-and-tags { flex-wrap: nowrap !important; height: 26px !important; min-height: 0 !important; }";
+      document.head.append(style);
+      try { run.planted = measure(sheet.element).filter((r) => r.bad.length).length; } finally { style.remove(); }
+      out.push(run);
+      await sheet.close();
+      await actor.delete();
+    }
+    return out;
+  });
+  for (const { type, want, rows, planted } of rowRuns) {
+    const who = `${type} rows`;
+    const own = rows.filter((r) => r.item.startsWith("ZZ"));
+    if (own.length !== want.length) { fail(who, `${own.length} of ${want.length} planted rows drawn`); continue; }
+    const bad = rows.filter((r) => r.bad.length);
+    bad.length
+      ? fail(who, bad.map((r) => `${r.item} (${r.height}px): ${r.bad.join(", ")}`).join("; "))
+      : ok(who, `${rows.length} rows hold their own text, clear of their controls (${rows.map((r) => r.height).join(" ")}px)`);
+    const torch = rows.find((r) => r.item.startsWith("ZZ Torch"));
+    const tall = own.filter((r) => r.height > 40).length;
+    torch.height === 27 && tall >= 4
+      ? ok(who, `a short row is one line tall (${torch.height}px) and ${tall} crowded ones grow`)
+      : fail(who, `the Torch row is ${torch.height}px (want 27) and ${tall} crowded rows grew (want 4 or more)`);
+    own.every((r) => r.icon)
+      ? ok(who, "every planted row draws its icon, so the icon's place was read")
+      : fail(who, "a planted row draws no icon (is use-item-icons off?), so the icon's place wasn't read");
+    planted >= 4
+      ? ok(who, `control: with the one-line row put back, ${planted} rows overrun`)
+      : fail(who, `control: with the one-line row put back only ${planted} rows read as overrunning`);
   }
 
   /* ---- item sheets, which own their own grid and their own counters ---------- */

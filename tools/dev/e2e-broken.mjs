@@ -100,6 +100,13 @@
  *      Role goes back (the control: the same armor, on a person). A Torch in
  *      one is dev:light-uses leg 13.
  *
+ * Added 2026-12-16 (seen walking CT 123 in the light theme):
+ *  24. the Broken box is drawn as every other box on its sheet, unticked and
+ *      ticked, in both colour schemes. Core's light scheme leaves the box's
+ *      font weight to its surroundings, the label around this one is bold,
+ *      and a bold empty square is a solid one: it read as ticked. The control
+ *      puts the bold back on the box in page and has to read differently.
+ *
  * Usage: npm run dev:broken
  */
 import { chromium } from "playwright";
@@ -827,6 +834,51 @@ try {
     return out;
   }, FIXTURE);
 
+  // 24. The box's own drawing, beside another box on the same sheet. Schemes
+  // switch through core's configureUI, nothing written (the dev:theme recipe),
+  // and `checked` is set on the element alone, so no question is asked and no
+  // item changes. Each sheet is opened afresh under its scheme.
+  if (r) r.drawn = await gm.evaluate(async (fixture) => {
+    const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+    const draw = (box) => {
+      const of = (half) => { const s = getComputedStyle(box, half); return ["none", "normal"].includes(s.content) ? "nothing" : [s.content, s.fontFamily, s.fontWeight, s.color].join(" "); };
+      return `${of("::before")} | ${of("::after")}`;
+    };
+    const out = {};
+    try {
+      for (const scheme of ["light", "dark"]) {
+        const cfg = foundry.utils.deepClone(game.settings.get("core", "uiConfig"));
+        cfg.colorScheme = { applications: scheme, interface: scheme };
+        game.configureUI(cfg);
+        out[scheme] = {};
+        for (const type of ["item", "weapon", "armor", "object", "spellbook"]) {
+          const it = await getDocumentClass("Item").create({ name: `ZZ Drawn ${type}`, type, flags: { "air-bladder": { probeFixture: fixture } } });
+          const sh = it.sheet;
+          await sh.render(true);
+          for (let i = 0; i < 50 && !sh.element?.querySelector?.('input[name="system.broken"]'); i++) await sleep(100);
+          await sleep(300);
+          const box = sh.element?.querySelector('input[name="system.broken"]');
+          const other = [...(sh.element?.querySelectorAll('input[type="checkbox"]') ?? [])].find((x) => x !== box && !x.disabled && !x.checked);
+          const res = { other: other?.name ?? null };
+          if (box && other) {
+            res.empty = { broken: draw(box), other: draw(other) };
+            box.style.fontWeight = "bold";
+            res.bold = draw(box);
+            box.style.fontWeight = "";
+            box.checked = other.checked = true;
+            res.ticked = { broken: draw(box), other: draw(other) };
+            box.checked = other.checked = false;
+          }
+          out[scheme][type] = res;
+          await sh.close();
+        }
+      }
+    } finally {
+      game.configureUI(game.settings.get("core", "uiConfig"));
+    }
+    return out;
+  }, FIXTURE).catch((e) => ({ error: e.message }));
+
   // 14. An observer's press (forced in if the control is not drawn) writes nothing.
   if (r?.aliceId && r.observedId) {
     const alice = await browser.newContext({ viewport: VIEWPORT }).then((c) => c.newPage());
@@ -1086,6 +1138,25 @@ else {
     g.asked && g.deleted && g.writes === 0 && g.rejections?.length === 0
       ? ok("an item deleted while the Broken question stood is not written")
       : fail(`Broken box on a deleted item: ${JSON.stringify(g)}`);
+  }
+  // 24
+  {
+    const d = r.drawn ?? {};
+    if (d.error) fail(`the Broken box's drawing: ${d.error}`);
+    for (const scheme of ["light", "dark"]) {
+      const all = Object.entries(d[scheme] ?? {});
+      const off = all.filter(([, v]) => !(v.other && v.empty?.broken === v.empty?.other && v.ticked?.broken === v.ticked?.other
+        && v.empty?.broken !== v.ticked?.broken));
+      all.length === 5 && !off.length
+        ? ok(`${scheme}: on all five sheets the Broken box is drawn as the box beside it, empty and ticked`)
+        : fail(`${scheme}: the Broken box is drawn unlike the sheet's other boxes: ${JSON.stringify(Object.fromEntries(off.length ? off : all))}`);
+    }
+    // The two schemes have to have been two, and the light one has to be able
+    // to show the fault: core's dark scheme states its own weight.
+    const [li, da] = [d.light?.item ?? {}, d.dark?.item ?? {}];
+    li.empty && da.empty && li.empty.other !== da.empty.other && li.bold !== li.empty.other
+      ? ok("control: light and dark draw a box differently, and a box made bold in light reads unlike the others")
+      : fail(`the box drawing's control: ${JSON.stringify({ light: li, dark: da })}`);
   }
   // 21, the locked-compendium half
   {

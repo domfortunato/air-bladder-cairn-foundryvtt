@@ -59,6 +59,10 @@
  *      rejectClose false, its title, the Dashboard's window id (a fake, for
  *      one synchronous call) and the markup character for character. It runs
  *      straight after leg 12, while the Dashboard is open with no ticks.
+ *  15. (2026-12-16) The select-all box in the header is drawn as the rows'
+ *      boxes are, empty and ticked, in both colour schemes: the header is
+ *      bold, and in core's light scheme a bold empty box is a solid square
+ *      (dev:broken leg 24 is the same fault on the item sheets).
  *
  * Fixtures are stamped `probeFixture` and swept from the catch; the
  * marching-order setting is READ first and restored, and SET to [] for the run
@@ -549,6 +553,52 @@ try {
   check(bulk.cleared && bulk.bUntouched, "Clear Deprived clears both ticked, without asking, and leaves B alone");
   check(bulk.allTicked && bulk.noneTicked, "the select-all box ticks every row, and clears them again",
     JSON.stringify({ all: bulk.allTicked, none: bulk.noneTicked }));
+
+  /* --- 15. the select-all box's drawing (2026-12-16) ------------------------
+   * Schemes switch through core's configureUI, nothing written, and `checked`
+   * is set on the elements alone, so no tick is recorded. */
+  const picks = await gm.evaluate(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const app = foundry.applications.instances.get("cairn-warden-dashboard");
+    const draw = (box) => {
+      const of = (half) => { const s = getComputedStyle(box, half); return ["none", "normal"].includes(s.content) ? "nothing" : [s.content, s.fontFamily, s.fontWeight, s.color].join(" "); };
+      return `${of("::before")} | ${of("::after")}`;
+    };
+    const out = {};
+    const scheme = async (name) => {
+      const cfg = foundry.utils.deepClone(game.settings.get("core", "uiConfig"));
+      if (name) cfg.colorScheme = { applications: name, interface: name };
+      game.configureUI(cfg);
+      await app.render({ parts: ["party"] });
+      await sleep(300);
+    };
+    try {
+      for (const name of ["light", "dark"]) {
+        await scheme(name);
+        const page = document.querySelector("#cairn-warden-dashboard .cairn-party-inner");
+        const all = page.querySelector("input[data-pick-all]"), row = page.querySelector("input[data-pick]");
+        const atRest = !all.checked && !row.checked;
+        const empty = { all: draw(all), row: draw(row) };
+        all.style.fontWeight = "bold";
+        const bold = draw(all);
+        all.style.fontWeight = "";
+        all.checked = row.checked = true;
+        const ticked = { all: draw(all), row: draw(row) };
+        all.checked = row.checked = false;
+        out[name] = { atRest, empty, bold, ticked };
+      }
+    } finally {
+      await scheme(null);
+    }
+    return out;
+  }).catch((e) => ({ error: e.message }));
+  for (const name of ["light", "dark"]) {
+    const d = picks[name] ?? {};
+    check(d.atRest && d.empty?.all === d.empty?.row && d.ticked?.all === d.ticked?.row && d.empty?.all !== d.ticked?.all,
+      `${name}: the select-all box is drawn as the rows' boxes`, picks.error ?? JSON.stringify(d));
+  }
+  check(!!picks.light && picks.light.empty.row !== picks.dark?.empty.row && picks.light.bold !== picks.light.empty.row,
+    "control: the schemes differ, and a box made bold in light reads unlike a row's", picks.error ?? "");
 
   /* --- 14. the bulk confirm's options (refactor survey 2026-12-14) ---------
    * SHEETACT-15. Mark Deprived's yes/no is the sixth `.cairn-confirm` (dev:dialogs
