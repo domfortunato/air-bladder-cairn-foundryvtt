@@ -14,6 +14,7 @@ Releases before 0.1.23 have their notes on the
 **Requires Foundry VTT 14.368 or higher.**
 
 - Printing a character sheet no longer puts the Warden's Secret blocks on paper when its Description or Notes embed a journal page that holds one.
+- Printing a monster, hireling, NPC or companion shows its slot numbers beside "Slots used", as its sheet does.
 - Re-rolling a hireling or NPC no longer keeps the last person's Armor.
 - Only one light and one spellbook can be equipped at a time, however you equip them. A second puts the first away.
 - Nothing in a container or transport can be equipped.
