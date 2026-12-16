@@ -68,6 +68,16 @@
             </div>
         </div>
          
+        <!-- Quantity. Two of the same thing stack on one row, so this box is
+             the way back to one (2026-12-16). -->
+        <div class="resource-counter long-counter">
+            <label class="large-resource-label" for="{{@root.idp}}-system.quantity">{{ localize 'CAIRN.Quantity' }}</label>
+            <div class="resource-input-wrapper">
+                <input type="text" name="system.quantity" id="{{@root.idp}}-system.quantity"
+                        value="{{system.quantity}}" data-dtype="Number" />
+            </div>
+        </div>
+
         <!-- Number of uses -->
         <div class="resource-counter long-counter">
             <label class="large-resource-label" for="{{@root.idp}}-system.uses.value">{{ localize @root.usesLabel }}</label>
@@ -98,12 +108,11 @@
               option it served now covers ranged attacks too; the user kept the
               field). The tooltip says so rather than leaving a Warden guessing
               at a checkbox with no effect.
-              This is the weapon sheet's TENTH counter. The base grid holds ten
-              (five 36px rows x two columns), so no row override is owed -- but
-              see the weapon note above
-              `.object.item-sheet-grid` in cairn.css: the ninth counter once
-              auto-placed BELOW the tabs and pushed Cost off the bottom of the
-              window. Count the counters before adding another. --}}
+              The weapon sheet has ELEVEN counters since Quantity joined
+              (2026-12-16), so it shares the plain-item grid's six counter rows
+              in cairn.css, with one cell spare. Its ninth once auto-placed BELOW
+              the tabs and pushed Cost off the bottom of the window. Count the
+              counters before adding another. --}}
         <div class="resource-counter long-counter">
             <label class="large-resource-label" for="{{@root.idp}}-system.ranged" data-tooltip="{{ localize 'CAIRN.RangedTip' }}">{{ localize 'CAIRN.Ranged' }}</label>
             <div class="resource-input-wrapper">

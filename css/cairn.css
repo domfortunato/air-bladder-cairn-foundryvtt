@@ -1040,14 +1040,13 @@
     width: 60%;
 }
 
-/* The weapon sheet uses the BASE row set (six rows, the tabs in the seventh
-   and last). It used to declare one row fewer, with the tabs at six, which was
-   right for its eight counters — until the Relic checkbox made nine. The ninth
-   auto-placed into an implicit row below the tabs, putting **Cost** at y=1059
-   of a 1000px viewport: present in the DOM, off the bottom of the window, and
-   impossible to set. Found 2026-07-29 by the counter-visibility check in
-   dev:sheet-layout. Do not re-introduce a shorter override without counting
-   the counters. */
+/* The weapon sheet once declared one row fewer than it needed: right for its
+   eight counters, until the Relic checkbox made nine. The ninth auto-placed
+   into an implicit row below the tabs, putting **Cost** at y=1059 of a 1000px
+   viewport: present in the DOM, off the bottom of the window, and impossible to
+   set. Found 2026-07-29 by the counter-visibility check in dev:sheet-layout.
+   It's in the plain-item grid below since Quantity made its counters eleven
+   (2026-12-16). Do not give it a shorter override without counting them. */
 
 
 /* Object: seven counters, four counter rows (one cell spare). Armor shared
@@ -1096,11 +1095,23 @@
    the portrait, so the sixth counter row here is what keeps numbers 11 and 12
    out of an implicit row under the tabs — the same measured failure the
    spellbook block above records. Armor joined it on 2026-11-20, when the
-   Shield box made its counters eleven: the same six counter rows, the tabs in
-   the eighth and last. */
+   Shield box made its counters eleven, and the weapon on 2026-12-16, when
+   Quantity made its own eleven and armor's twelve: the same six counter rows,
+   the tabs in the eighth and last. Twelve fills them. */
 .plain-item.item-sheet-grid,
-.armor.item-sheet-grid {
+.armor.item-sheet-grid,
+.weapon.item-sheet-grid {
     grid-template-rows: 46px 36px 36px 36px 36px 36px 36px 1fr;
+}
+
+/* The portrait's area reaches down the sixth counter row too. The base one
+   stops above it, and the eleventh counter auto-placed into the portrait's own
+   column, out of line with the rest (armor's Cost, from the day Shield came to
+   2026-12-16). Only the picture's area grows; the picture is 140px either way. */
+.plain-item.item-sheet-grid .item-sheet-section-portrait,
+.armor.item-sheet-grid .item-sheet-section-portrait,
+.weapon.item-sheet-grid .item-sheet-section-portrait {
+    grid-row-end: 8;
 }
 
 /* A bound page's row sits indented under its Grimoire — the grouping is done in
@@ -1122,8 +1133,9 @@
     padding-right: 0.5rem;
 }
 
-/* Transport item sheet: five fields (Type / Slots / Bulky / Slow / Cost) were
-   crammed into tight 36px rows beside the portrait. Give them taller rows and a
+/* Transport item sheet: six fields (Type / Slots / Bulky / Slow / Quantity /
+   Cost), which fill the three rows. They were crammed into tight 36px rows
+   beside the portrait. Give them taller rows and a
    roomier gap so the form breathes; the portrait spans the field rows and the
    description takes the rest. */
 .transport.item-sheet-grid {
@@ -2290,9 +2302,12 @@ textarea.omen-input {
     font-size: 12px;
 }
 
+/* Full ink, as the name's own dice: it flips with the scheme. It was core's
+   link colour, which nothing defines where a sheet can read it, so its maroon
+   fallback drew in both themes and all but vanished on the dark one. */
 .background-roll:hover,
 .background-pick:hover {
-    color: var(--color-text-hyperlink, #44191a);
+    color: var(--ab-ink);
     text-shadow: none;
 }
 

@@ -35,9 +35,11 @@
         </div>
         {{!-- Shield (2026-11-20, user ask): ticked, the character sheet offers
               "Hold shield" beside its Armor box, which holds (equips) or slings
-              (unequips) it. The ELEVENTH counter, so armor joins the plain-item
-              grid's sixth counter row in cairn.css: without it this auto-placed
-              into an implicit row under the tabs (count the counters). --}}
+              (unequips) it. It made the counters eleven, so armor joined the
+              plain-item grid's six counter rows in cairn.css: without the sixth
+              this auto-placed into an implicit row under the tabs. Quantity is
+              the twelfth (2026-12-16) and fills that grid, so another counter
+              needs a seventh row (count the counters). --}}
         <div class="resource-counter long-counter">
             <label class="large-resource-label" for="{{@root.idp}}-system.shield">{{ localize 'CAIRN.Shield' }}</label>
             <div class="resource-input-wrapper">
@@ -50,9 +52,7 @@
              now — Tupshead Crown's horns are the shipped case. Placed as their
              own row so every pairing above and below keeps its position; leaving
              a formula empty leaves the inventory row's roll button off, exactly
-             as an empty-damage weapon behaves. This is the tenth counter, which
-             is why the armor grid override in cairn.css went: ten counters need
-             the BASE five-row set, the weapon's own count. -->
+             as an empty-damage weapon behaves. -->
         <div class="resource-counter long-counter">
             <label class="large-resource-label" for="{{@root.idp}}-system.damageFormula">{{ localize 'CAIRN.Damage' }}</label>
             <div class="resource-input-wrapper">
@@ -101,6 +101,16 @@
             </div>
         </div>
                 
+
+        <!-- Quantity. Two of the same thing stack on one row, so this box is
+             the way back to one (2026-12-16). -->
+        <div class="resource-counter long-counter">
+            <label class="large-resource-label" for="{{@root.idp}}-system.quantity">{{ localize 'CAIRN.Quantity' }}</label>
+            <div class="resource-input-wrapper">
+                <input type="text" name="system.quantity" id="{{@root.idp}}-system.quantity"
+                        value="{{system.quantity}}" data-dtype="Number" />
+            </div>
+        </div>
 
         <!-- Number of uses -->
         <div class="resource-counter long-counter">

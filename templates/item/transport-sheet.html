@@ -48,6 +48,16 @@
             </div>
         </div>
 
+        <!-- Quantity. Two of the same thing stack on one row, so this box is
+             the way back to one (2026-12-16). -->
+        <div class="resource-counter long-counter">
+            <label class="large-resource-label" for="{{@root.idp}}-system.quantity">{{ localize 'CAIRN.Quantity' }}</label>
+            <div class="resource-input-wrapper">
+                <input type="number" min="0" step="1" name="system.quantity" id="{{@root.idp}}-system.quantity"
+                       value="{{system.quantity}}" data-dtype="Number" />
+            </div>
+        </div>
+
         <!-- Cost -->
         <div class="resource-counter long-counter">
             <label class="large-resource-label" for="{{@root.idp}}-system.cost">{{ localize 'CAIRN.Cost' }}</label>

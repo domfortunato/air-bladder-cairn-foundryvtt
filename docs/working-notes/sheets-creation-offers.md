@@ -162,8 +162,13 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   held shield, on holds the first in inventory order). Existing copies are
   ticked once by exact English name or compendium source
   (`migrateShieldFlags`, marker `shield-flag-stamped`). The armor sheet's
-  Shield box is its eleventh counter, so armor shares the plain-item grid's
-  six counter rows. Gate `dev:shield`.
+  Shield box made its counters eleven, so armor shares the plain-item grid's
+  six counter rows; Quantity fills the twelfth cell, and puts the weapon's
+  eleven in the same grid (2026-12-16). Gate `dev:shield`.
+- **Every item type that counts a quantity has a Quantity box on its sheet**
+  (user ruling 2026-12-16). Two of a thing stack on one row (`findMatchingStack`),
+  and the weapon, armor and transport sheets had no way back to one. Gate
+  `dev:sheet-basics`, which takes its list of types from the data models.
 - **Shields are Bulky** (hack option `bulky-shields`, 2026-11-20, user ask): any armor
   ticked Shield costs two slots. Bulky is read through ONE `isBulky(system)`
   (utils.js) by both slot formulas (`itemSlotCost`, and `slotsNeeded`, which the shop
@@ -428,7 +433,10 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   background, hireling career incl. statblock and `critical`). Durable, not "while
   empty". Ways out: Roll Character with Background (clear AFTER
   `changeBackground` returns true, `ignoreHandBuilt`), ticking Starting gear,
-  regenerate. `replaceFailedCareerKeepsake` takes `handBuilt` from its caller.
+  regenerate. Clearing sets the flag to `"dealt"`, never removes it: a sheet that
+  started empty keeps the items its owner typed through every later re-deal and
+  swap (`startedEmpty`, user ruling 2026-12-16).
+  `replaceFailedCareerKeepsake` takes `handBuilt` from its caller.
   Question-row gold zeroed. `blankIsFillableBy` withholds the box and the callback
   AND the broker ask it. `blank` coerced `=== true` over the relay. Gate
   `dev:blank-actor`.

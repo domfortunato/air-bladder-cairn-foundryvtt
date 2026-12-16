@@ -62,16 +62,35 @@ export {
  * monster-generator.js `regenerateMonster`). The character becomes a rolled one and grants
  * resume. A bare background die does NOT clear it: pressing that die is still
  * choosing a background, which is the gesture the ruling is about.
+ *
+ * **What the owner typed stays theirs on the way out** (user ruling
+ * 2026-12-16). Clearing the mark turns it from `true` into `"dealt"` rather
+ * than removing it, so a sheet that STARTED empty can still be told from one
+ * made before grants were tagged: on the first, an untagged item is always the
+ * owner's own (`startedEmpty`, backgroundClaimIds). Only `true` is hand-built.
  */
 export const HAND_BUILT_FLAG = "handBuilt";
+
+/** The mark's other value: started empty, and the dice have dealt to it since. */
+const DEALT_SINCE = "dealt";
 
 /** @param {CairnActor} actor @returns {Boolean} */
 export const isHandBuilt = (actor) => actor?.getFlag(FLAG_SCOPE, HAND_BUILT_FLAG) === true;
 
+/**
+ * Was this actor made as an empty sheet, whether or not it's still hand-built?
+ * Every grant it has ever been handed is tagged, so an untagged item on it is
+ * one its owner typed, bought or was given. A sheet whose mark was cleared
+ * before 2026-12-16 lost it outright and reads false.
+ * @param {CairnActor} actor
+ * @returns {Boolean}
+ */
+const startedEmpty = (actor) => !!actor?.getFlag(FLAG_SCOPE, HAND_BUILT_FLAG);
+
 /** Stop being hand-built: the dice have been asked for a whole character. */
 export const clearHandBuilt = async (actor) => {
   if (!isHandBuilt(actor)) return;
-  await actor.unsetFlag(FLAG_SCOPE, HAND_BUILT_FLAG);
+  await actor.setFlag(FLAG_SCOPE, HAND_BUILT_FLAG, DEALT_SINCE);
 };
 
 /*
@@ -3067,23 +3086,20 @@ const replaceFailedCareerKeepsake = async (actor, careerName, { handBuilt = isHa
  * finding 2). The name-match exists for characters made before grants were
  * tagged.
  *
- * `legacy: false` skips the matcher. changeBackground passes it on a
- * hand-built sheet (review #34 finding 61), whatever its `ignoreHandBuilt`
- * says: a hand-built sheet was never handed an untagged grant (the flag is
- * cleared before any grant lands), so every untagged item on it is the
- * owner's own transcription, and the matcher was deleting one per
- * old-background ref, silently, with nothing granted back. It's named for what
- * it does, not `handBuilt`, so no caller hands it the after-`ignoreHandBuilt`
- * value by mistake. redealBackgroundGear clears the mark before it asks, so
- * the matcher always runs there, even on a sheet that was hand-built when the
- * box was ticked. Nobody has ruled whether it should; until then each keeps
- * what it did.
+ * The matcher never runs on a sheet that STARTED EMPTY (`startedEmpty`),
+ * hand-built still or not. Such a sheet was never handed an untagged grant, so
+ * every untagged item on it is the owner's own, and the matcher was deleting
+ * one per ref with its notes and its uses. A background swap has kept them
+ * since review #34 finding 61, but only while the sheet was still hand-built;
+ * a gear re-deal took them until the user ruled on 2026-12-16 that they stay.
+ * The sheet's own mark decides it here, so neither caller can pass the wrong
+ * thing, `ignoreHandBuilt` included.
  * @param {CairnActor} actor
  * @param {CairnItem|null} refsBg  the background whose startingGear refs the legacy matcher reads
- * @param {{questions?: Boolean, legacy?: Boolean}} [options]
+ * @param {{questions?: Boolean}} [options]
  * @returns {String[]}  the ids to delete
  */
-const backgroundClaimIds = (actor, refsBg, { questions = false, legacy = true } = {}) => {
+const backgroundClaimIds = (actor, refsBg, { questions = false } = {}) => {
   const toDelete = [];
   const claimed = new Set();
   const claimedNames = new Map();
@@ -3095,7 +3111,7 @@ const backgroundClaimIds = (actor, refsBg, { questions = false, legacy = true } 
       if (fromBackground) claimedNames.set(i.name, (claimedNames.get(i.name) ?? 0) + 1);
     }
   }
-  for (const g of legacy ? (refsBg?.system?.startingGear ?? []) : []) {
+  for (const g of startedEmpty(actor) ? [] : (refsBg?.system?.startingGear ?? [])) {
     const n = claimedNames.get(g.name) ?? 0;
     if (n > 0) { claimedNames.set(g.name, n - 1); continue; }
     const hit = actor.items.find(
@@ -3164,11 +3180,9 @@ export const changeBackground = async (actor, newBg = null, { ignoreHandBuilt = 
   }
 
   // Out with the old: everything the OLD background and its questions put
-  // there, and nothing else (backgroundClaimIds). The legacy name-matcher is
-  // off on a hand-built sheet, read here before the first write, and read off
-  // the sheet's own mark, never `ignoreHandBuilt` (review #34 finding 61).
+  // there, and nothing else (backgroundClaimIds).
   const oldBg = actor.system.backgroundUuid ? await fromUuid(actor.system.backgroundUuid) : null;
-  const toDelete = backgroundClaimIds(actor, oldBg, { questions: true, legacy: !isHandBuilt(actor) });
+  const toDelete = backgroundClaimIds(actor, oldBg, { questions: true });
   // abNoStatusCard on every write in this swap (and in the generators below):
   // a background change is MACHINERY, and the change log defines "manual" as
   // an operation without the flag — without it a swap floods the ledger with a
@@ -3310,9 +3324,9 @@ export const resolveActorBackground = async (actor) => {
  * too, minus the question grants: both background grant tags — a chip-less
  * Torch carries "background-mundane" since 2026-09-02, see tagBackgroundGear —
  * plus LEGACY untagged items matching the background's reference names one
- * apiece, for refs no tagged claim already satisfied. Unlike
- * changeBackground's, the name-match runs even on a sheet that was
- * hand-built, because the mark is cleared first. Questions, bonds and the
+ * apiece, for refs no tagged claim already satisfied, except on a sheet that
+ * started empty, whose untagged items are its owner's (user ruling
+ * 2026-12-16): those stay, beside the ones dealt. Questions, bonds and the
  * Barebones equipment kit are other functions' business and other tags: the
  * PC kit is BAREBONES_KIT_SOURCE, re-dealt by redealBarebonesKit straight
  * after this when the dialog's Starting gear box is ticked. Untagged gear is
@@ -3340,9 +3354,8 @@ export const redealBackgroundGear = async (actor) => {
   // Background box does.
   await clearHandBuilt(actor);
 
-  // No question grants (not this box's), and the legacy matcher on, as it has
-  // always been here: see backgroundClaimIds.
-  const toDelete = backgroundClaimIds(actor, bg, { legacy: true });
+  // No question grants: they're not this box's (backgroundClaimIds).
+  const toDelete = backgroundClaimIds(actor, bg);
   if (toDelete.length) await actor.deleteEmbeddedDocuments("Item", toDelete, { render: false, abNoStatusCard: true });
 
   // In with the new — resolveStartingGear, weapons/armor equipped (equipIfArms),
