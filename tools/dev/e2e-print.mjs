@@ -729,6 +729,62 @@ const r = await page.evaluate(async ({ xssName }) => {
     }
   }
 
+  // THE SLOT NUMBERS OF WHOEVER THE PAGE IS FOR (user, 2026-12-16): a
+  // monster's, hireling's or NPC's page headed its gear "Slots used" and gave
+  // no numbers, because the fraction printed only where slots were authored,
+  // while every one of their sheets shows one. The page must say what the
+  // sheet's own slots line says, so that line is read off the same open sheet.
+  // The gear is one bulky thing and one plain one: 3 slots, so a page that
+  // counted rows would say 2.
+  {
+    const headAndLine = async (actor) => {
+      await actor.sheet.render(true);
+      await sleep(500);
+      const line = actor.sheet.element?.querySelector(".slots-value")?.textContent.replace(/\s+/g, " ").trim() ?? null;
+      const calls = [];
+      let popup = null;
+      window.open = (...a) => {
+        popup = origOpen.apply(window, a);
+        Object.defineProperty(popup, "print", { configurable: true, value: () => calls.push(1) });
+        return popup;
+      };
+      actor.sheet.element?.querySelector('[data-action="printSheet"]')?.click();
+      for (let i = 0; i < 60 && !calls.length; i++) await sleep(150);
+      window.open = origOpen;
+      const heads = [...(popup?.document?.querySelectorAll(".inv-head") ?? [])]
+        .map((h) => h.textContent.replace(/\s+/g, " ").trim());
+      popup?.close();
+      await actor.sheet.close();
+      return { line, heads };
+    };
+    const carriers = [];
+    out.slotHeads = {};
+    try {
+      for (const [key, system] of [
+        ["monster", { role: "monster" }], ["hireling", { role: "hireling" }], ["npc", { role: "npc" }],
+        ["companion", { role: "companion" }], ["authored", { role: "monster", slots: 6 }],
+      ]) {
+        const a = await Actor.create({ name: `ZZ Print Carrier ${key}`, type: "npc",
+          system: { generationEnabled: false, ...system } });
+        carriers.push(a);
+        await a.createEmbeddedDocuments("Item", [
+          { name: "ZZ Carried Bulky", type: "item", system: { bulky: true } },
+          { name: "ZZ Carried Plain", type: "item" },
+        ]);
+        out.slotHeads[key] = { slots: a.system.slots, ...(await headAndLine(a)) };
+      }
+      // A sheet with no limit (the Dropped Item Pile's slotsMax is Infinity)
+      // prints the sign its sheet shows, never the word. The derived value is
+      // set in-page, not a pile made: a second pile in a world is its own
+      // trouble, and nothing here writes to the actor afterwards.
+      const endless = carriers[0];
+      endless.system.slotsMax = Infinity;
+      out.slotHeads.endless = await headAndLine(endless);
+    } finally {
+      await Actor.deleteDocuments(carriers.map((a) => a.id));
+    }
+  }
+
   // Things print too (user ruling 2026-08-11, superseding 2026-08-08's "a
   // cart prints on its keeper's page" — the Warden had forgotten containers
   // hold gear worth handing across the table). A thing's page is its CARGO:
@@ -1242,6 +1298,22 @@ check("re-roled to hireling, the trait sentence names no Quirk or Goal",
   typeof r.reroleHirelingSentence === "string" && r.reroleHirelingSentence.toLowerCase().includes("zz-trait-phys")
     && !r.reroleHirelingSentence.toLowerCase().includes("zz-trait-quirk") && !r.reroleHirelingSentence.toLowerCase().includes("zz-trait-goal"),
   `sentence=${JSON.stringify(r.reroleHirelingSentence)} — no row of a hireling's offers either, so nothing could clear them`);
+
+console.log("\nthe slot numbers on a creature's or person's page (user, 2026-12-16)");
+const slotHeads = r.slotHeads ?? {};
+const slotHeadOk = (k, line) => slotHeads[k]?.line === line
+  && JSON.stringify(slotHeads[k].heads) === JSON.stringify([`${r.slotsUsedLabel} ( ${line} )`]);
+// The world's own maximum is a setting, so it is read off the sheet: the used
+// half is fixed at 3 and the other half only has to be a number.
+const worldLine = /^3 \/ \d+$/.test(slotHeads.monster?.line ?? "") ? slotHeads.monster.line : null;
+check("witness: a monster's authored limit prints, as it did before", slotHeadOk("authored", "3 / 6"),
+  JSON.stringify(slotHeads.authored));
+for (const k of ["monster", "hireling", "npc", "companion"]) {
+  check(`a ${k} with no limit of its own prints the numbers its sheet shows`,
+    slotHeads[k]?.slots === 0 && worldLine !== null && slotHeadOk(k, worldLine), JSON.stringify(slotHeads[k]));
+}
+check("no limit at all prints the sheet's sign, not the word Infinity", slotHeadOk("endless", "3 / ∞"),
+  JSON.stringify(slotHeads.endless));
 
 console.log("\nthe thing's page");
 check("a container prints its cargo with the AUTHORED slot fraction",
