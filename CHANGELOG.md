@@ -18,12 +18,16 @@ Releases before 0.1.23 have their notes on the
 - Only one light and one spellbook can be equipped at a time, however you equip them. A second puts the first away.
 - Nothing in a container or transport can be equipped.
 - A weapon or armor from a Barebones background arrives equipped.
+- Weapon and armor sheets have a Quantity box, so you can bring a stack back down to one.
+- Re-rolling Starting gear on a character that began as an empty sheet keeps the items you typed in.
 - Fixed: an item offer could get stuck, with no way to accept or cancel it, if handing the item over failed.
 - Fixed: a table row typed into its Name came out blank in the Dashboard's combined draws.
 - Fixed: the day's weather lost any words in angle brackets.
 - Fixed: clearing Notes or a description could leave an empty box that didn't open when you clicked it.
 - Fixed: in the light theme, an empty Broken box looked ticked. So did the Party page's box that ticks everyone.
 - Fixed: an inventory row with a long name or a lot of tags was printed over the row below.
+- Fixed: on the armor sheet, Cost sat under the picture, away from the other boxes.
+- Fixed: in the dark theme, the die and list button beside a character's Background were hard to see when you pointed at them.
 
 ## 0.1.28
 
