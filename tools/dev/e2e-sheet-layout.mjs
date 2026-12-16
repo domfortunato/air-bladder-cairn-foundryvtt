@@ -590,6 +590,9 @@ try {
       ["item (relic/charges)", { name: "ZZ Layout Relic", type: "item", system: { relic: true, recharge: "<p>x</p>" } }],
       ["weapon", { name: "ZZ Layout Weapon", type: "weapon" }],
       ["armor", { name: "ZZ Layout Armor", type: "armor" }],
+      // Twelve counters, the only plain item with a sixth row of them. Its two
+      // extra boxes show with GLoG Magic on, so this case alone reads it as on.
+      ["item (grimoire)", { name: "ZZ Layout Grimoire", type: "item", system: { grimoire: true } }, { glog: true }],
       // Both faces of a spellbook: ticking `scroll` adds a counter ("Available
       // uses") that a book does not show, so the two states have different label
       // sets and only the scroll's can clip.
@@ -615,17 +618,20 @@ try {
     // label sets this table exists to cover. Plant under a read-shadow
     // pinning GLOG off; the layout under test reads item flags, never the
     // setting, so the shadow changes nothing about what renders.
+    let glogOn = false;
     const origGlogGet = game.settings.get;
     game.settings.get = function (scope, key, ...rest) {
       // A DOCUMENT request is never shadowed (review #27): core's #setWorld asks
       // get(ns, key, {document: true}) for the Setting document it updates by id,
       // and any value handed back makes it CREATE a duplicate. check:probes gates this.
       if (rest[0]?.document) return foundry.helpers.ClientSettings.prototype.get.call(this, scope, key, ...rest);
-      if (scope === game.system.id && key === "enable-glog-magic") return false;
+      if (scope === game.system.id && key === "enable-glog-magic") return glogOn;
+      if (scope === game.system.id && key === "glog-grimoires" && glogOn) return true;
       return origGlogGet.call(this, scope, key, ...rest);
     };
     try {
-    for (const [label, data] of cases) {
+    for (const [label, data, opts = {}] of cases) {
+      glogOn = !!opts.glog;
       const item = await CONFIG.Item.documentClass.create(data);
       await item.sheet.render(true);
       const node = () => item.sheet.element;
@@ -655,6 +661,15 @@ try {
           })
         : [];
       entry.counters = root ? root.querySelectorAll(".resource-counter").length : 0;
+      // The counters fill the two columns beside the portrait, whose area has to
+      // reach down past the last row of them. Where it stops short, the counter
+      // after it auto-places into the portrait's own column: in the picture's
+      // 140px, visible, clickable and out of line with every other one.
+      const face = root?.querySelector(".item-sheet-section-portrait")?.getBoundingClientRect();
+      entry.strays = face
+        ? [...root.querySelectorAll(".resource-counter")].filter((c) => c.getBoundingClientRect().left < face.right)
+          .map((c) => c.querySelector("label")?.textContent.trim() ?? "(unlabelled)")
+        : null;
       // The tabs gap, then its control, in this page and on this one sheet: a
       // style that pins the tabs to `grid-row: -1`, one row past the grid's last
       // (the layout CSS-6 must never produce), and the gap measured again.
@@ -720,6 +735,11 @@ try {
     if (r.clippedLabels?.length) fail(r.type, `counter label does not fit: ${r.clippedLabels.join(", ")}`);
     else if (r.hidden?.length) fail(r.type, `counter present but not visible: ${r.hidden.join(", ")}`);
     else ok(r.type, `${r.count} regions, ${r.counters ?? "all"} counters visible, no clipped labels`);
+
+    if (r.type === "item (grimoire)" && r.counters !== 12) fail(r.type, `precondition: ${r.counters} counters, not the twelve a Grimoire shows`);
+    if (r.strays === null) fail(r.type, "no portrait to place the counters against");
+    else if (r.strays.length) fail(r.type, `counter under the portrait, out of its columns: ${r.strays.join(", ")}`);
+    else if (r.counters) ok(r.type, "every counter is in the two columns beside the portrait");
 
     const t = r.tabs;
     if (r.tabsError) { fail(r.type, `tabs gap: the measurement threw (${r.tabsError})`); continue; }
