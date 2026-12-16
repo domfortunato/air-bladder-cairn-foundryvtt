@@ -15,6 +15,13 @@ Releases before 0.1.23 have their notes on the
 
 - Printing a character sheet no longer puts the Warden's Secret blocks on paper when its Description or Notes embed a journal page that holds one.
 - Re-rolling a hireling or NPC no longer keeps the last person's Armor.
+- Only one light and one spellbook can be equipped at a time, however you equip them. A second puts the first away.
+- Nothing in a container or transport can be equipped.
+- A weapon or armor from a Barebones background arrives equipped.
+- Fixed: an item offer could get stuck, with no way to accept or cancel it, if handing the item over failed.
+- Fixed: a table row typed into its Name came out blank in the Dashboard's combined draws.
+- Fixed: the day's weather lost any words in angle brackets.
+- Fixed: clearing Notes or a description could leave an empty box that didn't open when you clicked it.
 
 ## 0.1.28
 
