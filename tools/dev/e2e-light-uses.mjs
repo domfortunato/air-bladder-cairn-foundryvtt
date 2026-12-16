@@ -55,7 +55,17 @@
  *      refusal toast). Leg 12's box is the control: live on a character;
  *  14. two lights equipped in ONE write leave one, the last in the write:
  *      Torch then Candle leaves the Candle, Candle then Torch the Torch, so
- *      it's the write's order and not the inventory's.
+ *      it's the write's order and not the inventory's;
+ *  15. a Role that makes a creature a container or a transport puts out the
+ *      light it held (review #38): its gear reads unequipped from then on, so
+ *      nothing in hand was left to say the light was still burning, and Torch
+ *      went on shining. The card says it goes out, Torch (stood in for, as in
+ *      dev:shield) is asked to extinguish, and the light isn't in hand again
+ *      when the Role goes back, though armor worn all along is. Controls: a
+ *      hireling made an NPC keeps its light lit, with no card. The same on an
+ *      unlinked token's own actor, whose update core sends to the token;
+ *  16. a refusal names the light as its row does (review #38): through the
+ *      content overlay, planted in-page and put back.
  * Cards are selected by their own class (`cairn-light-card`) and by message
  * id difference, never as "the newest message", and every light card posted
  * during the run is deleted, whichever leg threw. Fixtures stamped
@@ -409,6 +419,78 @@ try {
         };
         out.batch = [await oneWrite("Torch", "Candle"), await oneWrite("Candle", "Torch")];
       }
+
+      // 15. Made a thing with a light in hand. Torch is a stand-in and so is
+      //     the hireling's token on the viewed scene, all put back below.
+      {
+        const realTorch = game.Torch;
+        const hadOwnGet = Object.hasOwn(game.modules, "get");
+        const realGet = game.modules.get;
+        let calls = [];
+        let state = "off";
+        const rec = (name, answer = () => undefined) => async () => { calls.push(name); return answer(); };
+        const spoke = new Set();
+        try {
+          game.Torch = { selectSource: rec("selectSource"), currentState: rec("currentState", () => state),
+            toggle: rec("toggle", () => (state = state === "on" ? "off" : "on")), extinguish: rec("extinguish", () => (state = "off")) };
+          game.modules.get = function (id, ...rest) { return id === "torch" ? { id, active: true } : realGet.call(this, id, ...rest); };
+          const man = await getDocumentClass("Actor").create({
+            name: "ZZ Lights Hireling", type: "npc", system: { role: "hireling" }, flags,
+            items: [pair()[0], { name: "ZZ Lights Mail", type: "armor", sort: 200, system: { armor: 1, equipped: true } }],
+          }, { abNoStatusCard: true });
+          spoke.add(man.id);
+          const stand = [{ id: "zzTokenProbe0001", parent: { id: "zzSceneProbe0001" } }];
+          // TokenDocuments when asked for them (holdLight), placeables otherwise
+          // (core's ChatMessage.getSpeaker), as dev:shield's stand-in answers.
+          man.getActiveTokens = (_linked, document) => (document ? stand
+            : stand.map((d) => ({ id: d.id, document: d, controlled: false })));
+          const look = (actor) => ({ role: actor.system.role, isThing: actor.isThing, read: of(actor, "Torch").system.equipped,
+            stored: of(actor, "Torch")._source.system.equipped, uses: of(actor, "Torch").system.uses.value });
+          const turn = async (actor, role) => {
+            calls = [];
+            await actor.update({ "system.role": role });
+            await until(() => actor.system.role === role, 2000);
+            await sleep(800);
+            return { ...look(actor), cards: await cards(), calls: calls.slice(), state, mail: !!of(actor, "ZZ Lights Mail")?.system.equipped };
+          };
+          await lightOn(man, "Torch", true);
+          await sleep(400);
+          out.role = { lit: { ...look(man), state }, npc: await turn(man, "npc"), hireling: await turn(man, "hireling"),
+            thing: {}, want: F("CAIRN.LightCard.Out", { actor: "ZZ Lights Hireling", light: "Torch" }) };
+          for (const role of ["container", "transport"]) {
+            if (!of(man, "Torch").system.equipped) { await lightOn(man, "Torch", true); await sleep(400); }
+            const before = { ...look(man), state };
+            out.role.thing[role] = { before, after: await turn(man, role), back: await turn(man, "hireling") };
+          }
+          // Leg 9's token everyone sees, its Torch still lit: an unlinked
+          // token's own actor, with no token on the viewed scene.
+          const tokBefore = look(shownTok.actor);
+          const tokAfter = await turn(shownTok.actor, "container");
+          out.role.token = { linked: shownTok.actorLink, before: tokBefore, after: tokAfter, back: await turn(shownTok.actor, "monster"),
+            want: F("CAIRN.LightCard.Out", { actor: shownTok.actor.name, light: "Torch" }) };
+        } finally {
+          game.Torch = realTorch;
+          if (hadOwnGet) game.modules.get = realGet; else delete game.modules.get;
+          made.push(...game.messages.contents.filter((m) => !atStart.has(m.id) && spoke.has(m.speaker?.actor)).map((m) => m.id));
+        }
+      }
+
+      // 16. The refusal's own name for the light.
+      {
+        const namedLight = await getDocumentClass("Actor").create({ name: "ZZ Lights Spent", type: "character", flags,
+          items: [{ name: "Torch", type: "item", system: { uses: { value: 0, max: 3 } } }] }, { abNoStatusCard: true });
+        await cards();
+        warned.length = 0;
+        try {
+          i18n._setOverlay({ "item.name": { Torch: "ZZ Antorcha" } });
+          await of(namedLight, "Torch").update({ "system.equipped": true });
+          await sleep(600);
+          out.overlaid = { equipped: of(namedLight, "Torch").system.equipped, cards: await cards(), warned: warned.slice(),
+            want: F("CAIRN.LightUsedUp", { name: "ZZ Antorcha" }) };
+        } finally {
+          i18n._setOverlay(null);
+        }
+      }
     } finally {
       ui.notifications.warn = realWarn;
       const mine = new Set(made);
@@ -472,6 +554,26 @@ for (const role of ["container", "transport"]) {
 check(r.batch?.length === 2 && r.batch.every((x) => x.stowed)
   && JSON.stringify(r.batch.map((x) => x.held)) === JSON.stringify([["Candle"], ["Torch"]]),
   "14. two lights in one write leave the last one held", JSON.stringify(r.batch));
+{
+  const x = r.role ?? {}, lit = (a) => !!a && a.isThing === false && a.read === true && a.stored === true;
+  check(lit(x.lit) && x.lit.state === "on" && [x.npc, x.hireling].every((a) => lit(a) && a.state === "on" && a.cards.length === 0 && !a.calls.length),
+    "15. control: a hireling made an NPC and back keeps its light lit", JSON.stringify({ lit: x.lit, npc: x.npc, hireling: x.hireling }));
+  for (const role of ["container", "transport"]) {
+    const { before, after: a, back } = x.thing?.[role] ?? {};
+    check(lit(before) && before.state === "on" && a?.isThing === true && a.read === false && one(a, x.want)
+      && a.calls.includes("extinguish") && a.state === "off" && a.uses === before.uses,
+      `15. made a ${role}, it puts its light out and says so`, JSON.stringify({ before, after: a, want: x.want }));
+    check(a?.stored === false && back?.isThing === false && back.read === false && back.mail === true && back.cards.length === 0 && back.state === "off",
+      `15. ...and back from a ${role} the light stays out, the mail still worn`, JSON.stringify({ after: a, back }));
+  }
+  const k = x.token ?? {};
+  check(k.linked === false && lit(k.before) && k.after?.isThing === true && k.after.stored === false && one(k.after, k.want)
+    && k.back?.read === false && k.back.cards.length === 0,
+    "15. the same on an unlinked token's own actor", JSON.stringify(k));
+}
+check(r.overlaid && r.overlaid.equipped === false && r.overlaid.cards.length === 0 && r.overlaid.warned.length === 1
+  && r.overlaid.warned[0] === r.overlaid.want && r.overlaid.want.includes("ZZ Antorcha"),
+  "16. a refusal names the light as its row does", JSON.stringify(r.overlaid));
 check(errors.length === 0, "no console errors", errors.slice(0, 3).join(" | "));
 
 await browser.close();

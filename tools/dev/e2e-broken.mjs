@@ -108,6 +108,12 @@
  *      on each sheet in light, puts the bold back in page and has to read
  *      differently.
  *
+ * Added by review #38:
+ *  25. a Broken item can't be equipped, so its own sheet's Equipped box is
+ *      greyed while it's Broken, on every sheet that has one, and live before
+ *      and after (the control). The plain item's stayed live: a tick there
+ *      was dropped without a word and the box went on looking ticked.
+ *
  * Usage: npm run dev:broken
  */
 import { chromium } from "playwright";
@@ -880,6 +886,36 @@ try {
     return out;
   }, FIXTURE).catch((e) => ({ error: e.message }));
 
+  // 25. The Equipped box on a Broken item's own sheet.
+  if (r) r.equipBox = await gm.evaluate(async (fixture) => {
+    const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+    const types = ["item", "weapon", "armor", "spellbook"];
+    const pc = await getDocumentClass("Actor").create({
+      name: "ZZ Broken Boxes", type: "character", flags: { "air-bladder": { probeFixture: fixture } },
+      items: types.map((type) => ({ name: `ZZ Box ${type}`, type })),
+    }, { abNoStatusCard: true });
+    const out = {};
+    for (const type of types) {
+      const it = pc.items.find((i) => i.type === type);
+      const sh = it.sheet;
+      const box = (n) => sh.element?.querySelector?.(`input[name="system.${n}"]`) ?? null;
+      const read = async (broken) => {
+        for (let i = 0; i < 50 && box("broken")?.checked !== broken; i++) await sleep(100);
+        await sleep(300);
+        return { broken: box("broken")?.checked ?? null, box: !!box("equipped"), disabled: box("equipped")?.disabled ?? null,
+          checked: box("equipped")?.checked ?? null };
+      };
+      await sh.render(true);
+      const before = await read(false);
+      await it.update({ "system.broken": true }, { abNoStatusCard: true });
+      const broken = await read(true);
+      await it.update({ "system.broken": false }, { abNoStatusCard: true });
+      out[type] = { before, broken, mended: await read(false) };
+      await sh.close();
+    }
+    return out;
+  }, FIXTURE).catch((e) => ({ error: e.message }));
+
   // 14. An observer's press (forced in if the control is not drawn) writes nothing.
   if (r?.aliceId && r.observedId) {
     const alice = await browser.newContext({ viewport: VIEWPORT }).then((c) => c.newPage());
@@ -1160,6 +1196,18 @@ else {
     li.empty && da.empty && li.empty.other !== da.empty.other
       ? ok("control: light and dark draw a box differently")
       : fail(`the box drawing's control: ${JSON.stringify({ light: li, dark: da })}`);
+  }
+  // 25
+  {
+    const e = r.equipBox ?? {};
+    if (e.error) fail(`the Equipped box on a Broken item's sheet: ${e.error}`);
+    for (const type of ["item", "weapon", "armor", "spellbook"]) {
+      const { before: a = {}, broken: b = {}, mended: c = {} } = e[type] ?? {};
+      a.box && a.broken === false && a.disabled === false && c.broken === false && c.disabled === false
+        && b.broken === true && b.box && b.disabled === true && b.checked === false
+        ? ok(`${type}: its Equipped box is greyed while it's Broken, and live before and after`)
+        : fail(`${type}: the Equipped box on its own sheet, Broken: ${JSON.stringify(e[type])}`);
+    }
   }
   // 21, the locked-compendium half
   {

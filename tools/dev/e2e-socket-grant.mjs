@@ -202,6 +202,29 @@ try {
     granted.flagged ? ok("grantSource flag carried (regenerate can find it)") : fail("grantSource flag missing");
   }
 
+  /* ---- the token crosses the wire too (review #38) --------------------------- */
+  // The Burial Wagon is the one shipped transport whose token isn't its
+  // portrait. The player's client reads the pack and sends both pictures; the
+  // broker rebuilt the token from the portrait, so a player's wagon stood on
+  // the map as a coffin even where a Warden's didn't. dev:companions has the
+  // Warden's half.
+  const wagon = await alicePage.evaluate(async ({ pcUuid }) => {
+    const gen = await import("/systems/air-bladder/module/character-generator.js");
+    const pc = await fromUuid(pcUuid);
+    const doc = (await game.packs.get("air-bladder.mounts-transports").getDocuments()).find((d) => d.name === "Burial Wagon");
+    await gen.grantContainers(pc, [{ name: "Burial Wagon", slots: 6, grantSource: "question:8" }]);
+    const find = () => game.actors.find((a) => a.name === "Burial Wagon" && a.system.connectedTo === pcUuid);
+    for (let i = 0; i < 40 && !find(); i++) await new Promise((r) => setTimeout(r, 250));
+    const art = (a) => (a ? { img: a.img, token: a.prototypeToken.texture.src } : null);
+    return { pack: art(doc), made: art(find()) };
+  }, { pcUuid: scene.pcUuid });
+  wagon.pack?.token && wagon.pack.token !== wagon.pack.img && wagon.made
+    ? ok("control: the pack's Burial Wagon has a token of its own, and the player's one arrived")
+    : fail("control: the Burial Wagon's two pictures, and its arrival", JSON.stringify(wagon));
+  wagon.made?.img === wagon.pack?.img && wagon.made?.token === wagon.pack?.token
+    ? ok("a player's Burial Wagon wears the pack's portrait AND the pack's token")
+    : fail("a player's Burial Wagon wears the pack's portrait AND the pack's token", JSON.stringify(wagon));
+
   /* ---- one bad payload must not lose the batch ------------------------------ */
   // `img` reaches the create data straight off the wire and lands in a
   // FilePathField, which refuses an unrecognised extension by THROWING. The
@@ -517,7 +540,7 @@ try {
   try {
     await gmPage.evaluate(async (pcUuid) => {
       for (const a of game.actors.filter((x) =>
-        x.name.startsWith("ZZ PROBE SG") || (pcUuid && x.name === "Rivertooth" && x.system?.connectedTo === pcUuid))) {
+        x.name.startsWith("ZZ PROBE SG") || (pcUuid && ["Rivertooth", "Burial Wagon"].includes(x.name) && x.system?.connectedTo === pcUuid))) {
         await a.delete();
       }
     }, scene?.pcUuid ?? null);

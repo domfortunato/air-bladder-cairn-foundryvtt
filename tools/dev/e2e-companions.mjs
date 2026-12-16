@@ -285,14 +285,38 @@ const pair = await page.evaluate(async () => {
     { name: "Burial Wagon", slots: 6, grantSource: "question:0" },
     { name: "Donkey", slots: 4, grantSource: "question:0" },
   ]);
+  // What each wears, beside what its own compendium Actor does. A spec's own
+  // picture (a Kettlewright pet's) is the token too, whatever the pack has.
+  const docs = await game.packs.get("air-bladder.mounts-transports").getDocuments();
+  const [own] = await grantContainers(keeper, [
+    { name: "Burial Wagon", slots: 6, grantSource: "question:1", img: "icons/svg/mystery-man-black.svg" }]);
+  const art = (a) => (a ? { img: a.img, token: a.prototypeToken.texture.src } : null);
+  const of = (name) => ({ made: art(made.find((a) => a.name === name)), pack: art(docs.find((d) => d.name === name)) });
   return {
     notes: keeper.system.notes, beasts: made.map((a) => a.name).sort(),
-    keeperId: keeper.id, madeIds: made.map((a) => a.id),
+    wagon: of("Burial Wagon"), donkey: of("Donkey"), ownArt: art(own),
+    keeperId: keeper.id, madeIds: [...made, own].filter(Boolean).map((a) => a.id),
   };
 });
 check("one option granting two things makes BOTH", JSON.stringify(pair.beasts) === JSON.stringify(["Burial Wagon", "Donkey"]),
   JSON.stringify(pair.beasts));
 check("...and still writes nothing", pair.notes === "", JSON.stringify(pair.notes));
+// Review #38: a granted Actor's token was its portrait, and the Burial Wagon is
+// the one shipped transport whose two differ: a coffin in the sheet, a wagon on
+// the map. The Donkey, whose two are one picture, is the control.
+check("control: the pack's Burial Wagon has a token of its own, the Donkey doesn't",
+  !!pair.wagon.pack?.token && pair.wagon.pack.token !== pair.wagon.pack.img
+  && !!pair.donkey.pack?.token && pair.donkey.pack.token === pair.donkey.pack.img,
+  JSON.stringify({ wagon: pair.wagon.pack, donkey: pair.donkey.pack }));
+check("a granted Burial Wagon wears the pack's portrait AND the pack's token",
+  !!pair.wagon.made && pair.wagon.made.img === pair.wagon.pack?.img && pair.wagon.made.token === pair.wagon.pack?.token,
+  JSON.stringify(pair.wagon));
+check("...and the Donkey the one picture for both",
+  !!pair.donkey.made && pair.donkey.made.img === pair.donkey.pack?.img && pair.donkey.made.token === pair.donkey.pack?.img,
+  JSON.stringify(pair.donkey));
+check("...and a grant that brings its own picture wears it on both",
+  pair.ownArt?.img === "icons/svg/mystery-man-black.svg" && pair.ownArt.token === pair.ownArt.img,
+  JSON.stringify(pair.ownArt));
 
 /* ---------------------------------------------------------------------------
  * 3c. A re-rolled question swaps the beast and LEAVES THE NOTES FIELD ALONE.

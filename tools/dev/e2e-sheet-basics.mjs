@@ -827,8 +827,14 @@ console.log("\na stack can be brought back to one on its own sheet (user ruling 
 // dropped on a character twice, has to stack, and its own sheet's Quantity box
 // has to put the stack back to one. The two drops are the sheet's own handler.
 // Weightless, so nobody runs out of room.
+//
+// And one is the lowest the box takes (review #38; user's word, 2026-12-16): a
+// 0, a negative number or an empty box reads 1, in the document and in the box
+// itself. A stored 0 gave the item's slots away, and a negative number gave
+// the character slots back. To have none, the item is deleted.
+const LOWEST = ["0", "-3", ""];
 const STACK_FIXTURE = "sheet-basics-stacks";
-const stacks = await page.evaluate(async (FIXTURE) => {
+const stacks = await page.evaluate(async ({ FIXTURE, LOWEST }) => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const NS = "air-bladder";
   const flags = { [NS]: { probeFixture: FIXTURE } };
@@ -863,9 +869,35 @@ const stacks = await page.evaluate(async (FIXTURE) => {
         box.dispatchEvent(new Event("change", { bubbles: true }));
         for (let i = 0; i < 20 && item._source.system.quantity !== 1; i++) await sleep(150);
         row.after = item._source.system.quantity;
+        // One is the lowest. Each starts from a stored 2, so every answer is a
+        // write; the box is looked up again, the sheet having drawn itself anew.
+        const live = () => item.sheet.element?.querySelector('input[name="system.quantity"]');
+        row.lowest = [];
+        for (const typed of LOWEST) {
+          await item.update({ "system.quantity": 2 }, { abNoStatusCard: true });
+          for (let i = 0; i < 20 && live()?.value !== "2"; i++) await sleep(150);
+          const from = live()?.value ?? null;
+          const el = live();
+          el.value = typed;
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+          for (let i = 0; i < 20 && item._source.system.quantity === 2; i++) await sleep(150);
+          await sleep(300);
+          row.lowest.push({ typed, from, stored: item._source.system.quantity, box: live()?.value ?? null });
+        }
+        // Again with 1 already stored: nothing changes in the document, so
+        // nothing draws the sheet again, and the box has to be put right itself.
+        const el = live();
+        el.value = "0";
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        await sleep(900);
+        row.already = { stored: item._source.system.quantity, box: live()?.value ?? null };
       }
       await item.sheet.close();
     }
+    // The slot maths' own floor, for a number an import or a macro stored.
+    const { itemSlotCost } = await import(`/systems/${NS}/module/utils.js`);
+    out.cost = Object.fromEntries([[2, "two"], [0, "none"], [-3, "negative"]].flatMap(([quantity, k]) =>
+      [[k, itemSlotCost({ system: { quantity } })], [`${k}Bulky`, itemSlotCost({ system: { quantity, bulky: true } })]]));
   } catch (e) {
     out.error = `${e.name}: ${e.message}`;
   } finally {
@@ -874,7 +906,7 @@ const stacks = await page.evaluate(async (FIXTURE) => {
     for (const m of game.messages.filter((x) => !before.has(x.id) && pcId && x.speaker?.actor === pcId)) await m.delete().catch(() => {});
   }
   return out;
-}, STACK_FIXTURE);
+}, { FIXTURE: STACK_FIXTURE, LOWEST });
 if (stacks.error) fail("the stack legs threw", stacks.error);
 ["weapon", "armor"].every((t) => stacks.rows.some((r) => r.type === t))
   ? ok("precondition: the types that count a quantity", stacks.rows.map((r) => r.type).join(", "))
@@ -884,6 +916,21 @@ for (const r of stacks.rows) {
   else if (!r.box) fail(`${r.type}: its sheet has a Quantity box`, "a stack of two, and no box to bring it back to one");
   else if (r.shows === "2" && r.label && r.after === 1) ok(`${r.type}: x2 is back to 1 from its sheet`, `"${r.label}"`);
   else fail(`${r.type}: x2 is back to 1 from its sheet`, JSON.stringify(r));
+  if (!r.box) continue;
+  const low = r.lowest ?? [];
+  low.length === LOWEST.length && low.every((x) => x.from === "2" && x.stored === 1 && x.box === "1")
+    && r.already?.stored === 1 && r.already.box === "1"
+    ? ok(`${r.type}: a 0, a negative or an empty Quantity reads 1`)
+    : fail(`${r.type}: a 0, a negative or an empty Quantity reads 1`, JSON.stringify({ lowest: low, already: r.already }));
+}
+{
+  const c = stacks.cost ?? {};
+  c.two === 2 && c.twoBulky === 4 && c.none === 0 && c.noneBulky === 0
+    ? ok("control: two fill two slots, four if bulky, and none fill none", JSON.stringify(c))
+    : fail("control: two fill two slots, four if bulky, and none fill none", JSON.stringify(c));
+  c.negative === 0 && c.negativeBulky === 0
+    ? ok("a stored negative quantity gives no slots back", JSON.stringify(c))
+    : fail("a stored negative quantity gives no slots back", JSON.stringify(c));
 }
 
 /* ----------------------------------------------------------- teardown ---- */

@@ -62,6 +62,13 @@
  *      on its own item sheet puts the first away; and a book and a shield
  *      equipped in ONE write leave whichever came last in it, where each used
  *      to put the other away.
+ *   11. the dice window isn't modal, so a cast reads its Magic Dice again once
+ *      it's answered (review #38): a book, a scroll and a Grimoire page asked
+ *      with 4 dice, the pack filled up while the window stood. With 2 slots
+ *      left the cast rolls 2 dice, with none it's refused as a cast with no
+ *      slots is (no card, a scroll's charge kept), and left alone it rolls 4
+ *      (the control). A Grimoire page marked Broken while the window stood
+ *      isn't cast.
  *
  * Usage: npm run dev:glog-books
  */
@@ -569,6 +576,83 @@ try {
         one.bookLast = await inOneWrite("ZZ One Shield", "ZZ One First");
       }
 
+      /* 11. the answer against the pack as it is by then (review #38). One
+         character carries all three, so what each cast needs held is equipped
+         first; the ballast is what fills the slots. */
+      {
+        const recorded = [];
+        const origWarn = ui.notifications.warn;
+        ui.notifications.warn = (m, o) => { recorded.push(o?.format ? game.i18n.format(String(m), o.format) : String(m)); return null; };
+        try {
+          mode(true, true);
+          const pc11 = await getDocumentClass("Actor").create({
+            name: "ZZ Books Room", type: "character", flags, system: { hp: { value: 4, max: 6 } },
+          }, { abNoStatusCard: true });
+          await pc11.createEmbeddedDocuments("Item", [
+            { name: "ZZ Room Book", type: "spellbook", system: { description: "<p>Light.</p>" } },
+            { name: "ZZ Room Scroll", type: "spellbook", system: { description: "<p>Light.</p>", scroll: true } },
+            { name: "ZZ Room Grimoire", type: "item", system: { grimoire: true, grimoirePages: 3, bulky: true } },
+            { name: "ZZ Room Ballast", type: "item" },
+          ], { abNoStatusCard: true });
+          const it = (n) => pc11.items.find((i) => i.name === n);
+          const key11 = await grim.ensureGrimoireKey(it("ZZ Room Grimoire"));
+          await pc11.createEmbeddedDocuments("Item", [
+            { name: "ZZ Room Page", type: "spellbook", system: { bound: true, boundTo: key11, description: "<p>Light.</p>" } },
+          ], { abNoStatusCard: true });
+          const free = () => pc11.system.slotsMax - pc11.system.slotsUsed;
+          const leave = async (n) => {
+            const q = it("ZZ Room Ballast").system.quantity + free() - n;
+            await it("ZZ Room Ballast").update({ "system.quantity": q }, { abNoStatusCard: true });
+            await until(() => free() === n, 2000);
+          };
+          const ways = {
+            book: { held: "ZZ Room Book", grimoires: false, cast: () => grim.castSpellbook(pc11, it("ZZ Room Book")) },
+            scroll: { held: "ZZ Room Scroll", grimoires: true, cast: () => grim.castScroll(pc11, it("ZZ Room Scroll")) },
+            grimoire: { held: "ZZ Room Grimoire", grimoires: true, cast: () => grim.castFromGrimoire(pc11) },
+          };
+          // Ask with 4 slots free, change something while the window stands,
+          // then answer with all four dice.
+          const castAfter = async (way, meanwhile) => {
+            mode(true, way.grimoires);
+            await leave(4);
+            await it("ZZ Room Scroll").update({ "system.uses.value": 1 }, { abNoStatusCard: true });
+            if (!it(way.held).system.equipped) await it(way.held).update({ "system.equipped": true }, { abNoStatusCard: true });
+            await sleep(300);
+            const cardsBefore = new Set(game.messages.map((m) => m.id));
+            const open = new Set(foundry.applications.instances.keys());
+            recorded.length = 0;
+            let settled = "NEVER SETTLED";
+            const p = way.cast().then((v) => { settled = v === null ? null : v?.id ?? typeof v; });
+            const select = () => [...foundry.applications.instances.values()]
+              .find((x) => !open.has(x.id) && x.element?.querySelector('select[name="dice"]'))?.element.querySelector('select[name="dice"]') ?? null;
+            await until(select, 6000);
+            const dice = select();
+            const offered = dice?.options.length ?? null;
+            await meanwhile();
+            const free11 = free();
+            if (dice) {
+              dice.value = String(offered);
+              dice.form.querySelector('[data-action="cast"]').click();
+            }
+            await Promise.race([p, sleep(10000)]);
+            await sleep(300);
+            const cast = game.messages.filter((m) => !cardsBefore.has(m.id) && m.getFlag("air-bladder", "glogCast"));
+            return { offered, free: free11, settled, cards: cast.length, dice: cast[0]?.getFlag("air-bladder", "glogCast")?.dice ?? null,
+              warned: recorded.slice(), charge: it("ZZ Room Scroll").system.uses.value };
+          };
+          out.room = { noDice: game.i18n.format("CAIRN.Notify.GrimoireNoDice", { name: "ZZ Books Room" }), ways: {} };
+          for (const [k, way] of Object.entries(ways)) {
+            out.room.ways[k] = { same: await castAfter(way, async () => {}), two: await castAfter(way, () => leave(2)),
+              none: await castAfter(way, () => leave(0)) };
+          }
+          const page = it("ZZ Room Page");
+          out.room.page = await castAfter(ways.grimoire, () => page.update({ "system.broken": true }, { abNoStatusCard: true }));
+          out.room.pageBroken = page.system.broken;
+        } finally {
+          ui.notifications.warn = origWarn;
+        }
+      }
+
       /* 7. the seed, writes captured */
       {
         const origSet = game.settings.set;
@@ -801,6 +885,28 @@ gn.transmute && gn.grimoireBox && !gn.bookCast
   same(s.from, []) && same(b.from, []) && same(s.held, ["ZZ One Shield"]) && same(b.held, ["ZZ One First"])
     ? ok("10: a book and a shield equipped in one write leave whichever came last in it")
     : fail(`10: a book and a shield in one write: ${JSON.stringify({ shieldLast: s, bookLast: b })}`);
+}
+// 11 (review #38)
+{
+  const m = r.room ?? {}, cast = (x, n) => !!x && x.offered === 4 && typeof x.settled === "string" && x.settled !== "NEVER SETTLED"
+    && x.cards === 1 && x.dice === n && x.warned.length === 0;
+  for (const [k, label] of [["book", "a spellbook"], ["scroll", "a scroll"], ["grimoire", "a Grimoire page"]]) {
+    const w = m.ways?.[k] ?? {};
+    cast(w.same, 4) && w.same.free === 4
+      ? ok(`11: control: ${label} asked with 4 slots free rolls 4 dice`)
+      : fail(`11: control: ${label}, nothing changed: ${JSON.stringify(w.same)}`);
+    cast(w.two, 2) && w.two.free === 2
+      ? ok(`11: ${label}: 2 slots left by the time the window is answered, 2 dice rolled`)
+      : fail(`11: ${label}, 2 slots left when answered: ${JSON.stringify(w.two)}`);
+    w.none?.offered === 4 && w.none.free === 0 && w.none.settled === null && w.none.cards === 0
+      && w.none.warned.length === 1 && w.none.warned[0] === m.noDice && (k !== "scroll" || w.none.charge === 1)
+      ? ok(`11: ...and with no slot left it's refused as a cast with no slots is`)
+      : fail(`11: ${label}, no slot left when answered: ${JSON.stringify({ ...w.none, want: m.noDice })}`);
+  }
+  const g = m.page ?? {};
+  m.pageBroken === true && g.offered === 4 && g.settled === null && g.cards === 0 && g.warned.length === 0
+    ? ok("11: a Grimoire page marked Broken while the window stood isn't cast")
+    : fail(`11: a page marked Broken meanwhile: ${JSON.stringify({ broken: m.pageBroken, ...g })}`);
 }
 const sd = r.seed ?? {};
 JSON.stringify(sd.glogOn) === JSON.stringify(["glog-grimoires-seeded=true", "glog-grimoires=true"])

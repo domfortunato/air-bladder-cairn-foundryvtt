@@ -770,6 +770,38 @@ try {
   check(!castC.whisperContent.includes(noMishapText),
     "one die: NO mishap sentence at all — a single die cannot double");
 
+  // A Mishap row a Warden typed into its NAME (review #38). The whisper showed
+  // it as markup, so "fog <thick>" lost its bracketed word and everything after
+  // an unclosed tag could go with it. A row's Description is markup and stays
+  // so (the control). Both are handed over by the table the cast asks, its
+  // lookup answered in-page on the one cached document, so nothing is written.
+  const planted = await gm.evaluate(async () => {
+    const { findTableByName } = await import("/systems/air-bladder/module/compendium.js");
+    const { MISHAPS_TABLE_NAME } = await import("/systems/air-bladder/module/grimoire.js");
+    const table = await findTableByName(MISHAPS_TABLE_NAME);
+    table.getResultsForRoll = () => [
+      { type: "text", name: "ZZ fog <thick>", description: "" },
+      { type: "text", name: "", description: "<p>ZZ <strong>bold</strong> row</p>" },
+    ];
+    return (await findTableByName(MISHAPS_TABLE_NAME)) === table;
+  });
+  check(planted, "precondition: the cast will read the table this leg answers for");
+  let castN = {};
+  try {
+    castN = await seedCast(gm, [0.4, 0.4]);
+  } finally {
+    await gm.evaluate(async () => {
+      const { findTableByName } = await import("/systems/air-bladder/module/compendium.js");
+      const { MISHAPS_TABLE_NAME } = await import("/systems/air-bladder/module/grimoire.js");
+      delete (await findTableByName(MISHAPS_TABLE_NAME)).getResultsForRoll;
+    });
+  }
+  const rowsN = (castN.whisperContent ?? "").match(/<div class="grimoire-mishap-text">[\s\S]*?<\/div>/g) ?? [];
+  check(rowsN.length === 2 && rowsN[1].includes("ZZ <strong>bold</strong> row"),
+    "control: a Mishap row's Description keeps its markup in the whisper", castN.error ?? JSON.stringify(rowsN));
+  check(rowsN[0]?.includes("ZZ fog &lt;thick&gt;"),
+    "a Mishap row read from its Name is printed as typed, brackets and all", castN.error ?? JSON.stringify(rowsN));
+
   /* ------------------------ 7b. the public card speaks the VIEWER's language */
   // A ChatMessage is composed once, on the caster's client, and then read in
   // every log at the table — so a name or a sentence localized on the way IN

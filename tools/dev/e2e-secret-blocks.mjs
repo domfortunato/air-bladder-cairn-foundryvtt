@@ -14,7 +14,10 @@
  *
  *   1. the Marketplace row (textContent flattened the secret into the row);
  *   2. an inventory row's description panel, on a sheet the player only
- *      OBSERVES (a loot container here; the Dropped Item Pile is the same);
+ *      OBSERVES (a loot container here; the Dropped Item Pile is the same).
+ *      All three fields it reads: the description, and since review #38 the
+ *      Critical Damage and the Recharge under it, which were cleaned but not
+ *      concealed (each in words of its own, so a red names the field);
  *   3. the GLOG public cast card, rebuilt from its flag after core had already
  *      removed the secret;
  *   4. the background picker's description panel, for a Warden's world-pack
@@ -67,6 +70,14 @@ const FIXTURE = "secret-blocks";
 const PUBLIC = "ZZ SECRET PUBLIC";
 const NOTE = "ZZ WARDEN NOTE";
 const SECRET = `<p>${PUBLIC}</p><section class="secret" id="secret-zzprobe"><p>${NOTE}</p></section>`;
+// Leg 2's other two fields (review #38): the row panel reads the Critical
+// Damage and the Recharge as well as the description.
+const ROW_FIELDS = [
+  { label: "Critical Damage", words: "ZZ CRIT PUBLIC", note: "ZZ CRIT NOTE", id: "secret-zzcrit" },
+  { label: "Recharge", words: "ZZ CHARGE PUBLIC", note: "ZZ CHARGE NOTE", id: "secret-zzcharge" },
+];
+const [CRIT, CHARGE] = ROW_FIELDS.map((f) =>
+  `<p>${f.words}</p><section class="secret" id="${f.id}"><p>${f.note}</p></section>`);
 // Leg 6's embedded journal page, in words of its own so the paper can tell its
 // Secret block from the description's.
 const EMBED_PUBLIC = "ZZ EMBED PUBLIC";
@@ -88,7 +99,7 @@ try {
   await joinAsGM(gm);
   await withSettings(gm, async () => {
     await sweep();
-    const fx = await gm.evaluate(async ({ fixture, SECRET, EMBED_PUBLIC, EMBED_NOTE, PRINT_LEAD }) => {
+    const fx = await gm.evaluate(async ({ fixture, SECRET, CRIT, CHARGE, EMBED_PUBLIC, EMBED_NOTE, PRINT_LEAD }) => {
       const flags = { "air-bladder": { probeFixture: fixture } };
       const NS = "air-bladder";
       await game.settings.set(NS, "allow-player-marketplace", true);
@@ -106,7 +117,8 @@ try {
       // A loot container the player only OBSERVES.
       const chest = await Actor.create({ name: "ZZ Secret Chest", type: "npc", flags,
         system: { role: "container", slots: 10 }, ownership: { default: 2 },
-        items: [{ name: "ZZ Secret Lantern", type: "item", system: { description: SECRET } }] });
+        items: [{ name: "ZZ Secret Lantern", type: "item",
+          system: { description: SECRET, criticalDamage: CRIT, recharge: CHARGE } }] });
       // A public GLOG cast card in its producer's exact shape, spoken by nobody
       // the player owns (core: no speaker actor, so secrets for a GM only).
       const cast = await ChatMessage.create({
@@ -157,7 +169,7 @@ try {
           description: `<p>${PRINT_LEAD}</p><p>@Embed[${page.uuid} inline]</p>`, notes: SECRET } });
       return { playerName: pc.name, mineId: mine.id, chestId: chest.id, castId: cast.id, bgUuid: bg.uuid,
         keeperId: keeper.id, relicId: relic.id, heroId: hero.id, ownHeroId: ownHero.id, printedId: printed.id };
-    }, { fixture: FIXTURE, SECRET, EMBED_PUBLIC, EMBED_NOTE, PRINT_LEAD });
+    }, { fixture: FIXTURE, SECRET, CRIT, CHARGE, EMBED_PUBLIC, EMBED_NOTE, PRINT_LEAD });
     if (fx.error) { fail(`precondition: ${fx.error}`); return; }
     ok(`fixtures planted; the player is ${fx.playerName}`);
 
@@ -241,6 +253,11 @@ try {
     warden.shop?.includes(NOTE) && warden.row?.includes(NOTE)
       ? ok("CONTROL: the Warden, who owns them, reads the note in the shop row and the row panel")
       : fail(`CONTROL FAILED — the note is not on the Warden's surfaces, so the player legs prove nothing: ${JSON.stringify(warden)}`);
+    for (const f of ROW_FIELDS) {
+      warden.row?.includes(f.words) && warden.row.includes(f.note)
+        ? ok(`CONTROL: the Warden reads the note in the row panel's ${f.label}`)
+        : fail(`CONTROL FAILED — the row panel's ${f.label} doesn't carry its note on the Warden's client: ${JSON.stringify(warden.row)}`);
+    }
     // Leg 5, the owner's half (review #36 S2): the sheets enriched without
     // `secrets`, so an owner's own Secret block was gone from the closed editor.
     for (const [label, text] of [["a monster sheet's Description", warden.sheetDesc],
@@ -318,6 +335,11 @@ try {
       : fail(`${label} on the player's client: ${JSON.stringify(text)}`));
     check("the Marketplace row", seen.shop);
     check("an observed container's row panel", seen.row);
+    for (const f of ROW_FIELDS) {
+      seen.row?.includes(f.words) && !seen.row.includes(f.note)
+        ? ok(`an observed container's row panel, ${f.label}: the player reads it without the Warden's note`)
+        : fail(`an observed container's row panel, ${f.label}, on the player's client: ${JSON.stringify(seen.row)}`);
+    }
     check("the GLOG public cast card", seen.cast);
     seen.bgRow
       ? check("the background picker's panel", seen.bg)
