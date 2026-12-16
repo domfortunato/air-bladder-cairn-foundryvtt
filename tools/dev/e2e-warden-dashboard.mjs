@@ -40,7 +40,8 @@
  * Air Bladder tool is left on the Token controls; a redraw of the scene
  * navigation adds no second copy; and Alice has no button.
  *
- * Creates chat messages and one actor, and deletes exactly the ids it added.
+ * Creates chat messages, one actor and a few world tables, and deletes exactly
+ * what it added.
  */
 import { chromium } from "playwright";
 import { VIEWPORT, joinAsGM, joinAs, watchErrors, dismissChrome, watchdog, holdAsideWorldTables } from "./lib.mjs";
@@ -2348,6 +2349,102 @@ try {
   yoursLive.mode === "public"
     ? ok("...and those redraws of the body keep the Warden's visibility choice")
     : fail("a Your Tables redraw reset the visibility dropdown", `it now reads "${yoursLive.mode}"`);
+
+  /* ---- 14. a combined draw shows a row typed into Name -------------------
+   * (refactor survey 2026-12-14, DASH-1). Core's table editor gives a text row
+   * a Name and a Description, and a Warden may fill in either. Every other
+   * reader falls back to the name when the description is empty (review #34
+   * finding 225); the combined draw took the description alone, so a Warden's
+   * own copy of one of a set's tables came out as a label with nothing after
+   * it, and the card stored "" for every viewer's rebuild to show.
+   *
+   * The name has a word in angle brackets: a Name is plain text, which core's
+   * own card escapes, so a reader that enriches it as HTML drops the word. The
+   * reveal (Show to Players) reads its rows the same way, so its popup is
+   * opened on the same table and read too.
+   *
+   * A world table named like one of Complete NPC's six is planted, stamped,
+   * with one such row, so the draw can only land on it (world first, and this
+   * run holds the Warden's own "Warden: …" tables aside). The card is found by
+   * id difference. The other five rows are the control: they come off the pack
+   * as they always did. Table and card both go in the finally, the table by its
+   * stamp, so one left by a killed run goes too.
+   * -------------------------------------------------------------------- */
+  const nameRow = await page.evaluate(async ({ name, key, stamp }) => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const app = foundry.applications.instances.get("cairn-warden-dashboard");
+    const text = `ZZ row typed <into> Name ${foundry.utils.randomID(8)}`;
+    const { openShownTable } = await import(`/systems/${game.system.id}/module/warden-dashboard.js`);
+    let popup = null;
+    const had = new Set(game.messages.map((m) => m.id));
+    const cards = () => game.messages.filter((m) => !had.has(m.id)
+      && m.getFlag("air-bladder", "dashboardSet")?.labelKey === key);
+    const sweepTables = async () => {
+      const ids = game.tables.filter((t) => t.getFlag("air-bladder", "probeFixture") === stamp).map((t) => t.id);
+      if (ids.length) await RollTable.deleteDocuments(ids);
+    };
+    const button = () => app.element.querySelector(`button[data-action="rollSet"][data-key="${key}"]`);
+    const out = { text };
+    try {
+      await sweepTables();
+      const table = await RollTable.create({
+        name, formula: "1d1",
+        flags: { "air-bladder": { probeFixture: stamp } },
+        results: [{ type: "text", name: text, description: "", range: [1, 1] }],
+      });
+      const row = table.results.contents[0];
+      out.planted = { type: row.type, name: row.name, description: row.description };
+      out.wins = game.tables.find((t) => t.name === name)?.id === table.id;
+      out.inSet = !!button()?.dataset.tables.split(";").includes(name);
+      await sleep(500);   // a new world table redraws the window's body (leg 13)
+      button()?.click();
+      for (let i = 0; i < 80 && !cards().length; i++) await sleep(100);
+      out.cards = cards().length;
+      const card = cards()[0];
+      if (!card) return out;
+      const rows = card.getFlag("air-bladder", "dashboardSet").rows;
+      const at = rows.findIndex((r) => r.tableName === name);
+      out.rows = rows.length;
+      out.source = rows[at]?.source ?? null;
+      out.othersRead = rows.filter((_r, i) => i !== at).every((r) => !!r.source);
+      const read = (root) => root?.querySelectorAll(".cairn-set-row")[at]?.textContent.trim() ?? null;
+      const stored = document.createElement("template");
+      stored.innerHTML = card.content;
+      out.stored = read(stored.content);
+      const shown = () => read(document.querySelector(`[data-message-id="${card.id}"] .cairn-dashboard-set`));
+      for (let i = 0; i < 30 && !shown()?.endsWith(text); i++) await sleep(100);
+      out.shown = shown();
+      popup = await openShownTable(table.uuid);
+      const revealed = () => popup?.element?.querySelector(".cairn-show-text")?.textContent.trim() ?? null;
+      for (let i = 0; i < 30 && !revealed(); i++) await sleep(100);
+      out.revealed = revealed();
+      return out;
+    } finally {
+      await popup?.close();
+      await sweepTables();
+      const ids = cards().map((m) => m.id);
+      if (ids.length) await ChatMessage.deleteDocuments(ids);
+      await sleep(300);
+    }
+  }, { name: "Warden: NPC - Quirk", key: "CAIRN.Dashboard.Set.CompleteNpc", stamp: "warden-dashboard-set" });
+  nameRow.planted?.type === "text" && nameRow.planted.name === nameRow.text && !nameRow.planted.description
+    && nameRow.wins && nameRow.inSet
+    ? ok("precondition: a world copy of one of Complete NPC's tables holds one text row, typed into Name, and wins the lookup")
+    : fail("precondition: the planted Name-only row", JSON.stringify(nameRow));
+  nameRow.cards === 1 && nameRow.rows === 6 && nameRow.othersRead
+    ? ok("...and Complete NPC posts one card of six rows, the other five reading off the pack (the control)")
+    : fail("the Complete NPC card over the planted table", JSON.stringify(nameRow));
+  // PREDICTED RED when the draw reads the description alone: source is "" and
+  // the row is the table's label with nothing after the colon.
+  nameRow.source === nameRow.text
+    ? ok("a combined draw stores a row typed into Name as its name, for every viewer's copy to be rebuilt from")
+    : fail("a combined draw stored the Name-only row as something else", JSON.stringify(nameRow));
+  nameRow.stored?.endsWith(`: ${nameRow.text}`) && nameRow.shown?.endsWith(`: ${nameRow.text}`)
+    ? ok("...and the card shows it whole, brackets and all, as posted and as the chat log draws it", nameRow.shown)
+    : fail("the combined-draw card's row for the Name-only table is blank or wrong", JSON.stringify(nameRow));
+  nameRow.revealed === nameRow.text
+    ? ok("...and so does the popup that shows the table to players", nameRow.revealed)
+    : fail("the reveal popup lost part of a row typed into Name", JSON.stringify(nameRow));
 
   /* ---- cleanup --------------------------------------------------------- */
 

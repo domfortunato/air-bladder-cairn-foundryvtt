@@ -51,7 +51,9 @@
  *      and a token on the viewed scene, a hold selects that light and lights
  *      it, a stow puts it out, and the row's hand takes the very same path;
  *      no token, Torch inactive, or Torch throwing: no call (or the throw is
- *      swallowed), the hold stands, no console error.
+ *      swallowed), the hold stands, no console error. A second light puts the
+ *      first away and the token ends lit with the second, by its row's hand
+ *      and (user ruling 2026-12-15) by its own item sheet's Equipped box.
  *   7. Weapon data (user ask 2026-11-20): the compendium Gnarled Staff is not
  *      Bulky and the compendium Sling rolls d6; the one-off migration, run
  *      IN-PAGE with its marker shadowed (never a real marker write), unbulks a
@@ -117,9 +119,12 @@ const SHIPPED = {
   buckler: "Compendium.air-bladder.background-items.Item.3QHTT61bXqb2dAeB",
 };
 
-const cleanup = async () => {
+// `had` is the chat log's ids at the start, so the cards this run posted can go
+// too. By kind, not by speaker: leg 6's stubbed token leaves the speaker's
+// actor null.
+const cleanup = async (had = null) => {
   try {
-    await gm.evaluate(async (fixture) => {
+    await gm.evaluate(async ({ fixture, had }) => {
       for (const a of game.actors.filter((x) => x.getFlag("air-bladder", "probeFixture") === fixture)) {
         await a.sheet?.close();
         await a.delete();
@@ -128,7 +133,12 @@ const cleanup = async () => {
         await i.sheet?.close();
         await i.delete();
       }
-    }, FIXTURE);
+      if (!had) return;
+      const before = new Set(had);
+      const mine = game.messages.filter((m) => !before.has(m.id)
+        && (m.getFlag("air-bladder", "lightCard") || m.getFlag("air-bladder", "changeLog"))).map((m) => m.id);
+      if (mine.length) await ChatMessage.deleteDocuments(mine);
+    }, { fixture: FIXTURE, had });
   } catch (e) {
     console.error(`  note  cleanup: ${e.message}`);
   }
@@ -189,10 +199,12 @@ const reloadGM = async () => {
 };
 
 let r = {};
+let cardsAtStart = null;
 try {
   await joinAsGM(gm);
   await dismissChrome(gm);
   await cleanup();
+  cardsAtStart = await gm.evaluate(() => game.messages.map((m) => m.id));
 
   /* ---- 1-3: the item sheet, the shipped shields, the switch ------------- */
   r.ui = await gm.evaluate(async ({ fixture, SHIPPED }) => {
@@ -729,8 +741,16 @@ try {
         out.lanternBadge.loads = await loadsOk(out.lanternBadge.url);
       }
       // A second held light; one press puts every one away (no picker).
-      await it("Glowsnail").update({ "system.equipped": true });
+      // Planted as a copy CREATED equipped: since 2026-12-15 a write that
+      // equips it puts the Lantern away, so there'd be one to stow.
+      {
+        const snail = it("Glowsnail").toObject();
+        snail.system.equipped = true;
+        await pc.deleteEmbeddedDocuments("Item", [it("Glowsnail").id], { abNoStatusCard: true });
+        await pc.createEmbeddedDocuments("Item", [snail], { abNoStatusCard: true });
+      }
       await sleep(400);
+      out.twoHeld = ["Torch", "Lantern", "Glowsnail", "Sun Stick"].filter((n) => it(n)?.system.equipped);
       out.glowBadge = badge();
       sw()?.click();
       await until(() => !it("Lantern")?.system.equipped && !it("Glowsnail")?.system.equipped, 3000);
@@ -896,6 +916,29 @@ try {
         lastSelect: selects.at(-1) ?? null, state, calls: calls.map((c) => c[0]) };
       handOf("Lantern")?.click();
       await until(() => !it("Lantern")?.system.equipped, 3000);
+      await settle();
+      // The same by the Lantern's own item sheet (user ruling 2026-12-15).
+      // There the Lantern is lit first and the Torch put out after, and the
+      // token must still end lit with the Lantern.
+      calls = []; state = "off";
+      handOf("Torch")?.click();
+      await until(() => it("Torch")?.system.equipped === true, 3000);
+      await settle();
+      const firstLit = it("Torch")?.system.equipped === true && state === "on";
+      calls = [];
+      const lanternSheet = it("Lantern").sheet;
+      await lanternSheet.render(true);
+      const lanternBox = () => lanternSheet.element?.querySelector?.('input[name="system.equipped"]');
+      await until(() => lanternBox());
+      await sleep(300);
+      lanternBox()?.click();
+      await until(() => it("Lantern")?.system.equipped === true && !it("Torch")?.system.equipped, 3000);
+      await settle();
+      T.viaSheet = { firstLit, torch: it("Torch")?.system.equipped === true, lantern: it("Lantern")?.system.equipped === true,
+        lastSelect: calls.filter((c) => c[0] === "selectSource").at(-1)?.[3] ?? null, state, calls: calls.map((c) => c[0]) };
+      await lanternSheet.close();
+      // The badge puts every one away, so a red above doesn't reach below.
+      await press(() => !it("Torch")?.system.equipped && !it("Lantern")?.system.equipped);
       await settle();
       // A held, lit light marked Broken, and one deleted: put out.
       calls = []; state = "off";
@@ -1259,7 +1302,7 @@ try {
   fail(`probe threw: ${e.stack ?? e.message}`);
 } finally {
   await restore();
-  await cleanup();
+  await cleanup(cardsAtStart);
 }
 
 /* ---- verdicts ------------------------------------------------------------ */
@@ -1364,10 +1407,11 @@ lb.checked === "true" && lb.icon === "lantern-flame" && lb.loads && lb.radius ==
   ? ok(`held, the badge glows (${lb.color}, ${lb.filter}), says "${lb.label}" and reads "${lb.radius}", "${lb.tip}"`)
   : fail(`lantern badge: ${JSON.stringify(lb)} (none-held colour ${lp.color}, want label ${JSON.stringify(lt.wantLightOn)})`);
 const st = lt.stowed ?? {};
-JSON.stringify(st.held) === "[]" && !st.picker && st.badge?.checked === "false" && st.badge?.radius === null
+JSON.stringify(lt.twoHeld) === JSON.stringify(["Lantern", "Glowsnail"])
+  && JSON.stringify(st.held) === "[]" && !st.picker && st.badge?.checked === "false" && st.badge?.radius === null
   && st.badge?.label === lt.wantLight
   ? ok(`with two held, one press puts both away, with no picker, back to "${lt.wantLight}"`)
-  : fail(`stow all: ${JSON.stringify(st)}`);
+  : fail(`stow all: ${JSON.stringify(st)} (held before the press ${JSON.stringify(lt.twoHeld)})`);
 const tb = lt.torchBadge ?? {};
 tb.checked === "true" && !tb.picker && tb.icon === "torch" && tb.loads && tb.radius === lw.bright && tb.tip === lw.heldTorch
   && tb.label === lt.wantLightOn && tb.uses === 19
@@ -1407,6 +1451,10 @@ T2.exhausted && !T2.exhausted.held && T2.exhausted.calls.length === 0 && T2.exha
 T2.second && !T2.second.torch && T2.second.lantern && T2.second.lastSelect === "Lantern" && T2.second.state === "on"
   ? ok("a second light's hand puts the first away: one light held, the token lit with the second")
   : fail(`second light: ${JSON.stringify(T2.second)}`);
+T2.viaSheet?.firstLit && !T2.viaSheet.torch && T2.viaSheet.lantern && T2.viaSheet.calls.includes("extinguish")
+  && T2.viaSheet.lastSelect === "Lantern" && T2.viaSheet.state === "on"
+  ? ok("a second light ticked on its own item sheet does too: one light held, the first put out, the token lit with the second")
+  : fail(`second light, by its item sheet: ${JSON.stringify(T2.viaSheet)}`);
 T2.broken?.calls.includes("extinguish") && T2.broken.state === "off"
   ? ok("a held, lit light marked Broken is put out")
   : fail(`broken held light: ${JSON.stringify(T2.broken)}`);

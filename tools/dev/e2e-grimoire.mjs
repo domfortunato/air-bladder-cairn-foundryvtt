@@ -83,7 +83,8 @@
  *  10f. The scroll cast, including CANCEL: the dialog's Cancel resolves null
  *      rather than its own action string, posts no card and spends no charge.
  *  10g. A STACK of two scrolls: one cast spends one scroll, which splits off
- *      as its own spent row; a spent and an unspent copy never merge.
+ *      as its own spent row, not in hand; a spent and an unspent copy never
+ *      merge.
  * 10g2. Two cast dialogs open on ONE scroll: the first answer casts, the
  *      second finds it spent and refuses (review #34 finding 133).
  * 10g3. Transmute on a stack of two scrolls binds one copy; the other stays a
@@ -1667,7 +1668,7 @@ try {
       const ledger = game.messages.contents
         .filter((m) => !msgsBefore.has(m.id) && m.getFlag("air-bladder", "changeLog")).length;
       const rows = a.items.filter((x) => x.name === "ZZ Scroll Pair")
-        .map((x) => ({ q: x.system.quantity, u: x.system.uses.value }))
+        .map((x) => ({ q: x.system.quantity, u: x.system.uses.value, held: x.system.equipped }))
         .sort((x, y) => y.u - x.u);
       // The merge test as a unit, on plain data: the arriving copy's spent
       // state against this actor's rows.
@@ -1690,8 +1691,13 @@ try {
   }, { id: scrollFx.id, seq: [0.9] });
   check(stackRun.clicked && !stackRun.timedOut,
     "precondition: the stack's cast went through");
-  check(JSON.stringify(stackRun.rows) === JSON.stringify([{ q: 1, u: 1 }, { q: 1, u: 0 }]),
+  check(JSON.stringify(stackRun.rows.map(({ q, u }) => ({ q, u }))) === JSON.stringify([{ q: 1, u: 1 }, { q: 1, u: 0 }]),
     "casting from a stack of two spends ONE scroll: one castable left, one spent row kept",
+    JSON.stringify(stackRun.rows));
+  // The split is a create, which `registerBothHands` never sees (one book in
+  // hand, user ruling 2026-12-15). Red before splitOneOff said so itself.
+  check(JSON.stringify(stackRun.rows.map((x) => x.held)) === "[true,false]",
+    "and only the castable one is still in hand, not the spent copy",
     JSON.stringify(stackRun.rows));
   check(stackRun.spentMergesInto === 0 && stackRun.freshMergesInto === 1,
     "and a spent scroll stacks only with a spent one, a fresh one only with a fresh one",

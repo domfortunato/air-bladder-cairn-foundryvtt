@@ -18,6 +18,10 @@
  * click-away and a re-open. "Typed and it vanished" is still the failure being
  * hunted; only the route to the caret changed.
  *
+ * An editor somebody EMPTIED has to read as empty too (2026-12-15): its field
+ * can still store blank paragraphs, and it lost its hint and its click. The
+ * last section holds every placeholder on every sheet to that.
+ *
  *   npm run dev:notes-editor
  */
 import { chromium } from "playwright";
@@ -187,8 +191,8 @@ try {
   // on screen. The user's ruling (2026-10-31): the Description tab shows it,
   // editable, under a Description heading, ONLY while the field holds prose, so
   // a character made in Foundry still has no second notes box (the reason the
-  // editor went). "Holds prose" is ONE test for the sheet and the paper: an
-  // editor its player emptied saves `<p></p>`, not "", and that must neither
+  // editor went). "Holds prose" is ONE test for the sheet and the paper: a
+  // field can store blank paragraphs rather than "", and those must neither
   // keep an empty box on the sheet nor print an empty Description heading.
   // Fixtures stamped and swept by flag, from a finally (probe rule 6).
   const DESC_FIXTURE = "notes-editor-description";
@@ -301,8 +305,9 @@ try {
       ? ok("empty: no description editor, no printed heading")
       : fail("empty: no description editor, no printed heading", JSON.stringify({ editor: blank.editor, printsHeading: blank.printsHeading }));
 
-    // What a player's emptied editor actually saves (prosemirror-editor.mjs
-    // _getValue serialises the one empty paragraph). Same answer as "".
+    // One blank paragraph. Core's editor saves that as "" (the emptied-editor
+    // section below says how), but an import or a macro can store it, and it
+    // gets the same answer as "".
     const emptied = await descCase("<p></p>");
     !emptied.editor && !emptied.printsHeading
       ? ok("emptied to <p></p>: the box goes, and so does the printed heading")
@@ -541,6 +546,174 @@ try {
       ? ok("closing the sheet saved the text", JSON.stringify(closed.stored.slice(0, 60)))
       : fail("closing the sheet saved the text",
           `stored ${JSON.stringify(closed.stored.slice(0, 80))} — the description was discarded`);
+  }
+
+  /* ---------------------------------------------------- */
+  /*  An emptied editor is an empty one (2026-12-15)       */
+  /* ---------------------------------------------------- */
+
+  // Every leg above starts from "", and that isn't always what an emptied
+  // editor stores. Core saves ONE blank paragraph as ""
+  // (common/prosemirror/util.mjs, `serializeHTMLString`), but press Enter once
+  // and there are two, and those are saved as `<p></p><p></p>`. The templates
+  // asked for a non-empty string, so a field like that lost its hint, and with
+  // the hint the click that opens it (`bindEmptyEditorClick` looks for it).
+  // They ask `holdsProse` now, as the character's Description already did.
+  //
+  // EVERY placeholder on every sheet: the gate is one expression per editor, so
+  // one sheet can go wrong alone. `<p></p>` is planted for these; the real
+  // route, typing and all, is the leg after. Each relic's counter is read too,
+  // because the Recharge hint says it reads uses while the field is empty.
+  // Fixtures stamped and swept by flag, from a finally (probe rule 6).
+  const EMPTIED_FIXTURE = "notes-editor-emptied";
+  const sweepEmptied = () => page.evaluate(async (fixture) => {
+    const mine = (d) => d.getFlag("air-bladder", "probeFixture") === fixture;
+    for (const d of [...game.actors.filter(mine), ...game.items.filter(mine)]) {
+      await d.sheet?.close();
+      await d.delete();
+    }
+  }, EMPTIED_FIXTURE);
+  const ITEM_EDITORS = {
+    description: { tab: "description", hintKey: "CAIRN.DescriptionPlaceholder" },
+    criticalDamage: { tab: "crit-dmg", hintKey: "CAIRN.CriticalDamagePlaceholder" },
+    recharge: { tab: "recharge", hintKey: "CAIRN.RechargePlaceholder", system: { relic: true } },
+  };
+  const itemCases = (type, ...fields) => fields.map((field) => ({ kind: "Item", type, field, ...ITEM_EDITORS[field] }));
+  const EMPTIED_CASES = [
+    { kind: "Actor", type: "character", field: "notes", tab: "notes", hintKey: "CAIRN.NotesPlaceholder" },
+    { kind: "Actor", type: "character", field: "growth", tab: "growth", hintKey: "CAIRN.Growth.JournalPlaceholder" },
+    { kind: "Actor", type: "npc", system: { role: "npc" }, field: "description", tab: "description", hintKey: "CAIRN.DescriptionPlaceholder" },
+    { kind: "Actor", type: "npc", system: { role: "monster" }, field: "notes", tab: "notes", hintKey: "CAIRN.NotesPlaceholderMonster" },
+    // A thing's description sits on page 1: its own editor in the same template.
+    { kind: "Actor", type: "npc", system: { role: "container" }, field: "description", tab: "character", hintKey: "CAIRN.DescriptionPlaceholder" },
+    ...itemCases("item", "description", "criticalDamage", "recharge"),
+    ...itemCases("weapon", "description", "criticalDamage", "recharge"),
+    ...itemCases("armor", "description", "criticalDamage", "recharge"),
+    ...itemCases("object", "description", "recharge"),
+    ...itemCases("spellbook", "description"),
+    ...itemCases("transport", "description"),
+  ];
+  const emptiedCase = (c) => page.evaluate(async ({ kind, type, system, field, tab, hintKey, fixture }) => {
+    const until = async (fn, ms = 4000) => {
+      for (let t = 0; t < ms && !fn(); t += 100) await new Promise((r) => setTimeout(r, 100));
+      return !!fn();
+    };
+    const doc = await CONFIG[kind].documentClass.create({
+      name: `ZZ Emptied ${type}`, type, system: { ...system, [field]: "<p></p>" },
+      flags: { "air-bladder": { probeFixture: fixture } },
+    });
+    const out = { stored: doc._source.system[field], want: game.i18n.localize(hintKey), wantUses: game.i18n.localize("CAIRN.Uses") };
+    await doc.sheet.render(true);
+    await until(() => doc.sheet.element);
+    const el = doc.sheet.element;
+    el.querySelector(`nav.tabs [data-tab="${tab}"]`)?.click();
+    out.tabActive = await until(() => el.querySelector(`.tab[data-tab="${tab}"]`)?.classList.contains("active"));
+    const pm = () => el.querySelector(`.tab[data-tab="${tab}"] prose-mirror[name="system.${field}"]`);
+    const hint = pm()?.querySelector(".cairn-editor-placeholder");
+    out.hint = hint?.textContent.trim() ?? null;
+    out.visible = (hint?.getBoundingClientRect().height ?? 0) > 0;
+    out.uses = el.querySelector('label[for$="-system.uses.value"]')?.textContent.trim() ?? null;
+    // ONE click on the display half, never the pencil.
+    pm()?.querySelector(".editor-content")?.click();
+    out.opened = await until(() => pm()?.classList.contains("active"));
+    if (out.opened) {
+      // Saved while the sheet is still up (one blank paragraph goes back to
+      // ""), so no write is in flight when the sheet closes.
+      el.querySelector(".window-content")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      await until(() => doc._source.system[field] === "");
+    }
+    await doc.sheet.close();
+    return out;
+  }, { ...c, fixture: EMPTIED_FIXTURE });
+
+  console.log("\nan emptied editor, planted as <p></p>");
+  try {
+    await sweepEmptied();
+
+    for (const c of EMPTIED_CASES) {
+      const label = `${c.system?.role ?? c.type} ${c.field}`;
+      const r = await emptiedCase(c);
+      if (r.stored !== "<p></p>" || !r.tabActive) {
+        fail(`${label}: precondition`, `wanted "<p></p>" stored and the ${c.tab} page open: ${JSON.stringify(r)}`);
+        continue;
+      }
+      r.hint === r.want && r.visible
+        ? ok(`${label}: the hint shows`, JSON.stringify(r.hint.slice(0, 40)))
+        : fail(`${label}: the hint shows`, `text=${JSON.stringify(r.hint)} visible=${r.visible} (wanted ${JSON.stringify(r.want)})`);
+      r.opened
+        ? ok(`${label}: one click opens it`)
+        : fail(`${label}: one click opens it`, "still inactive after a click on the display half");
+      if (c.field === "recharge") {
+        r.uses === r.wantUses
+          ? ok(`${label}: the counter reads uses`, JSON.stringify(r.uses))
+          : fail(`${label}: the counter reads uses`, `got ${JSON.stringify(r.uses)}, wanted ${JSON.stringify(r.wantUses)}`);
+      }
+    }
+
+    // THE REAL ROUTE, once, on the character's Notes: two lines typed and saved,
+    // then the words deleted from each and saved again. Its two paragraphs stay,
+    // which is what keeps the stored field from being "".
+    console.log("\nan emptied editor, the real route (character Notes)");
+    const route = await page.evaluate(async (fixture) => {
+      const actor = await CONFIG.Actor.documentClass.create({
+        name: "ZZ Emptied route", type: "character", flags: { "air-bladder": { probeFixture: fixture } },
+      });
+      await actor.sheet.render(true);
+      for (let i = 0; i < 40 && !actor.sheet.element; i++) await new Promise((r) => setTimeout(r, 100));
+      await actor.sheet.changeTab("notes", "primary");
+      return { id: actor.id, pm: `#${actor.sheet.element.id} prose-mirror[name="system.notes"]` };
+    }, EMPTIED_FIXTURE);
+    const openIt = async () => {
+      await page.evaluate((s) => document.querySelector(`${s}.inactive button.toggle`)?.click(), route.pm);
+      await page.locator(`${route.pm}.active .editor-content`).click({ timeout: 8000 });
+    };
+    // Saved by the click-away, then waited out on the RE-RENDERED display half:
+    // the old one keeps what it showed before until the sheet redraws.
+    const saveIt = async (shows) => {
+      await page.waitForTimeout(300);
+      await page.evaluate((s) => document.querySelector(s).closest(".window-content")
+        .dispatchEvent(new MouseEvent("mousedown", { bubbles: true })), route.pm);
+      await page.waitForFunction(({ s, shows }) => {
+        const pm = document.querySelector(`${s}.inactive`);
+        return !!pm && pm.textContent.includes("zz") === shows;
+      }, { s: route.pm, shows }, { timeout: 8000 });
+    };
+    const press = async (key, times = 1) => { for (let i = 0; i < times; i++) await page.keyboard.press(key); };
+
+    await openIt();
+    await page.keyboard.type("zza");
+    await press("Enter");
+    await page.keyboard.type("zzb");
+    await saveIt(true);
+
+    await openIt();
+    await press("Control+End");
+    await press("Backspace", 3);
+    await press("ArrowUp");
+    await press("End");
+    await press("Backspace", 3);
+    await saveIt(false);
+
+    const cleared = await page.evaluate(({ id, pm }) => ({
+      stored: game.actors.get(id)._source.system.notes,
+      hint: document.querySelector(`${pm} .cairn-editor-placeholder`)?.textContent.trim() ?? null,
+      want: game.i18n.localize("CAIRN.NotesPlaceholder"),
+    }), route);
+    /^(<p><\/p>){2}$/.test(cleared.stored)
+      ? ok("precondition: clearing both lines stores blanks", JSON.stringify(cleared.stored))
+      : fail("precondition: clearing both lines stores blanks", `stored ${JSON.stringify(cleared.stored)}, and "" would pass without the fix`);
+    cleared.hint === cleared.want
+      ? ok("typed, saved, cleared, saved: the hint is back", JSON.stringify(cleared.hint))
+      : fail("typed, saved, cleared, saved: the hint is back", `got ${JSON.stringify(cleared.hint)}, wanted ${JSON.stringify(cleared.want)}`);
+    try {
+      await page.locator(route.pm).click({ timeout: 8000 });
+      await page.waitForSelector(`${route.pm}.active .editor-content[contenteditable="true"]`, { timeout: 8000 });
+      ok("...and one click opens it again");
+    } catch (e) {
+      fail("...and one click opens it again", e.message.split("\n")[0]);
+    }
+  } finally {
+    await sweepEmptied().catch((e) => fail("emptied fixtures swept", e.message));
   }
 } catch (e) {
   fail("probe threw", `${e.name}: ${e.message}`);

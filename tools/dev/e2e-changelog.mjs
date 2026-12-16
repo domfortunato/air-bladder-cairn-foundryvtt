@@ -22,6 +22,8 @@
  *                 item posts the broken line alone), the hand, Hold shield,
  *                 Hold light, a rename, the Bulky / Weightless / Shield boxes,
  *                 a book bound into the Grimoire each post their line; a
+ *                 second light's hand posts ONE card, the first put away on
+ *                 it too (its one-write batch, 2026-12-15); a
  *                 reorder and a description save post nothing (the user's two
  *                 exclusions); an npc, a monster and a container log alike
  *   suppression — a flagged update posts nothing; regenerateNpc (the real
@@ -49,7 +51,8 @@
  *
  * World state: creates three actors (witness character owned by Alice, a
  * hidden character, a throwaway npc) and deletes them plus every change-log
- * card in a Node-level finally; settings ride withSettings. The order legs
+ * card, and every other card those three spoke, in a Node-level finally;
+ * settings ride withSettings. The order legs
  * plant a character of their own, stamped `probeFixture`, and delete it and
  * every card it spoke in their own finally; the Node-level sweep catches it
  * too.
@@ -565,8 +568,13 @@ const run = async () => {
           while (!sheet.element?.querySelector(".cairn-items-list-row") && Date.now() - t0 < 5000) await sleep(100);
           await sheet.changeTab("items", "primary");
           await sleep(200);
-          const item = actor.items.find((i) => i.name === name);
-          const btn = sheet.element.querySelector(`.cairn-items-list-row[data-item-id="${item?.id}"] [data-action="${action}"]`);
+          const find = () => {
+            const item = actor.items.find((i) => i.name === name);
+            return item ? sheet.element.querySelector(`.cairn-items-list-row[data-item-id="${item.id}"] [data-action="${action}"]`) : null;
+          };
+          // A row another client has just made arrives on a redraw of its own.
+          let btn = find();
+          while (!btn && Date.now() - t0 < 5000) { await sleep(100); btn = find(); }
           if (!btn) throw new Error(`no ${action} on the "${name}" row`);
           const stale = new Set(document.querySelectorAll(".application.dialog"));
           btn.click();
@@ -648,6 +656,31 @@ const run = async () => {
         logs = await logsSince(gm, since);
         w = await want(gm, "CAIRN.ChangeLog.Equipped", { name: "Torch" });
         assert(logs.length === 1 && logs[0].content.includes(w), `Equip light: ${logs.length} card(s), want "${w}": "${lineOf(logs)}"`);
+      });
+
+      // (2026-12-15) A row's hand equips the second light and puts the first
+      // away in ONE write, so it's one card. `registerBothHands` now does the
+      // same for every other route, in a write of its own, so a row hand that
+      // stopped doing it would still look right and post two.
+      await leg("a second light's row hand → one card, 'Equipped' and 'Unequipped' together", async () => {
+        // Made here, not with the rest: with two lights to hand, Equip light
+        // above would've asked which. Petty, so no later leg has a slot less.
+        const torchHeld = await gm.evaluate(async (id) => {
+          const a = game.actors.get(id);
+          await a.createEmbeddedDocuments("Item", [{ name: "Candle", type: "item", system: { weightless: true, equipped: false } }], { abNoStatusCard: true });
+          return a.items.find((i) => i.name === "Torch")?.system.equipped;
+        }, created.witness);
+        assert(torchHeld === true, "the Torch wasn't held first");
+        since = await messageIds(gm);
+        await pressRow(alice, created.witness, "Candle", "itemToggleEquipped");
+        // A second card would come from a second write: give it time.
+        await logsSince(gm, since);
+        await new Promise((res) => setTimeout(res, 1000));
+        const logs = await logsSince(gm, since);
+        const on = await want(gm, "CAIRN.ChangeLog.Equipped", { name: "Candle" });
+        const off = await want(gm, "CAIRN.ChangeLog.Unequipped", { name: "Torch" });
+        assert(logs.length === 1 && logs[0].content.includes(on) && logs[0].content.includes(off),
+          `${logs.length} card(s), want "${on}" and "${off}" on one: "${lineOf(logs)}"`);
       });
 
       since = await messageIds(gm);
@@ -1022,8 +1055,9 @@ const run = async () => {
       assert(aliceErrors.length === 0, `Alice console: ${aliceErrors[0]}`);
     });
   } finally {
-    // Sweep from Node so a throw above cannot skip it: the three actors, and
-    // every change-log card the run created (snapshot diff — print what went).
+    // Sweep from Node so a throw above cannot skip it: the three actors, every
+    // change-log card the run created (snapshot diff — print what went), and
+    // anything else those three spoke (the light legs' "lights" cards).
     // The order legs clean up after themselves; if their finally never ran,
     // their stamped character goes here too, with the public status cards it
     // spoke, which carry no change-log markup.
@@ -1031,13 +1065,15 @@ const run = async () => {
       const swept = await gm.evaluate(async ({ ids, preRun, fixture }) => {
         const out = [];
         const planted = game.actors.filter((a) => a.getFlag("air-bladder", "probeFixture") === fixture).map((a) => a.id);
-        for (const id of [...ids.filter(Boolean), ...planted]) {
+        // No empty id: a card nobody spoke has a null actor, and would match.
+        const ours = [...ids.filter(Boolean), ...planted];
+        for (const id of ours) {
           const a = game.actors.get(id);
           if (a) { out.push(`actor ${a.name} (${id})`); await a.delete(); }
         }
         const cards = game.messages.contents
           .filter((m) => !preRun.includes(m.id)
-            && ((m.content ?? "").includes('class="change-log"') || planted.includes(m.speaker?.actor)))
+            && ((m.content ?? "").includes('class="change-log"') || ours.includes(m.speaker?.actor)))
           .map((m) => m.id);
         if (cards.length) {
           await ChatMessage.deleteDocuments(cards);

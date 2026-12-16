@@ -1493,6 +1493,74 @@ check("a character page prints no Panicked box while the rule is off",
 check("an NPC page's status line prints no Panicked while the rule is off",
   !panicOff.npcStatus.includes(panicOff.panicLabel), JSON.stringify(panicOff.npcStatus));
 
+/* -------------------------------------------- emptied prose on paper ---- */
+// A FIELD SOMEBODY EMPTIED PRINTS NO HEADING (2026-12-15). An editor cleared
+// after an Enter stores two blank paragraphs. `cleanDescription` unwraps only
+// the first, so the other one printed a bare Notes heading, and a homebrew
+// background emptied the same way printed a bare Background heading and held
+// the page at two columns for it. TWO are planted, because a lone `<p></p>`
+// never printed one. The same two fields holding prose are the witness that an
+// absent heading isn't a page that didn't build. Fixtures stamped and swept
+// from a finally; window.open goes back in its own.
+console.log("\nemptied prose on paper");
+const BLANKS = "<p></p><p></p>";
+const emptied = await page.evaluate(async (blanks) => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const FIXTURE = "print-emptied";
+  const sweep = async () => {
+    const mine = (d) => d.getFlag("air-bladder", "probeFixture") === FIXTURE;
+    for (const d of [...game.actors.filter(mine), ...game.items.filter(mine)]) await d.delete();
+  };
+  const pageWith = async (html) => {
+    const bg = await Item.create({ name: "ZZ Print Emptied BG", type: "background",
+      system: { source: "2e", description: html },
+      flags: { "air-bladder": { probeFixture: FIXTURE } } });
+    const pc = await Actor.create({ name: "ZZ Print Emptied PC", type: "character",
+      system: { contentSource: "2e", background: bg.name, backgroundUuid: bg.uuid, notes: html },
+      flags: { "air-bladder": { probeFixture: FIXTURE } } });
+    await pc.sheet.render(true);
+    await sleep(400);
+    const origOpen = window.open;
+    const calls = [];
+    let popup = null;
+    window.open = (...a) => {
+      popup = origOpen.apply(window, a);
+      Object.defineProperty(popup, "print", { configurable: true, value: () => calls.push(1) });
+      return popup;
+    };
+    try {
+      pc.sheet.element.querySelector('[data-action="printSheet"]')?.click();
+      for (let i = 0; i < 60 && !calls.length; i++) await sleep(150);
+    } finally { window.open = origOpen; }
+    const out = {
+      stored: [pc._source.system.notes, bg._source.system.description],
+      printed: calls.length === 1,
+      h2s: [...(popup?.document?.querySelectorAll("h2") ?? [])].map((h) => h.textContent.trim()),
+    };
+    popup?.close();
+    await pc.sheet.close();
+    return out;
+  };
+  await sweep();
+  try {
+    return {
+      notes: game.i18n.localize("CAIRN.Notes"),
+      background: game.i18n.localize("CAIRN.Background"),
+      blank: await pageWith(blanks),
+      prose: await pageWith("<p>ZZ emptied-prose witness.</p>"),
+    };
+  } finally { await sweep(); }
+}, BLANKS);
+check("precondition: both fields hold two blank paragraphs, and the page printed",
+  emptied.blank.printed && emptied.blank.stored.every((s) => s === BLANKS), JSON.stringify(emptied.blank));
+check("witness: the same fields holding prose print both headings",
+  emptied.prose.printed && emptied.prose.h2s.includes(emptied.notes) && emptied.prose.h2s.includes(emptied.background),
+  JSON.stringify(emptied.prose.h2s));
+check("emptied Notes print no Notes heading",
+  emptied.blank.printed && !emptied.blank.h2s.includes(emptied.notes), JSON.stringify(emptied.blank.h2s));
+check("an emptied background prints no Background heading",
+  emptied.blank.printed && !emptied.blank.h2s.includes(emptied.background), JSON.stringify(emptied.blank.h2s));
+
 /* ----------------------------------------------------------- teardown ---- */
 await page.evaluate(async ({ ids, itemIds, pagerId: pid }) => {
   for (const id of Object.values(ids)) await game.actors.get(id)?.delete();

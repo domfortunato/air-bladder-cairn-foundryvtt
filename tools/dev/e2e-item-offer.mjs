@@ -2461,6 +2461,128 @@ try {
     }, { targetId: zFix.stale.id, bobId: zFix.bobId }).catch(() => {});
   }
 
+  /* ---- AA. a delivery that throws (refactor survey 2026-12-14, OFFER-1) --- */
+  console.log("\na delivery that throws on the accepting client");
+  // The Warden's Accept runs the whole hand-off on the Warden's own client
+  // (runLocalTransfer), and so does a player stowing something in their own
+  // crate. The card is stamped "accepted" before the item is made, so a
+  // delivery that THREW left it reading "is now carried by" with no buttons,
+  // for good, while the giver still held the item. The socket route has always
+  // logged a throw and opened the card again, and this holds the local one to
+  // the same: the card open with its buttons back, the reader told, nothing
+  // moved, and a second Accept that works.
+  //
+  // The throw is planted IN PAGE, on one actor of the leg's own: the target's
+  // createOwnedItem, which the delivery calls for an item that doesn't stack,
+  // is shadowed on the Warden's copy for one press and taken off in that
+  // press's finally, before the second Accept. Nothing is written by the plant.
+  // Its message has no "ZZ " in it on purpose: the last check of this file
+  // lets any console error holding that through, and an uncaught throw has to
+  // be seen there.
+  const THROWN = "planted delivery failure (dev:item-offer)";
+  const aaFix = await gm.evaluate(async ({ giverId }) => {
+    const L = CONST.DOCUMENT_OWNERSHIP_LEVELS;
+    const flags = { "air-bladder": { probeFixture: "item-offer-throw" } };
+    // Bob's, and visible to Alice so she can offer to it.
+    const target = await Actor.implementation.create({
+      name: "ZZ Offer Throw Target", type: "character", flags,
+      ownership: { default: L.LIMITED, [game.users.getName("Bob").id]: L.OWNER },
+    });
+    const itemId = foundry.utils.randomID();
+    const giver = game.actors.get(giverId);
+    await giver.createEmbeddedDocuments("Item",
+      [{ _id: itemId, name: "ZZ Throw Compass", type: "item", flags }], { keepId: true });
+    return {
+      giverId, itemId, targetId: target.id, targetUuid: target.uuid,
+      had: target.items.map((i) => i.id),
+      qty: giver.items.get(itemId)?.system.quantity ?? 0,
+    };
+  }, { giverId: fix.giverId });
+  const aaCard = aaFix.qty === 1 ? await protocolOffer(aaFix.itemId, aaFix.targetUuid) : null;
+  // Where the one Compass is and what the card's flag says, on the Warden's client.
+  const aaRead = () => gm.evaluate(({ cardId, fx }) => {
+    const f = game.messages.get(cardId)?.getFlag("air-bladder", "itemOffer") ?? {};
+    return {
+      state: f.state ?? null, acceptor: f.acceptorUserId ?? null, settled: f.settled ?? null,
+      giverQty: game.actors.get(fx.giverId)?.items.get(fx.itemId)?.system.quantity ?? 0,
+      landed: game.actors.get(fx.targetId)?.items.filter((i) => !fx.had.includes(i.id)).length ?? -1,
+    };
+  }, { cardId: aaCard, fx: aaFix });
+  if (aaCard) {
+    const thrown = await gm.evaluate(async ({ cardId, targetId, message }) => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const button = (cls) => document.querySelector(`.chat-message[data-message-id="${cardId}"] .${cls}`);
+      const live = game.actors.get(targetId);
+      const { records, restore } = abProbeKit.recordToasts("warn");
+      let calls = 0;
+      try {
+        let pressed = null;
+        for (let i = 0; i < 100 && !pressed; i++) {
+          pressed = button("cairn-offer-accept");
+          if (!pressed) await sleep(100);
+        }
+        const before = game.messages.get(cardId)?.getFlag("air-bladder", "itemOffer")?.state ?? null;
+        if (!pressed) return { pressed: false, before };
+        live.createOwnedItem = async () => { calls++; throw new Error(message); };
+        pressed.click();
+        // A NEW Accept, since the log redraws the card each time its flag
+        // changes: the node that was pressed doesn't count as one drawn again.
+        const redrawn = () => {
+          const b = button("cairn-offer-accept");
+          return !!b && b !== pressed;
+        };
+        for (let i = 0; i < 80 && !(calls && records.length && redrawn()); i++) await sleep(100);
+        return {
+          pressed: true, before, calls, toasts: records.slice(),
+          want: abProbeKit.toastMessage("CAIRN.Notify.OfferFailed", { localize: true }),
+          buttons: { accept: redrawn(), decline: !!button("cairn-offer-decline"), cancel: !!button("cairn-offer-cancel") },
+        };
+      } finally {
+        delete live.createOwnedItem;
+        restore();
+      }
+    }, { cardId: aaCard, targetId: aaFix.targetId, message: THROWN });
+    const aaAfter = await aaRead();
+    const bobAgain = await poll(bob, (id) =>
+      (game.messages.get(id)?.getFlag("air-bladder", "itemOffer")?.state === "open"
+        && !!document.querySelector(`.chat-message[data-message-id="${id}"] .cairn-offer-accept`)) || null, aaCard, 5000);
+
+    check("precondition: the Warden pressed Accept on an open card, and its delivery was tried once and threw",
+      thrown.pressed && thrown.before === "open" && thrown.calls === 1, JSON.stringify(thrown));
+    // PREDICTED RED WITHOUT THE CATCH, this check and the next two: the state
+    // reads "accepted" with the Warden named as acceptor, no button is drawn on
+    // either client, and nothing is said.
+    check("a delivery that throws leaves the card open, nobody's, with Accept, Decline and Cancel drawn again",
+      aaAfter.state === "open" && aaAfter.acceptor === null && aaAfter.settled === false
+        && !!thrown.buttons?.accept && !!thrown.buttons.decline && !!thrown.buttons.cancel,
+      JSON.stringify({ aaAfter, buttons: thrown.buttons }));
+    check("...Bob's copy has its Accept back too", bobAgain === true, JSON.stringify({ bobAgain }));
+    check("...and the Warden is told once that the hand-off failed",
+      thrown.toasts?.filter((m) => m === thrown.want).length === 1, JSON.stringify(thrown.toasts));
+    check("...while nothing moved: the giver still has its one, and the recipient got none",
+      aaAfter.giverQty === 1 && aaAfter.landed === 0, JSON.stringify(aaAfter));
+
+    // The same card again, with nothing in the way. It also shows the first try
+    // let go of the card and of the giver's unit, or this one would be dropped
+    // as already running or refused as busy.
+    const pressedAgain = await clickCard(gm, aaCard, "cairn-offer-accept");
+    if (pressedAgain) {
+      await poll(gm, (id) => game.messages.get(id)?.getFlag("air-bladder", "itemOffer")?.settled || null, aaCard, 10000);
+    }
+    const aaDone = await aaRead();
+    check("...and a second Accept on that card hands the item over once and settles",
+      pressedAgain && aaDone.state === "accepted" && aaDone.settled === true && aaDone.giverQty === 0 && aaDone.landed === 1,
+      JSON.stringify({ pressedAgain, aaDone }));
+
+    // The planted throw's own line is expected, exactly once, and only that
+    // line is taken out of the list the last check reads. Uncaught, it arrives
+    // as a pageerror instead, which stays in the list.
+    const logged = gmErrors.filter((e) => e.startsWith("Air Bladder | offer delivery failed:") && e.includes(THROWN));
+    for (const e of logged) gmErrors.splice(gmErrors.indexOf(e), 1);
+    check("...and the throw is logged once, in the socket route's words", logged.length === 1,
+      `${logged.length} line(s)`);
+  } else fail("the throwing-delivery leg's fixtures did not stand up", JSON.stringify(aaFix));
+
   const allErrors = [...gmErrors, ...alErrors, ...bobErrors].filter((e) => !/ZZ /.test(e));
   check("zero console errors", allErrors.length === 0, allErrors.slice(0, 3).join(" | "));
 } finally {

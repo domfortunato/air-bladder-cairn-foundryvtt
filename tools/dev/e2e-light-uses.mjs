@@ -43,10 +43,23 @@
  *      light named with an angle-bracketed part is refused, and the toast
  *      core queued reads the whole sentence, name included. A toast handed
  *      to core already formatted is cleaned whole and loses everything from
- *      the bracket on.
+ *      the bracket on;
+ *  12. a SECOND light ticked on its own item sheet puts the first out (user
+ *      ruling 2026-12-15, "Yes."): a character with a lit Torch, the real
+ *      Equipped box on the Candle's sheet pressed. The Candle alone is held,
+ *      the Torch's card says it goes out, and only the Candle spends a use;
+ *  13. nothing in a container or a transport is lit (user ruling 2026-12-15,
+ *      "No."): a Torch's Equipped box is greyed there, and an update that
+ *      asks to equip it stores false while the rest of the edit lands, spends
+ *      nothing and posts nothing; a spent light's says nothing either (no
+ *      refusal toast). Leg 12's box is the control: live on a character;
+ *  14. two lights equipped in ONE write leave one, the last in the write:
+ *      Torch then Candle leaves the Candle, Candle then Torch the Torch, so
+ *      it's the write's order and not the inventory's.
  * Cards are selected by their own class (`cairn-light-card`) and by message
- * id difference, never as "the newest message", and every card a leg made is
- * deleted. Fixtures stamped `probeFixture`, swept from the catch.
+ * id difference, never as "the newest message", and every light card posted
+ * during the run is deleted, whichever leg threw. Fixtures stamped
+ * `probeFixture`, swept from the catch.
  *
  *   npm run dev:light-uses      (leg 5 needs Alice — npm run dev:players)
  */
@@ -108,10 +121,12 @@ try {
     };
     // Cards a leg made: by class and by id difference.
     const seen = new Set(game.messages.contents.map((m) => m.id));
+    const atStart = new Set(seen);
+    const isLightCard = (m) => (m.content ?? "").includes("cairn-light-card");
     const made = [];
     const cards = async (wait = true) => {
       if (wait) await sleep(700);
-      const fresh = game.messages.contents.filter((m) => !seen.has(m.id) && (m.content ?? "").includes("cairn-light-card"));
+      const fresh = game.messages.contents.filter((m) => !seen.has(m.id) && isLightCard(m));
       for (const m of game.messages.contents) seen.add(m.id);
       made.push(...fresh.map((m) => m.id));
       return fresh.map((m) => ({
@@ -322,9 +337,82 @@ try {
       await old.update({ "system.equipped": true });
       await sleep(600);
       out.named = { cards: await cards(), equipped: old.system.equipped, toasts: toasts.slice(), want: F("CAIRN.LightUsedUp", { name: BRACKETED }) };
+
+      // 12-14 (user rulings 2026-12-15). An item's own sheet, open, and its
+      // Equipped box; the sheet is left for the caller to close.
+      const openBox = async (item) => {
+        const sh = item.sheet;
+        await sh.render(true);
+        const box = () => sh.element?.querySelector?.('input[name="system.equipped"]') ?? null;
+        await until(box);
+        await sleep(300);
+        return { sh, box };
+      };
+      const pair = () => [
+        { name: "Torch", type: "item", sort: 100, system: { uses: { value: 3, max: 3 } } },
+        { name: "Candle", type: "item", sort: 200, system: { uses: { value: 3, max: 3 } } },
+      ];
+
+      // 12. A second light, ticked on its own sheet.
+      {
+        const two = await getDocumentClass("Actor").create({ name: "ZZ Lights Two", type: "character", flags, items: pair() },
+          { abNoStatusCard: true });
+        await lightOn(two, "Torch", true);
+        const { sh, box } = await openBox(of(two, "Candle"));
+        const before = { torch: of(two, "Torch").system.equipped, torchUses: of(two, "Torch").system.uses.value,
+          candle: of(two, "Candle").system.equipped, box: !!box(), disabled: box()?.disabled ?? null };
+        box()?.click();
+        // Both cards, or the wait out: the lit one, then the first's.
+        await until(() => game.messages.contents.filter((m) => !seen.has(m.id) && isLightCard(m)).length >= 2, 4000);
+        out.second = { before, cards: await cards(), torch: of(two, "Torch").system.equipped, candle: of(two, "Candle").system.equipped,
+          torchUses: of(two, "Torch").system.uses.value, candleUses: of(two, "Candle").system.uses.value,
+          wantLit: F("CAIRN.LightCard.LitUses", { actor: "ZZ Lights Two", light: "Candle", n: 2 }),
+          wantOut: F("CAIRN.LightCard.Out", { actor: "ZZ Lights Two", light: "Torch" }) };
+        await sh.close();
+      }
+
+      // 13. A container's Torch and a transport's. The Candle beside it is
+      //     spent: an equip that reached the light hook would refuse it aloud.
+      out.things = {};
+      for (const role of ["container", "transport"]) {
+        const thing = await getDocumentClass("Actor").create({ name: `ZZ Lights ${role}`, type: "npc", system: { role }, flags,
+          items: [pair()[0], { name: "Candle", type: "item", sort: 200, system: { uses: { value: 0, max: 3 } } }] }, { abNoStatusCard: true });
+        // Anything said by it: a light card, or the change log's "Equipped".
+        const said = () => game.messages.contents.filter((m) => !atStart.has(m.id) && m.speaker?.actor === thing.id).map((m) => m.id);
+        const { sh, box } = await openBox(of(thing, "Torch"));
+        const res = { isThing: thing.isThing, box: !!box(), disabled: box()?.disabled ?? null };
+        await sh.close();
+        await cards();
+        warned.length = 0;
+        await of(thing, "Torch").update({ "system.equipped": true, "system.cost": 7 });
+        await of(thing, "Candle").update({ "system.equipped": true });
+        await sleep(1500);
+        made.push(...said());
+        out.things[role] = { ...res, stored: of(thing, "Torch")._source.system.equipped, spent: of(thing, "Candle")._source.system.equipped,
+          cost: of(thing, "Torch").system.cost, uses: of(thing, "Torch").system.uses.value, said: said().length, warned: warned.slice() };
+        await cards();
+      }
+
+      // 14. Two in one write, each way round.
+      {
+        const both = await getDocumentClass("Actor").create({ name: "ZZ Lights Both", type: "character", flags, items: pair() },
+          { abNoStatusCard: true });
+        const oneWrite = async (first, last) => {
+          const stowed = both.items.every((i) => !i.system.equipped);
+          await both.updateEmbeddedDocuments("Item", [first, last].map((n) => ({ _id: of(both, n).id, "system.equipped": true })));
+          await until(() => of(both, last).system.equipped && !of(both, first).system.equipped, 3000);
+          await cards();
+          const held = both.items.filter((i) => i.system.equipped).map((i) => i.name);
+          await both.updateEmbeddedDocuments("Item", both.items.map((i) => ({ _id: i.id, "system.equipped": false })));
+          await cards();
+          return { stowed, held };
+        };
+        out.batch = [await oneWrite("Torch", "Candle"), await oneWrite("Candle", "Torch")];
+      }
     } finally {
       ui.notifications.warn = realWarn;
-      for (const id of made) await game.messages.get(id)?.delete();
+      const mine = new Set(made);
+      for (const m of game.messages.contents.filter((x) => mine.has(x.id) || (!atStart.has(x.id) && isLightCard(x)))) await m.delete();
     }
     return out;
   }, FIXTURE);
@@ -367,6 +455,23 @@ check(r.viewer && r.viewer.rendered === r.viewer.want && r.viewer.stored === r.v
 check(r.named && r.named.equipped === false && r.named.cards.length === 0 && r.named.toasts.length === 1
   && r.named.toasts[0] === r.named.want && r.named.want.includes("<the Old>"),
   "11. a refusal toast prints the light's name as typed", JSON.stringify(r.named));
+{
+  const s = r.second ?? {}, b = s.before ?? {};
+  check(b.torch === true && b.candle === false && b.box && b.disabled === false && s.candle === true && s.torch === false,
+    "12. a second light ticked on its item sheet puts the first out", JSON.stringify(s));
+  const says = (want) => !/^CAIRN\./.test(want ?? "CAIRN.") && s.cards?.filter((c) => c.text === want && c.public).length === 1;
+  check(s.cards?.length === 2 && says(s.wantLit) && says(s.wantOut) && s.torchUses === b.torchUses && s.candleUses === 2,
+    "12. ...the first's card says so, and only the second spends", JSON.stringify(s));
+}
+for (const role of ["container", "transport"]) {
+  const t = r.things?.[role] ?? {};
+  check(t.isThing === true && t.box && t.disabled === true, `13. a Torch in a ${role}: its Equipped box is greyed`, JSON.stringify(t));
+  check(t.isThing === true && t.stored === false && t.spent === false && t.cost === 7 && t.uses === 3 && t.said === 0 && t.warned?.length === 0,
+    `13. ...and an update can't light it, or say anything`, JSON.stringify(t));
+}
+check(r.batch?.length === 2 && r.batch.every((x) => x.stowed)
+  && JSON.stringify(r.batch.map((x) => x.held)) === JSON.stringify([["Candle"], ["Torch"]]),
+  "14. two lights in one write leave the last one held", JSON.stringify(r.batch));
 check(errors.length === 0, "no console errors", errors.slice(0, 3).join(" | "));
 
 await browser.close();

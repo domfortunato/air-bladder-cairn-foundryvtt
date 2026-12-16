@@ -32,9 +32,10 @@
  * docstring nominates for it. Restore core's two lines and legs 12 and 13 red.
  *
  * Creates nothing it does not remove. Restores everything it touches — world
- * time, the day's weather, every journal it made and the one table it plants
- * (stamped `probeFixture: "vald-time"`) — from the FINALLY, so a throw
- * anywhere in the run still hands the world back (review #34 finding 34).
+ * time, the day's weather, every journal it made, the one table it plants
+ * (stamped `probeFixture: "vald-time"`) and the chat cards its two rolls post —
+ * from the FINALLY, so a throw anywhere in the run still hands the world back
+ * (review #34 finding 34).
  * A Warden's own weather log is held ASIDE in-page for the race leg, never
  * deleted.
  */
@@ -135,6 +136,7 @@ try {
     time: game.time.worldTime,
     weather: foundry.utils.deepClone(game.settings.get("air-bladder", "vald-weather-today") ?? null),
     journals: game.journal.map((j) => j.id),
+    messages: game.messages.map((m) => m.id),
   }));
   const startTime = start.time;
 
@@ -1090,7 +1092,7 @@ try {
         textIsSRD: DEAD.some((t) => (msg?.content ?? "").includes(t)),
         speaker: msg?.speaker?.alias ?? null,
       };
-      // This probe creates nothing else, so it takes its one card away again.
+      // This leg's one card goes again here; the Set the Weather leg's goes there.
       if (out.posted && msg) await msg.delete();
       return out;
     } finally {
@@ -3029,6 +3031,19 @@ try {
     // once and the planted three the next time. The planted table is a fixture
     // for that positive read, not a negative control, and it goes in the
     // finally; a killed run's leftover goes by its stamp at the start.
+    //
+    // AND THE BRACKETS STAY (same survey, DASH-2). The weather is free text,
+    // shown whole (leg 32), but the suggestions and Roll Today's Weather both
+    // ran a tag-stripping regex over text that had no tags left in it, so a
+    // row a Warden wrote as "fog <thick>" was offered and stored as "fog". The
+    // planted table's rows are swapped for the two ways core's table editor
+    // takes one: a Description, saved as HTML with the brackets escaped, and a
+    // row typed into Name. Both are read off the datalist, then both are
+    // rolled at once (one range, so one roll draws the pair) by the band's own
+    // Roll Today's Weather button, and the weather is read back as it's stored
+    // and as the band shows it. The roll is a real one: its public card and the
+    // day's weather are put back in this leg's finally, and again by the net at
+    // the end of the file.
     const weatherStamp = Date.now().toString(36);
     const suggested = await withValdOn(page, async (gt, { stamp }) => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -3059,6 +3074,8 @@ try {
       };
       const openedHere = !foundry.applications.instances.get("cairn-warden-dashboard");
       let planted = null;
+      let weatherWas = null;
+      let hadCards = null;
       try {
         out.noWorldCopy = !game.tables.getName(name);
         // The one button opens the window, or brings it forward on the page
@@ -3105,10 +3122,36 @@ try {
         out.plantedWins = game.tables.getName(name)?.id === planted.id;
         await sleep(500);
         out.fromWorld = await offered();
+
+        out.typed = [`ZZ ${stamp} fog <thick>`, `ZZ ${stamp} <iron> hail`];
+        const plainRows = planted.results.contents.map((r) => r.id);
+        await planted.createEmbeddedDocuments("TableResult", [
+          { type: "text", description: `<p>ZZ ${stamp} fog &lt;thick&gt;</p>`, range: [1, 1] },
+          { type: "text", name: out.typed[1], range: [1, 1] },
+        ]);
+        await planted.deleteEmbeddedDocuments("TableResult", plainRows);
+        await planted.update({ formula: "1d1" });
+        out.typedRows = planted.results.contents.map((r) => ({ name: r.name, description: r.description }));
+        out.typedOffered = await offered();
+
+        weatherWas = foundry.utils.deepClone(game.settings.get("air-bladder", "vald-weather-today"));
+        hadCards = new Set(game.messages.map((m) => m.id));
+        const roll = () => app.element?.querySelector("#cairn-warden-dashboard-roll-weather");
+        for (let i = 0; i < 40 && (!roll() || roll().disabled); i++) await sleep(100);
+        out.rollsTable = roll()?.dataset.table ?? null;
+        roll()?.click();
+        for (let i = 0; i < 80 && !gt.todayWeather().startsWith(`ZZ ${stamp}`); i++) await sleep(100);
+        out.rolled = gt.todayWeather();
+        const band = () => app.element?.querySelector(".cairn-time-today-weather")?.textContent.replace(/\s+/g, " ").trim() ?? null;
+        for (let i = 0; i < 30 && band() !== out.rolled; i++) await sleep(100);
+        out.band = band();
         return out;
       } finally {
         game.tables.find = realFind;
         if (planted) await planted.delete().catch(() => {});
+        const cards = hadCards ? game.messages.filter((m) => !hadCards.has(m.id)).map((m) => m.id) : [];
+        if (cards.length) await getDocumentClass("ChatMessage").deleteDocuments(cards).catch(() => {});
+        if (weatherWas) await game.settings.set("air-bladder", "vald-weather-today", weatherWas).catch(() => {});
         if (openedHere) await foundry.applications.instances.get("cairn-warden-dashboard")?.close();
       }
     }, { stamp: weatherStamp });
@@ -3125,6 +3168,24 @@ try {
       ? ok("...and a world table of that name wins: its rows are the suggestions, as world first promises")
       : fail("a world table of the season's name didn't become the suggestions",
         JSON.stringify({ wins: suggested.plantedWins, offered: suggested.fromWorld, planted: suggested.planted }));
+    const typedRows = suggested.typedRows ?? [];
+    typedRows.length === 2 && suggested.rollsTable === suggested.name
+      && typedRows.some((r) => !r.name && r.description.includes("fog &lt;thick&gt;"))
+      && typedRows.some((r) => r.name === suggested.typed[1] && !r.description)
+      ? ok("precondition: the planted table now holds one row with escaped brackets in its Description and one typed into Name with brackets in it")
+      : fail("precondition: the bracketed weather rows", JSON.stringify({ rows: typedRows, rolls: suggested.rollsTable }));
+    // PREDICTED RED with the regex back, all three: "ZZ … fog" and "ZZ …  hail".
+    sameRows(suggested.typedOffered, suggested.typed)
+      ? ok("Set the Weather… offers a row written with brackets whole", suggested.typedOffered.join(" | "))
+      : fail("Set the Weather… lost the brackets in a row", JSON.stringify({ offered: suggested.typedOffered, rows: suggested.typed }));
+    // One roll draws both rows, in whichever order the table lists them.
+    const bothRows = [suggested.typed, suggested.typed?.toReversed()].map((r) => r?.join(", "));
+    !!suggested.rolled && bothRows.includes(suggested.rolled)
+      ? ok("...Roll Today's Weather stores them whole", suggested.rolled)
+      : fail("Roll Today's Weather lost the brackets in a row", JSON.stringify({ stored: suggested.rolled, rows: suggested.typed }));
+    !!suggested.band && bothRows.includes(suggested.band)
+      ? ok("...and the Dashboard's time band shows them as text")
+      : fail("the Dashboard's time band doesn't show the rolled weather whole", JSON.stringify({ band: suggested.band, stored: suggested.rolled }));
 
     /* ---- the log's month page goes by the year a Warden reads ------------ */
     // Refactor survey 2026-12-14, DASH-4, which gives the displayed year one
@@ -3250,8 +3311,8 @@ try {
 
   errors.length === 0 ? ok("zero console errors") : fail("console errors", JSON.stringify(errors).slice(0, 400));
 } finally {
-  // THE NET (review #34 finding 34): whatever happened above, the time, the
-  // weather, the journals this run made and its planted table go back.
+  // THE NET (review #34 finding 34): whatever happened above, the time and the
+  // weather go back, and the journals, table and chat cards this run made go.
   // Idempotent after the success path's own restore.
   if (start) {
     const back = await page.evaluate(async (st) => {
@@ -3261,13 +3322,16 @@ try {
       // The Set the Weather leg's planted table, by its stamp, never by name.
       const tables = game.tables.filter((tb) => tb.getFlag("air-bladder", "probeFixture") === "vald-time").map((tb) => tb.id);
       if (tables.length) await getDocumentClass("RollTable").deleteDocuments(tables);
+      // The chat cards this run's rolls posted, by id difference.
+      const cards = game.messages.filter((m) => !st.messages.includes(m.id)).map((m) => m.id);
+      if (cards.length) await getDocumentClass("ChatMessage").deleteDocuments(cards);
       await game.settings.set("air-bladder", "vald-weather-today", st.weather ?? { day: 0, text: "" });
       if (game.time.worldTime !== st.time) await game.time.set(st.time);
-      return { journals: mine.length, tables: tables.length, time: game.time.worldTime };
+      return { journals: mine.length, tables: tables.length, cards: cards.length, time: game.time.worldTime };
     }, start).catch((e) => ({ error: String(e?.message ?? e) }));
     if (back.error) fail("the final restore", back.error);
-    else if (back.journals || back.tables) {
-      note(`the final restore removed ${back.journals} journal(s) and ${back.tables} table(s) left by a failed leg`);
+    else if (back.journals || back.tables || back.cards) {
+      note(`the final restore removed ${back.journals} journal(s), ${back.tables} table(s) and ${back.cards} chat card(s) left by a failed leg`);
     }
   }
   await browser.close();

@@ -52,12 +52,16 @@
  *      away the shield and the torch, and it casts; equipping the shield puts
  *      the book away; a book and a shield both equipped (planted in-page,
  *      never written) refuse the cast; the scroll likewise; the Grimoire
- *      casts only once it's equipped.
+ *      casts only once it's equipped, and equipping it puts the scroll away.
  *   9g. (refactor survey 2026-12-14, SHEETCTX-8) with Grimoires on, a shield
- *      held and the scroll and the Grimoire put away by it: an unspent
- *      scroll's row shows Transmute AND a greyed Cast, and the Grimoire's Cast
- *      is greyed. Held by its own hand, with no shield or light, each Cast is
- *      live, so the greying is read off the row and not drawn regardless.
+ *      held and the Grimoire put away by it: an unspent scroll's row shows
+ *      Transmute AND a greyed Cast, and the Grimoire's Cast is greyed. Held by
+ *      its own hand, with no shield or light, each Cast is live, so the
+ *      greying is read off the row and not drawn regardless.
+ *   10. one book in hand (user ruling 2026-12-15): a second spellbook ticked
+ *      on its own item sheet puts the first away; and a book and a shield
+ *      equipped in ONE write leave whichever came last in it, where each used
+ *      to put the other away.
  *
  * Usage: npm run dev:glog-books
  */
@@ -77,7 +81,9 @@ const errors = watchErrors(gm);
 const cleanup = async (msgsAtStart) => {
   try {
     await gm.evaluate(async ({ fixture, msgsAtStart }) => {
+      const ours = new Set();
       for (const a of game.actors.filter((x) => x.getFlag("air-bladder", "probeFixture") === fixture)) {
+        ours.add(a.id);
         await a.sheet?.close();
         await a.delete();
       }
@@ -87,8 +93,10 @@ const cleanup = async (msgsAtStart) => {
       }
       if (msgsAtStart) {
         const before = new Set(msgsAtStart);
+        // Plus what our own characters spoke: the change-log cards of legs 9
+        // and 10.
         const mine = game.messages.filter((m) => !before.has(m.id)
-          && (m.getFlag("air-bladder", "glogCast") || m.getFlag("air-bladder", "lightCard") || m.content?.includes("grimoire-cast-whisper")));
+          && (ours.has(m.speaker?.actor) || m.getFlag("air-bladder", "glogCast") || m.getFlag("air-bladder", "lightCard") || m.content?.includes("grimoire-cast-whisper")));
         for (const m of mine) await m.delete();
       }
     }, { fixture: FIXTURE, msgsAtStart });
@@ -470,17 +478,21 @@ try {
             { name: "ZZ Hands Page", type: "spellbook", system: { bound: true, boundTo: key9, description: "<p>Light.</p>" } },
           ]);
           out.hands.grimoireOff = await tryCast(() => grim.castFromGrimoire(pc9));
+          // ...and equipping it puts away the scroll held since e: one book in
+          // hand, and the Grimoire's a book (user ruling 2026-12-15).
+          const scrollBefore = eq().scroll;
           await it(g9.id).update({ "system.equipped": true });
+          await until(() => !eq().scroll, 3000);
           await sleep(300);
-          out.hands.grimoireOn = { state: eq(), equipped: !!it(g9.id)?.system.equipped,
+          out.hands.grimoireOn = { scrollBefore, state: eq(), equipped: !!it(g9.id)?.system.equipped,
             cast: await tryCast(() => grim.castFromGrimoire(pc9)) };
           // g) (refactor survey 2026-12-14, SHEETCTX-8) the greying with
           //    Grimoires on, where a scroll's row carries Transmute beside its
           //    Cast. The sheet works out Transmute (and the Grimoire's Cast)
           //    before the greying, so a row annotation that returned after
           //    that step would skip the greying on both rows. The shield's
-          //    hand puts the scroll and the Grimoire away (both were held
-          //    after f). Then the scroll's hand puts the shield away, the
+          //    hand puts the Grimoire away (f left it held, and the scroll
+          //    put away). Then the scroll's hand puts the shield away, the
           //    Grimoire's hand puts the scroll away, and each Cast must be
           //    live while its own item is held.
           {
@@ -512,6 +524,49 @@ try {
         } finally {
           ui.notifications.warn = origWarn;
         }
+      }
+
+      /* 10. one book in hand (user ruling 2026-12-15), by the routes that
+         aren't a row's hand. The character is this leg's own, so nothing leg 9
+         left equipped counts. */
+      {
+        mode(true, false);
+        const pc10 = await getDocumentClass("Actor").create({
+          name: "ZZ Books One", type: "character", flags, system: { hp: { value: 4, max: 6 } },
+        }, { abNoStatusCard: true });
+        await pc10.createEmbeddedDocuments("Item", [
+          { name: "ZZ One First", type: "spellbook", system: { description: "<p>Light.</p>", equipped: true } },
+          { name: "ZZ One Second", type: "spellbook", system: { description: "<p>Light.</p>" } },
+          { name: "ZZ One Shield", type: "armor", system: { armor: 1, shield: true } },
+        ], { abNoStatusCard: true });
+        const it = (name) => pc10.items.find((i) => i.name === name);
+        const held = () => ["ZZ One First", "ZZ One Second", "ZZ One Shield"].filter((n) => it(n)?.system.equipped);
+        const one = out.one = { before: held() };
+        // a) the second book, ticked on its own item sheet.
+        const sheet = it("ZZ One Second").sheet;
+        await sheet.render(true);
+        const box = () => sheet.element?.querySelector?.('input[name="system.equipped"]');
+        await until(() => box());
+        await sleep(300);
+        box()?.click();
+        await until(() => it("ZZ One Second").system.equipped, 3000);
+        await until(() => held().length === 1, 2000);
+        await sleep(300);
+        one.viaSheet = held();
+        await sheet.close();
+        // b) a book and a shield in one write, each order, from empty hands.
+        const inOneWrite = async (...names) => {
+          await pc10.updateEmbeddedDocuments("Item", pc10.items.map((i) => ({ _id: i.id, "system.equipped": false })), { abNoStatusCard: true });
+          await sleep(300);
+          const from = held();
+          await pc10.updateEmbeddedDocuments("Item", names.map((n) => ({ _id: it(n).id, "system.equipped": true })), { abNoStatusCard: true });
+          // A fixed wait: what went wrong here was a later write, so "one
+          // held" can be true for a moment on the way to none.
+          await sleep(1000);
+          return { from, held: held() };
+        };
+        one.shieldLast = await inOneWrite("ZZ One First", "ZZ One Shield");
+        one.bookLast = await inOneWrite("ZZ One Shield", "ZZ One First");
       }
 
       /* 7. the seed, writes captured */
@@ -715,6 +770,9 @@ gn.transmute && gn.grimoireBox && !gn.bookCast
   refused(h.grimoireOff, "CAIRN.Notify.CastNotEquipped") && h.grimoireOn?.equipped && opened(h.grimoireOn.cast)
     ? ok("9: the Grimoire casts only once it's equipped")
     : fail(`9: Grimoire: ${JSON.stringify({ off: h.grimoireOff, on: h.grimoireOn })}`);
+  h.grimoireOn?.scrollBefore && h.grimoireOn.equipped && !h.grimoireOn.state.scroll
+    ? ok("9: ...and equipping it puts away the scroll that was held")
+    : fail(`9: the scroll beside an equipped Grimoire: ${JSON.stringify(h.grimoireOn)}`);
   // 9g (refactor survey 2026-12-14, SHEETCTX-8). Greyed is the class, the
   // aria flag and the hands tip together; live is none of them and the
   // control's own hint as its title.
@@ -732,6 +790,17 @@ gn.transmute && gn.grimoireBox && !gn.bookCast
     && liveCast(gFree.grimoireCast, hint.grimoire)
     ? ok("9g: ...each held by its own hand with no shield or light, the scroll's Cast (Transmute still beside it) and the Grimoire's are live")
     : fail(`9g: held with hands free: ${JSON.stringify({ scroll: sFree, grimoire: gFree, hint })}`);
+}
+{
+  const o = r.one ?? {};
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  same(o.before, ["ZZ One First"]) && same(o.viaSheet, ["ZZ One Second"])
+    ? ok("10: a second spellbook ticked on its own item sheet puts the first away")
+    : fail(`10: a second book on its item sheet: held ${JSON.stringify(o.before)}, then ${JSON.stringify(o.viaSheet)}`);
+  const s = o.shieldLast ?? {}, b = o.bookLast ?? {};
+  same(s.from, []) && same(b.from, []) && same(s.held, ["ZZ One Shield"]) && same(b.held, ["ZZ One First"])
+    ? ok("10: a book and a shield equipped in one write leave whichever came last in it")
+    : fail(`10: a book and a shield in one write: ${JSON.stringify({ shieldLast: s, bookLast: b })}`);
 }
 const sd = r.seed ?? {};
 JSON.stringify(sd.glogOn) === JSON.stringify(["glog-grimoires-seeded=true", "glog-grimoires=true"])

@@ -90,6 +90,16 @@
  *      so a toast there would have been heard and the forced press does
  *      reach the handler.
  *
+ * Added 2026-12-15 (user ruling, asked whether a crate or cart can have a
+ * Torch equipped and lit: "No."), the same invariant for what's in a thing:
+ *  23. a container and a transport CREATED with armor stored equipped (the
+ *      stored flag stays true, as in leg 8) read it unequipped: Armor 0. Any
+ *      write clears the flag, an equip is stripped while the rest of the edit
+ *      lands, and armor created in one lands unequipped. An npc's worn armor
+ *      stops counting while its Role is container, and counts again when the
+ *      Role goes back (the control: the same armor, on a person). A Torch in
+ *      one is dev:light-uses leg 13.
+ *
  * Usage: npm run dev:broken
  */
 import { chromium } from "playwright";
@@ -298,6 +308,37 @@ try {
         mail: { stored: mail._source.system.equipped, read: mail.system.equipped },
         axe: { stored: axe._source.system.equipped, read: axe.system.equipped },
       };
+    }
+
+    // 23 (user ruling 2026-12-15). Nothing in a container or transport is
+    // equipped: stored inline, asked for outright, created in it, or worn by
+    // an npc whose Role becomes one. Every actor here is this leg's own.
+    {
+      const quiet = { abNoStatusCard: true };
+      const mk = (name, role) => getDocumentClass("Actor").create({ name, type: "npc", system: { role }, flags,
+        items: [{ name: "ZZ Cargo Mail", type: "armor", system: { armor: 2, equipped: true } }] }, quiet);
+      const mailOf = (a) => a.items.find((i) => i.name === "ZZ Cargo Mail");
+      const read = (a) => ({ isThing: a.isThing, stored: mailOf(a)?._source.system.equipped ?? null,
+        read: mailOf(a)?.system.equipped ?? null, armor: a.system.armor });
+      out.cargo = {};
+      for (const role of ["container", "transport"]) {
+        const thing = await mk(`ZZ Cargo ${role}`, role);
+        const res = out.cargo[role] = { inline: read(thing) };
+        await mailOf(thing).update({ "system.cost": 3 }, quiet);
+        res.written = { ...read(thing), cost: mailOf(thing)._source.system.cost };
+        await mailOf(thing).update({ "system.equipped": true, "system.cost": 4 }, quiet);
+        res.asked = { ...read(thing), cost: mailOf(thing)._source.system.cost };
+        const [helm] = await thing.createEmbeddedDocuments("Item", [
+          { name: "ZZ Cargo Helm", type: "armor", system: { armor: 1, equipped: true } },
+        ], quiet);
+        res.created = helm?._source.system.equipped ?? null;
+      }
+      const person = await mk("ZZ Cargo Person", "npc");
+      const roles = out.cargo.roles = { person: read(person) };
+      await person.update({ "system.role": "container" }, quiet);
+      roles.thing = read(person);
+      await person.update({ "system.role": "npc" }, quiet);
+      roles.back = read(person);
     }
 
     // 9. Stacking (review #35): a broken item and an intact one of the same
@@ -1012,6 +1053,24 @@ else {
       && ri.mail?.stored === false && ri.mail?.read === false && ri.axe?.stored === true && ri.axe?.read === true
       ? ok("an item stored broken and equipped is repaired unequipped; a repair that asks to equip still equips")
       : fail(`repairing a stored broken + equipped item: ${JSON.stringify(ri)}`);
+  }
+  // 23
+  {
+    const c = r.cargo ?? {};
+    for (const role of ["container", "transport"]) {
+      const { inline: i = {}, written: w = {}, asked: a = {}, created } = c[role] ?? {};
+      i.isThing && i.stored === true && i.read === false && i.armor === 0
+        ? ok(`${role}: armor stored equipped in it reads unequipped, Armor 0`)
+        : fail(`${role}, armor stored equipped inline: ${JSON.stringify(i)}`);
+      w.stored === false && w.cost === 3 && a.stored === false && a.cost === 4 && a.armor === 0 && created === false
+        ? ok(`${role}: any write clears the stored flag, an equip is stripped (the rest of the edit lands), and armor created in it lands unequipped`)
+        : fail(`${role}, the stored flag: ${JSON.stringify({ written: w, asked: a, created })}`);
+    }
+    const { person: p = {}, thing: t = {}, back: k = {} } = c.roles ?? {};
+    p.isThing === false && p.read === true && p.armor === 2 && t.isThing === true && t.read === false && t.armor === 0
+      && k.isThing === false && k.read === true && k.armor === 2
+      ? ok("an npc's worn armor stops counting while its Role is container (Armor 2 -> 0), and counts again when the Role goes back")
+      : fail(`an npc whose Role becomes container: ${JSON.stringify(c.roles)}`);
   }
   // 20
   {

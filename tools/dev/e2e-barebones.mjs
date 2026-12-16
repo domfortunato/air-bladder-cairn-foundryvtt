@@ -35,6 +35,11 @@
  *      ("Spellbook", "Random Additional Gear", "Scroll of Random Spellbook")
  *      is dealt as starting gear deals it, never dropped (review #34
  *      finding 130).
+ *   12. A weapon or armor the BACKGROUND grants arrives equipped when the
+ *      character is first made, as a Starting gear re-deal hands it over (user
+ *      ruling 2026-12-15). The failed career's keepsake doesn't.
+ *   13. A background die with no Barebones backgrounds to draw from says so,
+ *      and doesn't talk about 2e backgrounds.
  * Exits non-zero on any failed assertion or console error.
  */
 
@@ -653,6 +658,177 @@ try {
       ? ok(`a ${career} keepsake drawn on "${k.row}" deals ${k.item}, tagged and weightless`)
       : fail(`${career} keepsake on an instruction row: ${JSON.stringify(k)}`);
   }
+  }
+
+  // 12 and 13 have a page.evaluate of their own, so a throw in either doesn't
+  // take the legs above with it. Their actors are sweepCreatedActors' to
+  // delete; everything else they change goes back in their own finallys.
+  const g = await page.evaluate(async () => {
+    const NS = "air-bladder";
+    const kit = globalThis.abProbeKit;   // the kit joinAsGM put on the page (lib.mjs)
+    const gen = await import("/systems/air-bladder/module/character-generator.js");
+    const bgPack = game.packs.get("air-bladder.backgrounds-barebones");
+    const soldier = (await bgPack?.getDocuments() ?? []).find((b) => b.name === "Soldier");
+    if (!soldier) return { error: "there's no Soldier in the Barebones backgrounds" };
+
+    // The Barebones pack answers a whole-pool read with `docs` while `fn` runs:
+    // an own property over the class's method, gone again in the finally. Core's
+    // getDocument reads through getDocuments with a query (compendium-collection.mjs),
+    // so a read by id still reaches the pack.
+    const withPool = async (docs, fn) => {
+      const real = bgPack.getDocuments;
+      bgPack.getDocuments = function (query, ...rest) {
+        return Object.keys(query ?? {}).length ? real.call(this, query, ...rest) : Promise.resolve(docs);
+      };
+      try { return await fn(); } finally { delete bgPack.getDocuments; }
+    };
+
+    // 12. WHAT THE BACKGROUND GRANTS ARRIVES EQUIPPED (user ruling 2026-12-15,
+    //     refactor survey GEN-7). A re-deal, a swap and an NPC's gear equipped a
+    //     Soldier's Spiked Boots; making the character left them unequipped, and
+    //     leg 2 couldn't see it, because the kit's weapon is always equipped.
+    //     Two backgrounds: the shipped Soldier, the only one of the 100 that
+    //     names a weapon or armor, and a planted one that adds a Shield to its
+    //     list, since none of the 100 names an armor and Armor needs one.
+    //     The keepsake is the control: it has to stay unequipped, so a fix that
+    //     equips everything in sight goes red. While the character is made, the
+    //     failed-career pool is one career twice (one alone deals none) whose
+    //     only gear is a weapon, so the keepsake is a weapon on every run.
+    const STAMP = "barebones-arms";
+    const sweepPlanted = async () => {
+      const ids = game.items.filter((i) => i.getFlag(NS, "probeFixture") === STAMP).map((i) => i.id);
+      if (ids.length) await getDocumentClass("Item").deleteDocuments(ids);
+    };
+    await sweepPlanted();   // a killed run's, if there is one
+    const arrivals = [];
+    const unshadow = kit.shadowSettings({ [`${NS}.barebones-failed-career`]: true });
+    try {
+      const planted = await getDocumentClass("Item").create({
+        name: "PROBE-BB-ARMS", type: "background", flags: { [NS]: { probeFixture: STAMP } },
+        system: { source: "barebones", startingGear: [...soldier.toObject().system.startingGear, { name: "Shield" }] },
+      });
+      const career = { name: "PROBE-BB-CAREER", system: { startingGear: [{ name: "Spiked Boots" }] } };
+      const isArms = (i) => i.type === "weapon" || i.type === "armor";
+      const tagOf = (i) => String(i.getFlag(NS, "grantSource") ?? "");
+      const row = (i) => ({ id: i.id, name: i.name, type: i.type, equipped: i._source.system.equipped });
+      for (const bg of [soldier, planted]) {
+        const want = (await gen.resolveStartingGear(bg)).filter(isArms);
+        // Chosen, so nothing about the background hangs on a roll. The two
+        // calls createCharacter makes, in its order.
+        const data = await withPool([career, career], () => gen.generateCharacter(bg));
+        const actor = await gen.createActorWithCharacter(data);
+        const bgArms = () => actor.items
+          .filter((i) => isArms(i) && ["background", "background-mundane"].includes(tagOf(i))).map(row);
+        const made = bgArms();
+        const keepsakes = actor.items.filter((i) => tagOf(i) === "failed-career").map(row);
+        // The kit's rolled armor comes off before Armor is read: a Plate Mail is
+        // the cap of 3 by itself, and would hide what the background's piece adds.
+        const kitArmor = actor.items.filter((i) => i.type === "armor" && tagOf(i) === "barebones-kit").map((i) => i.id);
+        if (kitArmor.length) await actor.deleteEmbeddedDocuments("Item", kitArmor, { abNoStatusCard: true });
+        const armorMade = actor.system.armor;
+        const returned = await gen.redealBackgroundGear(actor);
+        arrivals.push({
+          bg: bg.name,
+          want: want.map((i) => i.name).sort(),
+          storedUnequipped: want.every((i) => i.system.equipped === false),
+          wantArmor: Math.min(3, want.reduce((n, i) => n + (i.type === "armor" ? Number(i.system.armor) : 0), 0)),
+          made, keepsakes, armorMade, returned, redealt: bgArms(), armorRedealt: actor.system.armor,
+        });
+      }
+    } finally {
+      unshadow();
+      await sweepPlanted();
+    }
+
+    // 13. AN EMPTY POOL NAMES THE RIGHT EDITION (refactor survey GEN-18). The
+    //     background die warned "No 2e backgrounds are installed." whatever
+    //     edition the character was. The Barebones pool is emptied in this page
+    //     only. Asked twice, the second time with the 2e toggles on a
+    //     homebrew-only game, which is about the 2e pool and must not reach a
+    //     Barebones character. The controls are a 2e character's two sentences,
+    //     its pool emptied by answering that every background is switched off.
+    const refusals = {};
+    {
+      const toggles = (shipped, custom, off) => ({
+        [`${NS}.content-source-2e`]: shipped, [`${NS}.content-source-custom`]: custom, [`${NS}.disabled-backgrounds`]: off,
+      });
+      const roll = async (actor, forced) => {
+        const unforce = kit.shadowSettings(forced);
+        const { records, restore } = kit.recordToasts("warn", { swallow: true });
+        try {
+          const returned = await gen.changeBackground(actor, null);
+          return { said: [...records], returned, background: actor.system.background };
+        } finally {
+          restore();
+          unforce();
+        }
+      };
+      // Every 2e background there is, canon and custom: what "all of them off" lists.
+      const unforceAll = kit.shadowSettings(toggles(true, true, []));
+      let all;
+      try { all = (await gen.getBackgroundsFor("2e")).map((b) => b.uuid); } finally { unforceAll(); }
+
+      const make = (contentSource) => getDocumentClass("Actor").create({
+        name: `PROBE-BB-NOPOOL ${contentSource}`, type: "character", system: { contentSource, background: "PROBE-BB-KEPT" },
+      });
+      const bare = await make("barebones");
+      const twoE = await make("2e");
+      refusals.bare = await withPool([], () => roll(bare, toggles(true, false, [])));
+      refusals.bareHomebrew = await withPool([], () => roll(bare, toggles(false, true, [])));
+      refusals.twoE = await roll(twoE, toggles(true, false, all));
+      refusals.twoEHomebrew = await roll(twoE, toggles(false, true, all));
+      const text = (key) => kit.toastMessage(game.i18n.localize(key));
+      refusals.text = {
+        bare: text("CAIRN.NoBackgroundsBarebones"),
+        twoE: text("CAIRN.NoBackgrounds2e"),
+        homebrew: text("CAIRN.NoCustomBackgrounds"),
+      };
+    }
+    return { arrivals, refusals };
+  });
+
+  if (g.error) {
+    fail(`steps 12 and 13: ${g.error}`);
+  } else {
+    // Step 12: the background's own weapon and armor, as made and as re-dealt.
+    const names = (list) => list.map((i) => i.name).sort();
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    for (const a of g.arrivals) {
+      a.want.length && a.storedUnequipped
+        ? ok(`precondition: ${a.bg} grants ${a.want.join(" and ")}, unequipped as the packs store it`)
+        : fail(`precondition: ${a.bg} should grant a weapon or armor the packs store unequipped: ${JSON.stringify(a.want)}`);
+      same(names(a.made), a.want) && a.made.every((i) => i.equipped === true)
+        ? ok(`a character made on ${a.bg} arrives with ${a.want.join(" and ")} equipped`)
+        : fail(`a character made on ${a.bg} should arrive with ${a.want.join(" and ")} equipped: ${JSON.stringify(a.made)}`);
+      a.returned === true && same(names(a.redealt), a.want) && a.redealt.every((i) => i.equipped === true)
+        && !a.redealt.some((i) => a.made.some((m) => m.id === i.id))
+        ? ok("...and a Starting gear re-deal hands over a fresh set, equipped the same")
+        : fail(`${a.bg} re-dealt (returned ${a.returned}): ${JSON.stringify(a.redealt)}`);
+      a.keepsakes.length === 1 && a.keepsakes[0].type === "weapon" && a.keepsakes[0].equipped === false
+        ? ok(`control: the failed career's keepsake (${a.keepsakes[0].name}, a weapon too) isn't equipped`)
+        : fail(`${a.bg}'s failed-career keepsake should be one unequipped weapon: ${JSON.stringify(a.keepsakes)}`);
+    }
+    const armed = g.arrivals.filter((a) => a.wantArmor > 0);
+    armed.length === 1 && armed[0].armorMade === armed[0].wantArmor && armed[0].armorRedealt === armed[0].wantArmor
+      ? ok(`the background's armor counts from the start: Armor ${armed[0].armorMade} as made, ${armed[0].armorRedealt} after the re-deal`)
+      : fail(`the background's armor should count the same as made and re-dealt: ${JSON.stringify(
+        armed.map((a) => ({ want: a.wantArmor, made: a.armorMade, redealt: a.armorRedealt })))}`);
+
+    // Step 13: the sentence an empty pool gets.
+    const R = g.refusals;
+    new Set(Object.values(R.text)).size === 3
+      ? ok("precondition: the three empty-pool sentences are three different sentences")
+      : fail(`precondition: the empty-pool sentences can't be told apart: ${JSON.stringify(R.text)}`);
+    for (const [label, got, want] of [
+      ["a Barebones character with no Barebones backgrounds", R.bare, R.text.bare],
+      ["...and in a homebrew-only 2e game too", R.bareHomebrew, R.text.bare],
+      ["control: a 2e character with no 2e backgrounds", R.twoE, R.text.twoE],
+      ["control: a 2e character in a homebrew-only game with none", R.twoEHomebrew, R.text.homebrew],
+    ]) {
+      same(got.said, [want]) && got.returned === false && got.background === "PROBE-BB-KEPT"
+        ? ok(`${label} is told "${want}", and keeps its background`)
+        : fail(`${label} should be told "${want}" once and be left alone: ${JSON.stringify(got)}`);
+    }
   }
 } catch (e) {
   fail(`${e.name}: ${e.message}`);
