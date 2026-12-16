@@ -22,6 +22,8 @@ Releases before 0.1.23 have their notes on the
 - Fixed: a table row typed into its Name came out blank in the Dashboard's combined draws.
 - Fixed: the day's weather lost any words in angle brackets.
 - Fixed: clearing Notes or a description could leave an empty box that didn't open when you clicked it.
+- Fixed: in the light theme, an empty Broken box looked ticked. So did the Party page's box that ticks everyone.
+- Fixed: an inventory row with a long name or a lot of tags was printed over the row below.
 
 ## 0.1.28
 
