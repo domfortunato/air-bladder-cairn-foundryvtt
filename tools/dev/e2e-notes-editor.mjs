@@ -678,20 +678,31 @@ try {
         return !!pm && pm.textContent.includes("zz") === shows;
       }, { s: route.pm, shows }, { timeout: 8000 });
     };
-    const press = async (key, times = 1) => { for (let i = 0; i < times; i++) await page.keyboard.press(key); };
+    // Every step waits for the editor to hold what it should. Keys sent while a
+    // just-opened editor was still filling, or a caret moved by the arrow keys,
+    // left a letter behind (runs 20261216T025025Z and 20261216T030012Z).
+    const holds = (text) => page.waitForFunction(({ s, text }) =>
+      document.querySelector(`${s}.active .editor-content`)?.textContent === text,
+    { s: route.pm, text }, { timeout: 8000 });
+    // A triple click selects one line's words and no more (ProseMirror's own).
+    const wipeLine = async (n, left) => {
+      await page.locator(`${route.pm}.active .editor-content p`).nth(n).click({ clickCount: 3 });
+      await page.keyboard.press("Backspace");
+      await holds(left);
+    };
 
     await openIt();
     await page.keyboard.type("zza");
-    await press("Enter");
+    await holds("zza");
+    await page.keyboard.press("Enter");
     await page.keyboard.type("zzb");
+    await holds("zzazzb");
     await saveIt(true);
 
     await openIt();
-    await press("Control+End");
-    await press("Backspace", 3);
-    await press("ArrowUp");
-    await press("End");
-    await press("Backspace", 3);
+    await holds("zzazzb");
+    await wipeLine(1, "zza");
+    await wipeLine(0, "");
     await saveIt(false);
 
     const cleared = await page.evaluate(({ id, pm }) => ({
@@ -705,6 +716,27 @@ try {
     cleared.hint === cleared.want
       ? ok("typed, saved, cleared, saved: the hint is back", JSON.stringify(cleared.hint))
       : fail("typed, saved, cleared, saved: the hint is back", `got ${JSON.stringify(cleared.hint)}, wanted ${JSON.stringify(cleared.want)}`);
+    // The control: the same stored blanks, with the gate asking what it used to
+    // (is the field a non-empty string?), in this page alone for one redraw.
+    const before = await page.evaluate(async ({ id, pm }) => {
+      const { sheet } = game.actors.get(id);
+      const helper = Handlebars.helpers.holdsProse;
+      const hint = () => !!document.querySelector(`${pm} .cairn-editor-placeholder`);
+      let old;
+      Handlebars.registerHelper("holdsProse", (html) => !!html);
+      try {
+        await sheet.render();
+        old = hint();
+      } finally {
+        if (helper) Handlebars.registerHelper("holdsProse", helper);
+        else Handlebars.unregisterHelper("holdsProse");
+        await sheet.render();
+      }
+      return { old, now: hint() };
+    }, route);
+    before.old === false && before.now === true
+      ? ok("...the control: the old test draws no hint over the same blanks, and the sheet redraws with it after")
+      : fail("the control: the old test over the same blanks", JSON.stringify(before));
     try {
       await page.locator(route.pm).click({ timeout: 8000 });
       await page.waitForSelector(`${route.pm}.active .editor-content[contenteditable="true"]`, { timeout: 8000 });
