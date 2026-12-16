@@ -27,6 +27,7 @@ Releases before 0.1.23 have their notes on the
 - Fixed: in the light theme, an empty Broken box looked ticked. So did the Party page's box that ticks everyone.
 - Fixed: an inventory row with a long name or a lot of tags was printed over the row below.
 - Fixed: on the armor sheet, Cost sat under the picture, away from the other boxes.
+- Fixed: the weapon sheet cut its Damage label short.
 - Fixed: in the dark theme, the die and list button beside a character's Background were hard to see when you pointed at them.
 
 ## 0.1.28
