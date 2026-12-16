@@ -695,9 +695,10 @@ try {
       // THE LABELS AGAIN, WITH A SCROLL BAR. An item sheet always scrolls (its
       // editor is 480px tall whatever the window is), and a desk's browser draws
       // a bar that takes 10px of it. This one draws none, so the page gives up the
-      // 10px as padding (the window won't: 480px is its least). A label is cut when a line of it is hidden or, on one
-      // that ends in an ellipsis, when its text is wider than it is: the weapon
-      // sheet read "Dama…" for one pixel, with every check above green.
+      // 10px as padding (the window won't: 480px is its least). A label is cut
+      // when a line of it is hidden or, on one that ends in an ellipsis, when its
+      // text is wider than it is: the weapon sheet read "Dama…" for one pixel,
+      // with every check above green.
       const view = root?.querySelector(".window-content");
       if (view) {
         const grid = root.querySelector(".item-sheet-grid");

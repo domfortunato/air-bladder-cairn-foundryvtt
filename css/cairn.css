@@ -836,8 +836,10 @@
     overflow: hidden;
     white-space: nowrap;
     width: 45%;
-    padding-left: 4px;
-    padding-right: 4px;
+    /* 2px, not 4: beside the scroll bar an item sheet always has, 4 left
+       "Damage" a pixel short and it read "Dama…" (2026-12-16). */
+    padding-left: 2px;
+    padding-right: 2px;
 }
 
 /******************************************************************************
