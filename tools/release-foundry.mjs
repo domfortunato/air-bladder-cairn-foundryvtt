@@ -312,7 +312,7 @@ console.log(`  submitting  minimum ${release.compatibility.minimum}, verified ${
 
 const body = { id, release, ...(dry ? { "dry-run": true } : {}) };
 
-const sent = await fetch(API, {
+const submit = () => fetch(API, {
   method: "POST",
   headers: {
     "Content-Type": "application/json",
@@ -321,6 +321,22 @@ const sent = await fetch(API, {
   },
   body: JSON.stringify(body),
 }).catch((e) => netDie(`POST ${API}`, e));
+
+// A 429 IS WAITED OUT, twice at most. Foundry takes roughly one submission a
+// minute for a package, and GitHub can get one tag push twice (0.1.27 and
+// 0.1.29 did), so a second run asks seconds after the first. On 0.1.29 that
+// second run went red over a release the first had already listed. After the
+// wait it's answered "already listed", below. Nothing is saved on a 429, so
+// asking again can't publish twice. The wait is the server's own Retry-After,
+// capped, or a little over the minute when it doesn't send one.
+let sent = await submit();
+for (let tries = 0; sent.status === 429 && tries < 2; tries++) {
+  const asked = Number(sent.headers.get("retry-after"));
+  const secs = asked > 0 ? Math.min(asked + 1, 180) : 65;
+  console.log(`  wait  Foundry says too soon (429); trying again in ${secs}s`);
+  await new Promise((r) => setTimeout(r, secs * 1000));
+  sent = await submit();
+}
 
 const text = await sent.text();
 let json = null;

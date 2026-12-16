@@ -321,7 +321,9 @@ Full procedure in `RELEASE.md` and the `/release` skill. In summary:
    the secret stays its only route. The token is never printed or passed as an
    argument. Rate
    limit: roughly one submission per package per 60 seconds, answered with `429`
-   and a `Retry-After`. **Whatever `compatibility.verified` says is what the
+   and a `Retry-After`. The script waits that out, twice at most, since 2026-12-16:
+   GitHub got 0.1.29's tag push twice, and the second run's job went red on it
+   over a release the first had already listed. **Whatever `compatibility.verified` says is what the
    Marketplace advertises to everyone browsing**, so it is worth a look before
    this step rather than after.
 
