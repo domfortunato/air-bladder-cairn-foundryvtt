@@ -818,6 +818,74 @@ slots.eight === 8
   ? ok("...and a real limit of eight still reads eight", JSON.stringify(slots))
   : fail("...and a real limit of eight still reads eight", JSON.stringify(slots));
 
+console.log("\na stack can be brought back to one on its own sheet (user ruling 2026-12-16)");
+
+// A second Dagger dropped on a character joins the first as "Dagger x2", and
+// nothing on the weapon or armor sheet could undo it: the number had no box
+// there. Driven by the DATA MODEL rather than a list of sheets, so an item type
+// that counts a quantity can't arrive without the box: every such type is
+// dropped on a character twice, has to stack, and its own sheet's Quantity box
+// has to put the stack back to one. The two drops are the sheet's own handler.
+// Weightless, so nobody runs out of room.
+const STACK_FIXTURE = "sheet-basics-stacks";
+const stacks = await page.evaluate(async (FIXTURE) => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const NS = "air-bladder";
+  const flags = { [NS]: { probeFixture: FIXTURE } };
+  const stamped = (d) => d.getFlag(NS, "probeFixture") === FIXTURE;
+  for (const d of [...game.items.filter(stamped), ...game.actors.filter(stamped)]) await d.delete();
+  const before = new Set(game.messages.map((m) => m.id));
+  const out = { error: null, rows: [] };
+  let pc = null;
+  try {
+    pc = await CONFIG.Actor.documentClass.create({ name: "ZZ Stack Holder", type: "character", flags });
+    const types = Object.entries(CONFIG.Item.dataModels).filter(([, m]) => "quantity" in m.schema.fields).map(([t]) => t);
+    for (const type of types) {
+      const row = { type };
+      out.rows.push(row);
+      const source = await CONFIG.Item.documentClass.create({ name: `ZZ Stack ${type}`, type, flags, system: { weightless: true } });
+      const held = () => pc.items.filter((i) => i.name === source.name);
+      await pc.sheet._onDropItem({ preventDefault: () => {} }, source);
+      await pc.sheet._onDropItem({ preventDefault: () => {} }, source);
+      row.documents = held().length;
+      const item = held()[0];
+      row.stacked = item?._source.system.quantity ?? null;
+      if (!item) continue;
+      await item.sheet.render(true);
+      for (let i = 0; i < 40 && !item.sheet.element?.querySelector(".item-sheet-grid"); i++) await sleep(100);
+      await sleep(300);
+      const box = item.sheet.element?.querySelector('input[name="system.quantity"]');
+      row.box = !!box;
+      if (box) {
+        row.shows = box.value;
+        row.label = item.sheet.element.querySelector(`label[for="${CSS.escape(box.id)}"]`)?.textContent.trim() ?? null;
+        box.value = "1";
+        box.dispatchEvent(new Event("change", { bubbles: true }));
+        for (let i = 0; i < 20 && item._source.system.quantity !== 1; i++) await sleep(150);
+        row.after = item._source.system.quantity;
+      }
+      await item.sheet.close();
+    }
+  } catch (e) {
+    out.error = `${e.name}: ${e.message}`;
+  } finally {
+    const pcId = pc?.id;
+    for (const d of [...game.items.filter(stamped), ...game.actors.filter(stamped)]) await d.delete().catch(() => {});
+    for (const m of game.messages.filter((x) => !before.has(x.id) && pcId && x.speaker?.actor === pcId)) await m.delete().catch(() => {});
+  }
+  return out;
+}, STACK_FIXTURE);
+if (stacks.error) fail("the stack legs threw", stacks.error);
+["weapon", "armor"].every((t) => stacks.rows.some((r) => r.type === t))
+  ? ok("precondition: the types that count a quantity", stacks.rows.map((r) => r.type).join(", "))
+  : fail("precondition: the types that count a quantity", `no weapon or armor among: ${stacks.rows.map((r) => r.type).join(", ")}`);
+for (const r of stacks.rows) {
+  if (r.documents !== 1 || r.stacked !== 2) fail(`${r.type}: two dropped make a stack of two`, JSON.stringify(r));
+  else if (!r.box) fail(`${r.type}: its sheet has a Quantity box`, "a stack of two, and no box to bring it back to one");
+  else if (r.shows === "2" && r.label && r.after === 1) ok(`${r.type}: x2 is back to 1 from its sheet`, `"${r.label}"`);
+  else fail(`${r.type}: x2 is back to 1 from its sheet`, JSON.stringify(r));
+}
+
 /* ----------------------------------------------------------- teardown ---- */
 await page.evaluate(async ({ id, fixture }) => {
   await game.actors.get(id)?.delete();

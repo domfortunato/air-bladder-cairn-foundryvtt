@@ -666,6 +666,16 @@ console.log("\nwhat a background swap takes back");
 //      ref's name: the tagged one goes and the bought one stays (review #21
 //      finding 2). (2) and (3) are each other's control: one shape, a
 //      different tag, the opposite answer.
+//  (4) RE-DEALING THE GEAR keeps what the owner typed (user ruling
+//      2026-12-16). A hand-built sheet with both of its background's items
+//      typed by hand, then Starting gear re-dealt three ways in a row: the
+//      first re-deal (which clears the hand-built mark), another once the
+//      dealt copies have been deleted as duplicates, and a background swap
+//      after that. The typed two survive all three. The last two are why the
+//      sheet has to remember it was hand-built: with the mark simply gone, the
+//      name-matcher takes the typed items the next time round. The refs are
+//      real gear, so each re-deal's own items can be counted. The control is a
+//      character made before grants were tagged, whose two are still taken.
 const claims = await page.evaluate(async (prefix) => {
   const cg = game.cairn.characterGenerator;
   const NS = "air-bladder";
@@ -693,9 +703,9 @@ const claims = await page.evaluate(async (prefix) => {
     }], { abNoStatusCard: true }))[0]?.id ?? null;
     // A character made before grants were tagged: the old background is on
     // it, and nothing marks it hand-built.
-    const legacy = (name) => getDocumentClass("Actor").create({
+    const legacy = (name, bg = oldBg) => getDocumentClass("Actor").create({
       name: `${prefix} ${name}`, type: "character", flags,
-      system: { contentSource: "2e", background: oldBg.name, backgroundUuid: oldBg.uuid },
+      system: { contentSource: "2e", background: bg.name, backgroundUuid: bg.uuid },
     });
 
     // (1) The hand-built sheet, its background picked by hand.
@@ -734,6 +744,41 @@ const claims = await page.evaluate(async (prefix) => {
     out.bought = { planted: !!bGrant && !!bBought, returned: await cg.changeBackground(b, newBg) };
     out.bought.grantGone = !b.items.has(bGrant);
     out.bought.boughtKept = b.items.has(bBought);
+
+    // (4) Starting gear re-dealt on a sheet somebody typed.
+    const gearBg = await ItemCls.create({
+      name: "ZZ Claim Gear Background", type: "background", flags,
+      system: { source: "2e", names: [], startingGear: [{ name: "Lantern" }, { name: "Rope" }], tables: [] },
+    });
+    planted.push(gearBg);
+    const dealtOn = (actor) => actor.items
+      .filter((i) => String(i.getFlag(NS, "grantSource") ?? "").startsWith("background")).map((i) => i.id);
+    const rd = await cg.createBlankActor("character");
+    await rd.update({ name: `${prefix} claim redeal` });
+    await rd.setFlag(NS, "probeFixture", FIXTURE);
+    await cg.changeBackground(rd, gearBg);
+    const rdTyped = [await add(rd, "Lantern"), await add(rd, "Rope")];
+    const kept = () => rdTyped.filter((id) => id && rd.items.has(id)).length;
+    out.redeal = {
+      marked: rd.getFlag(NS, "handBuilt") === true,
+      picked: rd._source.system.backgroundUuid === gearBg.uuid,
+      typed: rdTyped.filter(Boolean).length, dealtBefore: dealtOn(rd).length,
+    };
+    out.redeal.first = { returned: await cg.redealBackgroundGear(rd), kept: kept(), dealt: dealtOn(rd).length };
+    out.redeal.unmarked = rd.getFlag(NS, "handBuilt") !== true;
+    await rd.deleteEmbeddedDocuments("Item", dealtOn(rd), { abNoStatusCard: true });
+    out.redeal.again = { cleared: dealtOn(rd).length === 0,
+      returned: await cg.redealBackgroundGear(rd), kept: kept(), dealt: dealtOn(rd).length };
+    await rd.deleteEmbeddedDocuments("Item", dealtOn(rd), { abNoStatusCard: true });
+    out.redeal.swap = { cleared: dealtOn(rd).length === 0,
+      returned: await cg.changeBackground(rd, newBg), kept: kept() };
+
+    // (4)'s control: the same two items on a character made before the tags.
+    const old = await legacy("claim redeal legacy", gearBg);
+    const oldTyped = [await add(old, "Lantern"), await add(old, "Rope")];
+    out.redealControl = { typed: oldTyped.filter(Boolean).length,
+      returned: await cg.redealBackgroundGear(old),
+      gone: oldTyped.filter((id) => id && !old.items.has(id)).length, dealt: dealtOn(old).length };
   } catch (err) {
     out.errors.push(`the claim legs threw: ${err.message}`);
   } finally {
@@ -763,6 +808,23 @@ claims.errors.forEach((e) => fail(e));
   b.planted && b.returned === true && b.grantGone && b.boughtKept
     ? ok("a background grant covers its ref: it goes, and the bought copy of the same name stays")
     : fail(`background grant and bought namesake: ${JSON.stringify(b)}`);
+  const r = claims.redeal ?? {};
+  r.marked && r.picked && r.typed === 2 && r.dealtBefore === 0
+    ? ok("precondition: a hand-built sheet with its background's two items typed in and nothing dealt")
+    : fail(`the re-deal fixture didn't stand up: ${JSON.stringify(r)}`);
+  r.first?.returned === true && r.first.kept === 2 && r.first.dealt === 2 && r.unmarked
+    ? ok("re-dealing Starting gear on it deals the two and keeps the typed ones (2/2)")
+    : fail(`the re-deal took the owner's typed items: ${JSON.stringify(r)}`);
+  r.again?.cleared && r.again.returned === true && r.again.kept === 2 && r.again.dealt === 2
+    ? ok("   …and so does another one, with the dealt copies deleted in between")
+    : fail(`a second re-deal took the owner's typed items: ${JSON.stringify(r.again)}`);
+  r.swap?.cleared && r.swap.returned === true && r.swap.kept === 2
+    ? ok("   …and so does a background swap after that")
+    : fail(`a swap after the re-deal took the owner's typed items: ${JSON.stringify(r.swap)}`);
+  const rc = claims.redealControl ?? {};
+  rc.typed === 2 && rc.returned === true && rc.gone === 2 && rc.dealt === 2
+    ? ok("   control: on a character made before grants were tagged, the same two are taken and re-dealt")
+    : fail(`control: the re-deal didn't take a legacy character's untagged gear: ${JSON.stringify(rc)}`);
 }
 
 /* -- 6, 7: the dialog itself ------------------------------------------------ */

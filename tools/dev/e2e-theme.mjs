@@ -905,16 +905,35 @@ try {
       await game.actors.get(id)?.sheet.close();
       await game.actors.get(id)?.delete();
     }, ids.actorId);
+
+    // The die and the pick-list beside a character's background (user ruling
+    // 2026-12-16): links, not buttons, whose hover ink was a fixed maroon that
+    // all but vanished on the dark sheet. They show in Character Creation Mode.
+    const pc = await page.evaluate(async () => {
+      const a = await CONFIG.Actor.documentClass.create({ name: "ZZ Theme Hover PC", type: "character",
+        system: { generationEnabled: true, background: "ZZ Hover" } });
+      await a.sheet.render(true);
+      for (let i = 0; i < 40 && !a.sheet.element?.querySelector(".background-roll"); i++) await new Promise((r) => setTimeout(r, 100));
+      return { actorId: a.id, sheetId: a.sheet.element?.id };
+    });
+    await sleep(300);
+    await hover("bgRoll", `#${pc.sheetId} .background-roll`, "i");
+    await hover("bgPick", `#${pc.sheetId} .background-pick`, "i");
+    await page.evaluate(async (id) => {
+      await game.actors.get(id)?.sheet.close();
+      await game.actors.get(id)?.delete();
+    }, pc.actorId);
     return out;
   };
   const hoverLight = await hoverPass("light");
   const hoverDark = await hoverPass("dark");
   await restoreScheme(page);
   for (const [key, label] of [["eye", "a Dashboard eye"], ["pencil", "the notes pencil"],
-    ["tab", "an art picker tab"], ["folder", "an art picker folder tile"], ["back", "the art picker's Back"]]) {
+    ["tab", "an art picker tab"], ["folder", "an art picker folder tile"], ["back", "the art picker's Back"],
+    ["bgRoll", "the background die"], ["bgPick", "the background pick-list"]]) {
     const pair = { light: hoverLight[key], dark: hoverDark[key] };
     verdict(["light", "dark"].every((s) => pair[s]?.hovered && pair[s].ratio >= TEXT_MIN),
-      `${label} keeps readable ink under the pointer, both schemes (review #34 finding 187)`, JSON.stringify(pair));
+      `${label} keeps readable ink under the pointer, both schemes`, JSON.stringify(pair));
   }
 
   // A RESTYLED CHECKBOX KEEPS CORE'S TWO STATES (review #34 finding 199). Core
