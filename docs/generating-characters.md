@@ -56,8 +56,9 @@ alone.
 This lasts for the life of the sheet. If you want the dice to fill in the
 character after all, press **Roll Character** and leave **Background** or
 **Starting gear** ticked. From then on the sheet behaves like a generated one,
-and a background you pick later brings its gear. On an NPC, hireling or
-monster, **Roll NPC** or **Roll Monster** in the title bar does the same.
+and a background you pick later brings its gear. The items you typed in stay, so
+delete anything you end up with two of. On an NPC, hireling or monster, **Roll
+NPC** or **Roll Monster** in the title bar does the same.
 
 A player only sees the tick-box on Create PC, and only while **Let players use
 Character Creation tools on their sheets** is on, because those tools are the
