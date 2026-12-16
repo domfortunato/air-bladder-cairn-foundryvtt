@@ -1891,7 +1891,8 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // so an imported character's text was on paper and nowhere on screen; a
     // character made in Foundry still gets no second notes box, which is why the
     // editor went on 2026-07-29. `holdsProse`, not truthiness, so an editor its
-    // player emptied (`<p></p>`) goes away — the same test the print page asks.
+    // player emptied (blank paragraphs can stay behind) goes away — the same
+    // test the print page asks.
     // Enriched, NOT translated: a PC is never localized.
     context.showDescription = holdsProse(this.actor.system.description);
     context.enrichedDescription = context.showDescription
@@ -2762,7 +2763,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     }
     const item = this.actor.items.get(row.dataset.itemId);
     if (!item) return null;
-    const crit = cleanDescription(item.system.criticalDamage) !== ""
+    const crit = holdsProse(item.system.criticalDamage)
       ? `<div><i class="fa-regular fa-skull"></i> <i>${cleanDescription(item.system.criticalDamage)}</i></div>`
       : "";
     // A relic's Recharge condition, the crit line's treatment — icon plus
@@ -2774,7 +2775,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // every carrier: no monster-embedded item ships recharge text, so a
     // monster-side namespace would be rows nothing fills.
     const rechargeText = t("item.recharge", item.system.recharge ?? "");
-    const recharge = cleanDescription(rechargeText) !== ""
+    const recharge = holdsProse(rechargeText)
       ? `<div><i class="fa-regular fa-arrows-rotate"></i> <i>${cleanDescription(rechargeText)}</i></div>`
       : "";
     const div = document.createElement("div");

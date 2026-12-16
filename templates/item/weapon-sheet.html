@@ -134,16 +134,16 @@
                       armor template, binding in item-sheet.js _onRender. --}}
                 <div class="tab {{tabs.description.cssClass}}" data-group="primary" data-tab="description">
                     <prose-mirror name="system.description" value="{{system.description}}" toggled collaborate relative
-                        data-document-uuid="{{item.uuid}}">{{#if system.description}}{{{enrichedDescription}}}{{else}}<p class="cairn-editor-placeholder">{{ localize 'CAIRN.DescriptionPlaceholder' }}</p>{{/if}}</prose-mirror>
+                        data-document-uuid="{{item.uuid}}">{{#if (holdsProse system.description)}}{{{enrichedDescription}}}{{else}}<p class="cairn-editor-placeholder">{{ localize 'CAIRN.DescriptionPlaceholder' }}</p>{{/if}}</prose-mirror>
                 </div>
                 <div class="tab {{tabs.[crit-dmg].cssClass}}" data-group="primary" data-tab="crit-dmg">
                     <prose-mirror name="system.criticalDamage" value="{{system.criticalDamage}}" toggled collaborate relative
-                        data-document-uuid="{{item.uuid}}">{{#if system.criticalDamage}}{{{enrichedCriticalDamage}}}{{else}}<p class="cairn-editor-placeholder">{{ localize 'CAIRN.CriticalDamagePlaceholder' }}</p>{{/if}}</prose-mirror>
+                        data-document-uuid="{{item.uuid}}">{{#if (holdsProse system.criticalDamage)}}{{{enrichedCriticalDamage}}}{{else}}<p class="cairn-editor-placeholder">{{ localize 'CAIRN.CriticalDamagePlaceholder' }}</p>{{/if}}</prose-mirror>
                 </div>
                 {{#if system.relic}}
                 <div class="tab {{tabs.recharge.cssClass}}" data-group="primary" data-tab="recharge">
                     <prose-mirror name="system.recharge" value="{{system.recharge}}" toggled collaborate relative
-                        data-document-uuid="{{item.uuid}}">{{#if system.recharge}}{{{enrichedRecharge}}}{{else}}<p class="cairn-editor-placeholder">{{ localize 'CAIRN.RechargePlaceholder' }}</p>{{/if}}</prose-mirror>
+                        data-document-uuid="{{item.uuid}}">{{#if (holdsProse system.recharge)}}{{{enrichedRecharge}}}{{else}}<p class="cairn-editor-placeholder">{{ localize 'CAIRN.RechargePlaceholder' }}</p>{{/if}}</prose-mirror>
                 </div>
                 {{/if}}
             </section>

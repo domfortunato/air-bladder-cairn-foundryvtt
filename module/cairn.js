@@ -33,7 +33,7 @@ import { injectEncounterButton, localizeEncounterQty } from "./encounters.js";
 import { registerContentDisplayHooks, localizeTableResults } from "./content-display.js";
 import { bindGrimoireFatigueButton, localizeGlogCastCard } from "./grimoire.js";
 import { runWorldMigrations } from "./migrations.js";
-import { localizeD20Card, localizeRollFlavor, damageDiceIcons } from "./utils.js";
+import { localizeD20Card, localizeRollFlavor, damageDiceIcons, holdsProse } from "./utils.js";
 import { registerArtArrival } from "./art-paths.js";
 import { openWelcome, welcomeDue, maybeOpenWelcome, guidePack, openGuide } from "./welcome.js";
 
@@ -1012,6 +1012,12 @@ const configureHandleBar = () => {
   // field would have to be computed in each of them -- and `items-list.html` is
   // also handed container contents, which no sheet context walks.
   Handlebars.registerHelper("damageDiceIcons", (formula) => damageDiceIcons(formula));
+
+  // Does a rich-text field hold anything to read? Every editor placeholder on
+  // the actor and item sheets asks this of its own field, as
+  // {{#if (holdsProse system.notes)}}. A HELPER, so the test sits beside the
+  // field it's about rather than behind a context flag for each editor.
+  Handlebars.registerHelper("holdsProse", (html) => holdsProse(html));
 
   // BOUNDED (review #34 finding 54). Both callers are driven by a number an
   // owner types — coin rows by gold, use pips by uses.max — with no ceiling in

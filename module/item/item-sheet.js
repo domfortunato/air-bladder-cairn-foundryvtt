@@ -3,7 +3,7 @@ import { isGrimoireBook } from "../in-hand.js";
 import { previewBackground, duplicateBackgroundToWorld } from "../character-generator.js";
 import { t, itemNamespaces } from "../i18n-content.js";
 import { TRANSPORT_KINDS } from "../icons.js";
-import { bindEditorClickAwaySave, enrichForDisplay, formatCount, sourceLabel, nameEditorToggles, isBulky, bindEmptyEditorClick, warnNotEditable } from "../utils.js";
+import { bindEditorClickAwaySave, enrichForDisplay, formatCount, sourceLabel, nameEditorToggles, isBulky, bindEmptyEditorClick, warnNotEditable, holdsProse } from "../utils.js";
 import { pickArt } from "../art-picker.js";
 import { glogEnabled, grimoiresEnabled } from "../glog.js";
 import { confirmBroken } from "./item.js";
@@ -419,8 +419,10 @@ export class CairnItemSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
     // distinction is exactly this: a relic that states a recharge condition has
     // charges, one that does not has uses, and none has both. So the label follows
     // `recharge` rather than a second field or a mode flag — nothing to keep in
-    // step, and a relic that can never be recharged just reads "uses".
-    const recharges = !!foundry.utils.getProperty(this.item, "system.recharge");
+    // step, and a relic that can never be recharged just reads "uses". Asked with
+    // `holdsProse`, as the Recharge tab's placeholder is: that hint says the
+    // counter reads uses while the field is empty.
+    const recharges = holdsProse(this.item.system.recharge);
     context.usesLabel = recharges ? "CAIRN.Charges" : "CAIRN.Uses";
     context.maxUsesLabel = recharges ? "CAIRN.MaxCharges" : "CAIRN.MaxUses";
 

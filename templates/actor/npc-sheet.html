@@ -253,7 +253,7 @@
                     {{> "systems/air-bladder/templates/parts/slots-line.html"}}
                     <div class="npc-description-section">
                         <prose-mirror name="system.description" value="{{system.description}}" toggled collaborate relative
-                            data-document-uuid="{{actor.uuid}}">{{#if system.description}}{{{enrichedDescription}}}{{else}}<p class="cairn-editor-placeholder">{{descriptionPlaceholder}}</p>{{/if}}</prose-mirror>
+                            data-document-uuid="{{actor.uuid}}">{{#if (holdsProse system.description)}}{{{enrichedDescription}}}{{else}}<p class="cairn-editor-placeholder">{{descriptionPlaceholder}}</p>{{/if}}</prose-mirror>
                     </div>
                 </div>
                 {{else}}
@@ -329,7 +329,7 @@
                               field. Never enriched or translated: it is a UI string,
                               and it is swapped out by activation before any submit. --}}
                         <prose-mirror name="system.description" value="{{system.description}}" toggled collaborate relative
-                            data-document-uuid="{{actor.uuid}}">{{#if system.description}}{{{enrichedDescription}}}{{else}}<p class="cairn-editor-placeholder">{{descriptionPlaceholder}}</p>{{/if}}</prose-mirror>
+                            data-document-uuid="{{actor.uuid}}">{{#if (holdsProse system.description)}}{{{enrichedDescription}}}{{else}}<p class="cairn-editor-placeholder">{{descriptionPlaceholder}}</p>{{/if}}</prose-mirror>
                     </div>
                 </div>
             </div>
@@ -353,7 +353,7 @@
                               collaborate. The character sheet's Notes editor took
                               the same shape later the same day. --}}
                         <prose-mirror name="system.notes" value="{{system.notes}}" toggled collaborate relative
-                            data-document-uuid="{{actor.uuid}}">{{#if system.notes}}{{{enrichedNotes}}}{{else}}<p class="cairn-editor-placeholder">{{notesPlaceholder}}</p>{{/if}}</prose-mirror>
+                            data-document-uuid="{{actor.uuid}}">{{#if (holdsProse system.notes)}}{{{enrichedNotes}}}{{else}}<p class="cairn-editor-placeholder">{{notesPlaceholder}}</p>{{/if}}</prose-mirror>
                 </div>
             </div>
         </section>

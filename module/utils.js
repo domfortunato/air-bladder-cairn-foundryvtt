@@ -2047,7 +2047,8 @@ export const nameEditorToggles = (root) => {
  * reimplemented activation. With content present the click stays inert, so
  * text selection and links keep working and the now-visible pencil is the way
  * in. The emptiness test is the placeholder element itself: the templates
- * render it exactly when the stored field is empty.
+ * render it exactly when the stored field doesn't `holdsProse`, so an editor
+ * somebody emptied opens on a click again.
  *
  * Bound per render on the editor nodes themselves, from `_onRender` after the
  * editable bail: the nodes are replaced with the part, so nothing stacks.
@@ -2455,9 +2456,10 @@ export const formatCount = (key, n, data = {}) => {
  * validates URL schemes on href/src/cite. Core uses it for exactly this shape of
  * injection (`chat-bubbles.mjs:212`, `tooltip-manager.mjs:251`).
  *
- * Every caller assigns the result to `innerHTML` or tests it for emptiness, so this
- * stays ONE function rather than a safe variant beside an unsafe one — there is then
- * no unsafe helper left for future code to reach for by mistake.
+ * Every caller assigns the result to `innerHTML` or hands it to core's enricher, so
+ * this stays ONE function rather than a safe variant beside an unsafe one — there is
+ * then no unsafe helper left for future code to reach for by mistake. Whether a field
+ * holds anything at all is `holdsProse`'s question, below.
  *
  * **The unwrap happens on the DOM, never on the string, and that is the whole
  * security property of this function.** The first version kept `stripPar`'s two
@@ -2482,9 +2484,7 @@ export const cleanDescription = (text) => {
   // A <template> and not a <div>: template content is INERT, so parsing here does
   // not fetch the images and media a description references. A detached div is not
   // inert — it cost a duplicate request per call, and the feature-XSS probe's 404
-  // bookkeeping caught it (probe retired with the Features UI, 2026-08-09). One
-  // caller only asks whether the result is empty (actor-sheet.js, the crit line),
-  // which must not hit the network at all.
+  // bookkeeping caught it (probe retired with the Features UI, 2026-08-09).
   const tpl = document.createElement("template");
   tpl.innerHTML = foundry.utils.cleanHTML(String(text));
   // Core's allow-list is calibrated for core's sinks — a chat bubble and a tooltip,
@@ -2539,8 +2539,8 @@ export const cleanDescription = (text) => {
  *
  * Empty in, "" out: enrichHTML returns "" for anything without a length
  * (text-editor.mjs) and cleanDescription returns "" for "". A gate that isn't
- * plain emptiness (the background's stored-field test, the character
- * Description's holdsProse) stays at its call site.
+ * plain emptiness (the background line's stored-field test; `holdsProse`, for
+ * the character's Description and the printed page) stays with the caller.
  *
  * @param {String} [html]
  * @param {object} options
@@ -2584,13 +2584,19 @@ export const concealSecrets = (html, owner) => {
 /**
  * Whether a stored rich-text field holds anything a reader would see: text, or
  * an image or other embedded element. Not the same question as "is it a
- * non-empty string" — a ProseMirror editor its user emptied saves the one empty
- * paragraph, `<p></p>` (prosemirror-editor.mjs `_getValue` serialises the doc),
- * so a truthiness test keeps an empty box on screen and prints an empty heading
- * on paper. ONE test for the character sheet's Description editor and the
- * printed Description section (review #34 finding 55), so the two cannot
- * disagree about the same field. Parsed in a <template>, inert, for the reason
- * `cleanDescription` gives: no network for a yes/no question.
+ * non-empty string". Core saves an emptied editor as "" only when ONE empty
+ * paragraph is left (common/prosemirror/util.mjs `serializeHTMLString`); press
+ * Enter once and there are two, saved as `<p></p><p></p>`, and an emptied
+ * heading or a lone space is saved too. A truthiness test took that for prose:
+ * the editor lost its hint and the click that opens it, and the paper printed a
+ * heading over nothing. ONE test, so no two readers disagree about a field: the
+ * editor placeholders on the actor and item sheets (the `holdsProse` Handlebars
+ * helper), a relic's Uses or Charges label (item-sheet.js), an inventory row's
+ * Critical Damage tag and the Critical Damage and Recharge lines in its panel,
+ * whether the character sheet shows its Description at all (review #34 finding
+ * 55), and every prose section of the printed page. Parsed in a <template>,
+ * inert, for the reason `cleanDescription` gives: no network for a yes/no
+ * question.
  *
  * @param {String} [html]
  * @return {Boolean}

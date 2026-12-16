@@ -93,7 +93,7 @@
       {{#if item.system.isBulky}}
       <div class="cairn-item-tag">{{ localize 'CAIRN.Bulky' }}</div>
       {{/if}}
-      {{#if item.system.criticalDamage}}
+      {{#if (holdsProse item.system.criticalDamage)}}
       <div class="cairn-item-tag">{{ localize 'CAIRN.CriticalDamage' }}</div>
       {{/if}}
       {{!-- A bound page's row says "Page", and Weightless is suppressed the same

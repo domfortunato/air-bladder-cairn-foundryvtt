@@ -148,7 +148,7 @@
                           half for the same reason. `system.growth` is in system.json's
                           htmlFields, so the server sanitizes it like Notes. --}}
                     <prose-mirror name="system.growth" value="{{system.growth}}" toggled collaborate relative
-                        data-document-uuid="{{actor.uuid}}">{{#if system.growth}}{{{enrichedGrowth}}}{{else}}<p class="cairn-editor-placeholder">{{ localize 'CAIRN.Growth.JournalPlaceholder' }}</p>{{/if}}</prose-mirror>
+                        data-document-uuid="{{actor.uuid}}">{{#if (holdsProse system.growth)}}{{{enrichedGrowth}}}{{else}}<p class="cairn-editor-placeholder">{{ localize 'CAIRN.Growth.JournalPlaceholder' }}</p>{{/if}}</prose-mirror>
                 </div>
             </div>
 
@@ -236,7 +236,7 @@
                       screen. So it shows for the characters that have some, LABELLED,
                       and a character made in Foundry still sees no box. `showDescription`
                       is `holdsProse`, the print page's own test, so an editor its player
-                      empties (`<p></p>`) goes away on the next render and prints no empty
+                      empties goes away on the next render and prints no empty
                       heading. The `npc-description-section` class is borrowed on purpose:
                       it is in the selector lists that give a toggled editor its field look
                       and unhovered pencil (cairn.css), and a second copy of those rules is
@@ -267,7 +267,7 @@
                       Gated by `npm run dev:notes-editor`. --}}
                 <div class="notes-item notes-editor">
                     <prose-mirror name="system.notes" value="{{system.notes}}" toggled collaborate relative
-                        data-document-uuid="{{actor.uuid}}">{{#if system.notes}}{{{enrichedNotes}}}{{else}}<p class="cairn-editor-placeholder">{{ localize 'CAIRN.NotesPlaceholder' }}</p>{{/if}}</prose-mirror>
+                        data-document-uuid="{{actor.uuid}}">{{#if (holdsProse system.notes)}}{{{enrichedNotes}}}{{else}}<p class="cairn-editor-placeholder">{{ localize 'CAIRN.NotesPlaceholder' }}</p>{{/if}}</prose-mirror>
                 </div>
             </div>
         </section>

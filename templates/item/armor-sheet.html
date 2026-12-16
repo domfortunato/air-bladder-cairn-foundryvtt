@@ -140,7 +140,9 @@
         </nav>
             <section class="content">
                 {{!-- Every editor's display half carries a placeholder when its
-                      field is empty (2026-08-30, the Tupshead Crown report): a
+                      field is empty (2026-08-30, the Tupshead Crown report), and
+                      `holdsProse` says when that is: one that was filled in and
+                      emptied again can store blank paragraphs, not "". A
                       toggled editor's only core affordance is a hover-only
                       pencil, so an empty one was an invisible dead end. The
                       placeholder is a UI string, never enriched or translated
@@ -151,16 +153,16 @@
                       which read as content sitting OUTSIDE the field. --}}
                 <div class="tab {{tabs.description.cssClass}}" data-group="primary" data-tab="description">
                     <prose-mirror name="system.description" value="{{system.description}}" toggled collaborate relative
-                        data-document-uuid="{{item.uuid}}">{{#if system.description}}{{{enrichedDescription}}}{{else}}<p class="cairn-editor-placeholder">{{ localize 'CAIRN.DescriptionPlaceholder' }}</p>{{/if}}</prose-mirror>
+                        data-document-uuid="{{item.uuid}}">{{#if (holdsProse system.description)}}{{{enrichedDescription}}}{{else}}<p class="cairn-editor-placeholder">{{ localize 'CAIRN.DescriptionPlaceholder' }}</p>{{/if}}</prose-mirror>
                 </div>
                 <div class="tab {{tabs.[crit-dmg].cssClass}}" data-group="primary" data-tab="crit-dmg">
                     <prose-mirror name="system.criticalDamage" value="{{system.criticalDamage}}" toggled collaborate relative
-                        data-document-uuid="{{item.uuid}}">{{#if system.criticalDamage}}{{{enrichedCriticalDamage}}}{{else}}<p class="cairn-editor-placeholder">{{ localize 'CAIRN.CriticalDamagePlaceholder' }}</p>{{/if}}</prose-mirror>
+                        data-document-uuid="{{item.uuid}}">{{#if (holdsProse system.criticalDamage)}}{{{enrichedCriticalDamage}}}{{else}}<p class="cairn-editor-placeholder">{{ localize 'CAIRN.CriticalDamagePlaceholder' }}</p>{{/if}}</prose-mirror>
                 </div>
                 {{#if system.relic}}
                 <div class="tab {{tabs.recharge.cssClass}}" data-group="primary" data-tab="recharge">
                     <prose-mirror name="system.recharge" value="{{system.recharge}}" toggled collaborate relative
-                        data-document-uuid="{{item.uuid}}">{{#if system.recharge}}{{{enrichedRecharge}}}{{else}}<p class="cairn-editor-placeholder">{{ localize 'CAIRN.RechargePlaceholder' }}</p>{{/if}}</prose-mirror>
+                        data-document-uuid="{{item.uuid}}">{{#if (holdsProse system.recharge)}}{{{enrichedRecharge}}}{{else}}<p class="cairn-editor-placeholder">{{ localize 'CAIRN.RechargePlaceholder' }}</p>{{/if}}</prose-mirror>
                 </div>
                 {{/if}}
             </section>

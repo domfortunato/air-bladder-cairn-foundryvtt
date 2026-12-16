@@ -69,7 +69,7 @@
                     {{!-- Placeholder = the click-to-edit trigger for an empty field;
                           rationale on the armor template. --}}
                     <prose-mirror name="system.description" value="{{system.description}}" toggled collaborate relative
-                        data-document-uuid="{{item.uuid}}">{{#if system.description}}{{{enrichedDescription}}}{{else}}<p class="cairn-editor-placeholder">{{ localize 'CAIRN.DescriptionPlaceholder' }}</p>{{/if}}</prose-mirror>
+                        data-document-uuid="{{item.uuid}}">{{#if (holdsProse system.description)}}{{{enrichedDescription}}}{{else}}<p class="cairn-editor-placeholder">{{ localize 'CAIRN.DescriptionPlaceholder' }}</p>{{/if}}</prose-mirror>
                 </div>
             </section>
         </div>

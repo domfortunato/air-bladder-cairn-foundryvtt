@@ -79,7 +79,12 @@ export async function fillPrintPage(sheet, win) {
   // outright, because an @Embed'd journal page or table reads a missing
   // `secrets` as its own owner test (core's `_embedTextPage` and
   // `_buildEmbedHTML`), which would print the printer's own embedded ones.
-  const enrich = (html) => enrichForDisplay(html, { relativeTo: actor, secrets: false });
+  // "" for a field that doesn't `holdsProse` (the sheet's own test, review #34
+  // finding 55), so its section is dropped, heading included: an editor somebody
+  // emptied can still store blank paragraphs.
+  const enrich = (html) => (holdsProse(html)
+    ? enrichForDisplay(html, { relativeTo: actor, secrets: false })
+    : "");
 
   // Read once for both inventory surfaces (main + connected sections).
   const printGrantTags = game.settings.get(SETTINGS_NS, "show-grant-tags-print");
@@ -175,9 +180,7 @@ export async function fillPrintPage(sheet, win) {
   // Spanish. Each Q&A stays its OWN pair of paragraphs: Kettlewright smushes
   // them into one blob, and the ruling is exactly not that.
   const bg = isChar && sys.backgroundUuid ? await fromUuid(sys.backgroundUuid) : null;
-  const backgroundDesc = bg?.system?.description
-    ? await enrich(backgroundDescriptionText(bg))
-    : "";
+  const backgroundDesc = await enrich(backgroundDescriptionText(bg));
   const questions = (sys.questions ?? [])
     .filter((q) => String(q?.answer ?? "").trim())
     .map((q) => ({
@@ -350,12 +353,8 @@ export async function fillPrintPage(sheet, win) {
       rows: rows(c, c.items.contents, sheet._itemNamespaces(c).nameNs),
     })).filter((s) => s.showSlots || s.rows.length),
     // A character's description is the player's own prose; an NPC's is the
-    // statblock prose the overlay files under monster.desc. Printed only
-    // while it `holdsProse` — the sheet's own test (review #34 finding 55) —
-    // so an editor emptied to `<p></p>` prints no empty heading.
-    description: holdsProse(sys.description)
-      ? await enrich(isChar ? sys.description : t("monster.desc", sys.description ?? ""))
-      : "",
+    // statblock prose the overlay files under monster.desc.
+    description: await enrich(isChar ? sys.description : t("monster.desc", sys.description ?? "")),
     // Bonds, the omen and scars are table text — through the overlay
     // (table.result), the same routing the sheet gives them.
     // The Warden's use-bonds switch reaches the paper too (show-omens'
