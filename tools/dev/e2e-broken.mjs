@@ -104,8 +104,9 @@
  *  24. the Broken box is drawn as every other box on its sheet, unticked and
  *      ticked, in both colour schemes. Core's light scheme leaves the box's
  *      font weight to its surroundings, the label around this one is bold,
- *      and a bold empty square is a solid one: it read as ticked. The control
- *      puts the bold back on the box in page and has to read differently.
+ *      and a bold empty square is a solid one: it read as ticked. The control,
+ *      on each sheet in light, puts the bold back in page and has to read
+ *      differently.
  *
  * Usage: npm run dev:broken
  */
@@ -1146,16 +1147,18 @@ else {
     for (const scheme of ["light", "dark"]) {
       const all = Object.entries(d[scheme] ?? {});
       const off = all.filter(([, v]) => !(v.other && v.empty?.broken === v.empty?.other && v.ticked?.broken === v.ticked?.other
-        && v.empty?.broken !== v.ticked?.broken));
+        && v.empty?.broken !== v.ticked?.broken
+        // In light, a box made bold has to read unlike the one beside it on THIS
+        // sheet, or two solid boxes would pass as two alike.
+        && (scheme === "dark" || v.bold !== v.empty?.other)));
       all.length === 5 && !off.length
         ? ok(`${scheme}: on all five sheets the Broken box is drawn as the box beside it, empty and ticked`)
         : fail(`${scheme}: the Broken box is drawn unlike the sheet's other boxes: ${JSON.stringify(Object.fromEntries(off.length ? off : all))}`);
     }
-    // The two schemes have to have been two, and the light one has to be able
-    // to show the fault: core's dark scheme states its own weight.
+    // The two schemes have to have been two.
     const [li, da] = [d.light?.item ?? {}, d.dark?.item ?? {}];
-    li.empty && da.empty && li.empty.other !== da.empty.other && li.bold !== li.empty.other
-      ? ok("control: light and dark draw a box differently, and a box made bold in light reads unlike the others")
+    li.empty && da.empty && li.empty.other !== da.empty.other
+      ? ok("control: light and dark draw a box differently")
       : fail(`the box drawing's control: ${JSON.stringify({ light: li, dark: da })}`);
   }
   // 21, the locked-compendium half

@@ -456,6 +456,7 @@ try {
       { name: "ZZDonaudampfschifffahrtselektrizitaetenhauptbetriebswerkbauunterbeamtengesellschaft", type: "item", system: { weightless: true } },
       { name: "ZZ Lamp", type: "item", system: { weightless: true, uses: { value: 20, max: 30 } } },
       { name: "ZZ Old Mail that has been broken and mended and broken", type: "armor", system: { armor: 2, broken: true, bulky: true } },
+      { name: "ZZ Rope", type: "item", system: { weightless: true } },
     ];
     const boxes = (node) => {
       const out = [];
@@ -500,8 +501,10 @@ try {
         }
       }
       if (icon) {
+        // Its FIRST line: the icon's box stretches to the height of a name that
+        // wraps, and its glyph stays at the top of that box.
         const i = icon.getBoundingClientRect(), t = boxes(title)[0];
-        if (Math.abs((i.top + i.bottom) / 2 - (t.top + t.bottom) / 2) > 5 || i.right > t.left + 1) bad.add("the icon isn't beside the name's first line");
+        if (Math.abs(i.top + Math.min(i.height, 26) / 2 - (t.top + t.bottom) / 2) > 5 || i.right > t.left + 1) bad.add("the icon isn't beside the name's first line");
       }
       if (controls) {
         const c = controls.getBoundingClientRect();
@@ -510,6 +513,16 @@ try {
       return { item: title.textContent.trim().replace(/\s+/g, " ").slice(0, 34), height: Math.round(row.getBoundingClientRect().height), icon: !!icon, bad: [...bad] };
     });
     const out = [];
+    // The icons are what a second line has to clear, so they're read as ON
+    // whatever the world says, and nothing is written. A DOCUMENT request is
+    // never shadowed (review #27, and check:probes gates it).
+    const origIconGet = game.settings.get;
+    game.settings.get = function (scope, key, ...rest) {
+      if (rest[0]?.document) return foundry.helpers.ClientSettings.prototype.get.call(this, scope, key, ...rest);
+      if (scope === game.system.id && key === "use-item-icons") return true;
+      return origIconGet.call(this, scope, key, ...rest);
+    };
+    try {
     for (const [type, system] of [["character", {}], ["npc", { role: "hireling" }]]) {
       const actor = await Actor.create({ name: `ZZ Rows ${type}`, type, system, items });
       const sheet = actor.sheet;
@@ -517,7 +530,15 @@ try {
       for (let k = 0; k < 60 && !sheet.element?.querySelector(".cairn-page-items .cairn-items-list-row[data-item-id]"); k++) await sleep(100);
       await sheet.changeTab("items", "primary");
       await sleep(400);
-      const run = { type, want: actor.items.map((i) => i.name), rows: measure(sheet.element) };
+      // Where it was dropped: a chip only the pile's own sheet draws, and the one
+      // tag with an icon in it, so it's put on the Rope's row in page, in the
+      // template's markup.
+      const rope = actor.items.find((i) => i.name === "ZZ Rope");
+      const chip = document.createElement("div");
+      chip.className = "cairn-item-tag cairn-drop-tag";
+      chip.innerHTML = '<i class="fas fa-map-marker-alt"></i>By the old stone bridge';
+      sheet.element.querySelector(`.cairn-items-list-row[data-item-id="${rope.id}"] .cairn-item-uses`).before(chip);
+      const run = { type, want: actor.items.map((i) => i.name), rows: measure(sheet.element), chip: Math.round(chip.getBoundingClientRect().height) };
       const style = document.createElement("style");
       style.textContent = ".cairn-item-name-and-tags { flex-wrap: nowrap !important; height: 26px !important; min-height: 0 !important; }";
       document.head.append(style);
@@ -526,9 +547,12 @@ try {
       await sheet.close();
       await actor.delete();
     }
+    } finally {
+      game.settings.get = origIconGet;
+    }
     return out;
   });
-  for (const { type, want, rows, planted } of rowRuns) {
+  for (const { type, want, rows, planted, chip } of rowRuns) {
     const who = `${type} rows`;
     const own = rows.filter((r) => r.item.startsWith("ZZ"));
     if (own.length !== want.length) { fail(who, `${own.length} of ${want.length} planted rows drawn`); continue; }
@@ -536,14 +560,14 @@ try {
     bad.length
       ? fail(who, bad.map((r) => `${r.item} (${r.height}px): ${r.bad.join(", ")}`).join("; "))
       : ok(who, `${rows.length} rows hold their own text, clear of their controls (${rows.map((r) => r.height).join(" ")}px)`);
-    const torch = rows.find((r) => r.item.startsWith("ZZ Torch"));
+    const [torch, rope] = ["ZZ Torch", "ZZ Rope"].map((n) => rows.find((r) => r.item.startsWith(n)));
     const tall = own.filter((r) => r.height > 40).length;
-    torch.height === 27 && tall >= 4
-      ? ok(who, `a short row is one line tall (${torch.height}px) and ${tall} crowded ones grow`)
-      : fail(who, `the Torch row is ${torch.height}px (want 27) and ${tall} crowded rows grew (want 4 or more)`);
+    torch.height === 27 && rope.height === 27 && chip === 18 && tall >= 4
+      ? ok(who, `short rows are one line tall, dots, tags and a drop note included (27px, the note 18px), and ${tall} crowded ones grow`)
+      : fail(who, `the Torch row is ${torch.height}px and the Rope row with a drop note ${rope.height}px (want 27), the note ${chip}px (want 18), and ${tall} crowded rows grew (want 4 or more)`);
     own.every((r) => r.icon)
       ? ok(who, "every planted row draws its icon, so the icon's place was read")
-      : fail(who, "a planted row draws no icon (is use-item-icons off?), so the icon's place wasn't read");
+      : fail(who, "a planted row draws no icon, so the icon's place wasn't read");
     planted >= 4
       ? ok(who, `control: with the one-line row put back, ${planted} rows overrun`)
       : fail(who, `control: with the one-line row put back only ${planted} rows read as overrunning`);

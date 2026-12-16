@@ -384,7 +384,10 @@
     font-family: var(--ab-serif);
     font-weight: bold; font-variant: small-caps; font-size: 15px; white-space: nowrap;
 }
-.item-sheet-section-name .item-broken input { margin: 0; }
+/* Its own weight, not the label's bold: core draws a box with a Font Awesome
+   square, its light scheme leaves the weight to the surroundings, and a bold
+   empty square is a solid one, which read as ticked (2026-12-16, dev:broken). */
+.item-sheet-section-name .item-broken input { margin: 0; font-weight: normal; }
 
 /* The tabs take the LAST row of whatever row set the item type declares (the
    base set's seventh, object's sixth, plain-item's eighth...), so a type that
@@ -903,12 +906,24 @@
     justify-content: space-between;
 }
 
+/* One 26px line when everything fits, more when it doesn't (2026-12-16): the row
+   was 26px tall whatever it held, and a long name or a crowd of tags was drawn
+   over the row below. No row gap, because the tags carry their own 4px above
+   and below, so every line is 26px like the first. */
 .cairn-item-name-and-tags {
     display: flex;
+    flex-wrap: wrap;
     line-height: 26px;
-    height: 26px;
-    gap: 4px;
+    min-height: 26px;
+    min-width: 0;
+    gap: 0 4px;
 }
+/* The icon hangs in a margin of its own, so a second line starts under the name.
+   1.25em is Font Awesome's icon width and 4px the gap. Hung, the icon takes no
+   room from the first line, so a name as wide as the row still starts beside it. */
+.cairn-item-name-and-tags:has(> i:first-child) { padding-left: calc(1.25em + 4px); }
+.cairn-item-name-and-tags > i:first-child { margin-left: calc(-1.25em - 4px); }
+.cairn-item-title { max-width: 100%; overflow-wrap: anywhere; }
 
 /* Broken (2026-11-20): the tag in the peril colour, the title dimmed. */
 .cairn-item-tag.tag-broken { color: var(--ab-peril); border-color: var(--ab-peril); font-weight: bold; }
@@ -936,16 +951,22 @@
     display: inline-block;
     font-size: 11px;
     line-height: 16px;
+    margin: 4px 0;
+    overflow-wrap: anywhere;
     padding: 0 3px;
-    height: 18px;
+    min-height: 18px;
 }
 
+/* Top, not baseline: a dot's box is already a whole 26px line, and hung on the
+   baseline of larger text it made the row taller (28px at an 18px interface font). */
 .cairn-item-uses i {
     font-size: 10px;
+    vertical-align: top;
 }
 
 .cairn-item-controls {
     display: flex;
+    flex: none;
     height: 26px;
     opacity: 0.7;
     gap: 4px;
@@ -2712,6 +2733,9 @@ ol.combat-tracker li.combatant.cairn-drop-below {
     align-items: center;
     gap: 4px;
 }
+/* The pin takes the chip's own 16px line, not the row icons' 26px, which would
+   make the chip and its row 10px taller. */
+.cairn-item-name-and-tags .cairn-drop-tag .fas { line-height: inherit; }
 
 /* The "Where?" field in both drop dialogs: the label above its input, the input
    full width. Narrow on purpose -- 25 characters is the whole budget. */
@@ -4363,8 +4387,10 @@ ol.combat-tracker li.combatant.cairn-drop-below {
     width: 28px;
     text-align: center;
 }
+/* The header cell is bold too: see .item-broken's box (dev:party-sheet). */
 .cairn-dashboard .cairn-party-pick input {
     margin: 0;
+    font-weight: normal;
 }
 .cairn-dashboard .cairn-party-bulk {
     flex: 0 0 auto;
