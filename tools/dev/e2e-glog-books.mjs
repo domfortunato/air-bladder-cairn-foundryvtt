@@ -584,7 +584,8 @@ try {
         const origWarn = ui.notifications.warn;
         ui.notifications.warn = (m, o) => { recorded.push(o?.format ? game.i18n.format(String(m), o.format) : String(m)); return null; };
         try {
-          mode(true, true);
+          // Made with Grimoires off: on, the book would land as a scroll.
+          mode(true, false);
           const pc11 = await getDocumentClass("Actor").create({
             name: "ZZ Books Room", type: "character", flags, system: { hp: { value: 4, max: 6 } },
           }, { abNoStatusCard: true });
