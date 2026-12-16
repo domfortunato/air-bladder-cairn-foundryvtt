@@ -12,7 +12,7 @@ import { CONTAINER_ART_CHOICES, CONTAINER_CLASSES } from "../icons.js";
 import { NPC_ROLES, PERSON_ROLES, NPC_ACTOR_TYPES, CONTAINER_LINE_ROLES, ROLE_LABEL_KEYS, roleLabelKey } from "../data-models.js";
 import { atConnectionLimit, maxConnections, connectionsUiEnabled, brokenOwnershipShape, ownershipFields, askWardenToSync, worldActorByUuid } from "../connections.js";
 import { findMatchingStack, capacityVerdict, landingNeed } from "../gear.js";
-import { isHoldableLight, isHeldLight, isHoldableBook, isHeldBook, isHeldShield, handsFull, handsBlock, lightingRefusal, castRefusal, isGrimoireBook } from "../in-hand.js";
+import { isHoldableLight, isHoldableBook, isHeldShield, oneAtATime, handsFull, handsBlock, lightingRefusal, castRefusal, isGrimoireBook } from "../in-hand.js";
 import {
   canOfferItem, promptOfferTarget, createItemOffer, offerFromDrop,
   canReceiveOffer, settleOwnOffer,
@@ -4268,14 +4268,16 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         return;
       }
     }
-    // One light is held at once (as Hold light's own press): holding one by
-    // its hand puts any other held light away in the same write (review
-    // #35). Torch follows through registerHeldLightSync (in-hand.js), whatever
-    // route moved the light.
-    // A book likewise (2026-11-21): one spellbook, scroll or Grimoire at once.
-    const sameKind = isHoldableLight(item) ? isHeldLight : isHoldableBook(item) ? isHeldBook : null;
-    const others = held && sameKind
-      ? this.actor.items.filter((i) => i.id !== item.id && sameKind(i)).map((i) => ({ _id: i.id, "system.equipped": false }))
+    // One light is held at once, and one book (`oneAtATime`, in-hand.js):
+    // holding one by its hand puts the other away in the SAME write (review
+    // #35; books 2026-11-21), so the change log gets one card. Every other
+    // route (the item sheet's Equipped box, a macro) has it put away by
+    // registerBothHands a moment later, and that finds nothing of the kind
+    // left after this. Torch follows through registerHeldLightSync
+    // (in-hand.js), whatever route moved the light.
+    const others = held
+      ? this.actor.items.filter((i) => i.id !== item.id && i.system.equipped && oneAtATime(item, i))
+        .map((i) => ({ _id: i.id, "system.equipped": false }))
       : [];
     await this.actor.updateEmbeddedDocuments("Item", [...others, { _id: item.id, "system.equipped": held }]);
   }
@@ -6275,10 +6277,10 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         : originalItem.toObject();
       // A drop that makes a new row lands unequipped, onto any actor (a unit
       // that joins a stack above takes that stack's state). A thing's rows
-      // offer no hand to equip it: item.js derives isEquipable false there,
-      // and the weapon, armor and spellbook sheets disable their box on it
-      // (the plain item sheet's box isn't gated). A mount's barding arrives
-      // unworn and the recipient puts it on.
+      // offer no hand to equip it, every item sheet with an Equipped box
+      // disables it there, and item.js keeps the stored flag false whatever
+      // writes it (`neverEquipped`). A mount's barding arrives unworn and the
+      // recipient puts it on.
       // The pile's "Where?" note is written only by the pile's own Drop
       // (review #34 finding 157), so a drag carries none in — off the pile, or
       // onto it by the Warden, where it showed an old place, or a note of any

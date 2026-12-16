@@ -746,6 +746,10 @@ const splitOneOff = async (item, diff) => {
     const copy = item.toObject();
     delete copy._id;
     copy.system.quantity = 1;
+    // Not in hand: the rest of the stack still is, and a create is the one
+    // route `registerBothHands` never sees (one book in hand, user ruling
+    // 2026-12-15).
+    copy.system.equipped = false;
     for (const [key, value] of Object.entries(diff)) foundry.utils.setProperty(copy, key, value);
     await item.parent.createEmbeddedDocuments("Item", [copy], { abNoStatusCard: true });
   } else {

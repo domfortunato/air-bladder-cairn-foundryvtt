@@ -1133,8 +1133,10 @@ const configureHandleBar = () => {
 Hooks.once("init", registerHeldLightSync);
 
 /**
- * Casting takes both hands (2026-11-21, user ruling): a book equipped puts
- * the shield and light away, and either of those puts the book away, by
- * every route. in-hand.js `registerBothHands`.
+ * What's in hand, by every route: casting takes both hands (2026-11-21, user
+ * ruling), so a book equipped puts the shield and light away, and either of
+ * those puts the book away. One light and one book are held at a time
+ * (2026-12-15, user ruling), so a second puts the first away. in-hand.js
+ * `registerBothHands`.
  */
 Hooks.once("init", registerBothHands);

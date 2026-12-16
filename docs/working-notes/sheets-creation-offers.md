@@ -198,7 +198,11 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   in `LIGHT_SOURCES` (Torch does not throw on an unknown name; it lit another source) and
   never lights one whose counted uses are spent (since 2026-11-21 a spent light can't be
   equipped at all: `lightingRefusal`, below); a stow with another light still held
-  lights that one. A row's hand holds one light at once, like the switch. Hold shield and
+  lights that one. One light is held at once by EVERY route since 2026-12-15 (user ruling,
+  asked whether a second Torch ticked on its item sheet should put the first out: "Yes."):
+  the row's hand stows the other in its own write, and `registerBothHands` (Both hands,
+  below) does it for the item sheet's Equipped box, a macro and the rest, a second write
+  later, so there the new light's card comes before the old one's "goes out". Hold shield and
   Hold light work on EVERY creature (`#carried(kind)` gates on `isThing`, the
   all-sheets plan's ruling 6). Torch is
   NOT installed on CT 123, so only the stubbed probe (`dev:shield` leg 6) has exercised
@@ -376,8 +380,15 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   `init` in cairn.js) puts away the shield and light when a book becomes equipped, and
   the book when either does, on the changing client, by every route (user
   pick: put away, never refuse). A light put away so goes out through
-  `registerHeldLightSync`. Casting is character-only, so the refusals have no
-  NPC wording. Gate `dev:glog-books` leg 9.
+  `registerHeldLightSync`. Since 2026-12-15 (user ruling) it also holds ONE LIGHT AND
+  ONE BOOK: a second light puts the first away, a second book the first (`oneAtATime`,
+  which the row's hand asks too). Two shields don't. Several equipped in ONE write come
+  out as if they'd been equipped one after another, so the last in the write stays in
+  hand; a book and a shield written together used to put each other away. The order is
+  `options.abWasEquipped`'s keys, never the order the `updateItem` calls come in: the
+  server answers in whatever order it finishes. Casting is character-only, so the
+  refusals have no NPC wording. Gates `dev:glog-books` legs 9 and 10, `dev:light-uses`
+  legs 12 and 14, `dev:shield` leg 6 (Torch).
 - **Lighting spends a use** (2026-11-21, user ask). On the item hooks
   (`registerHeldLightSync`, in-hand.js), so every route agrees: `preUpdateItem`
   REFUSES lighting a spent light or the Lantern with no fuel (`lightingRefusal`,

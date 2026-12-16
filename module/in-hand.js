@@ -8,8 +8,8 @@
  * - What can be held and what is held: lights, books (and what a Grimoire is,
  *   `isGrimoireBook`) and shields.
  * - Hands full (`handsFull`, `handsBlock`) and Both hands (`castRefusal`, and
- *   `registerBothHands`, which puts things away whatever route equipped
- *   something).
+ *   `registerBothHands`, which keeps it to one light and one book, and puts
+ *   things away whatever route equipped something).
  * - Lighting: the Torch call (`holdLight`), the Lantern's fuel, the refusal,
  *   the spend and the light card, kept in step by `registerHeldLightSync`.
  *   cairn.js registers that and `registerBothHands` on `init`, and rebuilds
@@ -122,7 +122,9 @@ export const isHoldableLight = (item) => item?.type === "item"
  * - a light with uses whose count is spent is not held at all since
  *   2026-11-21: lighting it is refused (`registerHeldLightSync`);
  * - stowing while another usable light is still held puts the old one out
- *   and lights that one (one light is held at once; legacy data can hold two).
+ *   and lights that one. That's the ordinary way round when a second light is
+ *   equipped on its own item sheet: it's held first, then `registerBothHands`
+ *   puts the first away, and this is what leaves the token showing the second.
  * A throw is still swallowed and the hold stands, unlit.
  *
  * Called by `registerHeldLightSync` on the client that made the change, for
@@ -202,7 +204,7 @@ export const isGrimoireBook = (x) => x?.type === "item" && !!x.system?.grimoire;
  * showing "if a spell book, grimoire or scroll is equipped", and scrolls and
  * the Grimoire made equippable): a spellbook or scroll that is not a bound
  * Grimoire page, or the Grimoire itself. One is equipped at a time, as a
- * light is: the badge and a row's hand put the others away.
+ * light is (`oneAtATime`).
  * @param {Item|Object} item
  * @returns {Boolean}
  */
@@ -217,6 +219,18 @@ export const isHeldBook = (item) => isHoldableBook(item) && item.system?.equippe
  * hands and the sheet's "Shields are d4 weapons" shield all ask this.
  */
 export const isHeldShield = (item) => isShield(item) && item.system?.equipped === true && !item.system?.broken;
+
+/**
+ * Are these two of a kind that a creature holds ONE of: two lights, or two
+ * books? Never two shields, which don't put each other away. Asked by the
+ * row's hand (`#onItemToggleEquipped`, which puts the other away in its own
+ * write) and by `registerBothHands` (every other route).
+ * @param {Item} a
+ * @param {Item} b
+ * @returns {Boolean}
+ */
+export const oneAtATime = (a, b) => (isHoldableLight(a) && isHoldableLight(b))
+  || (isHoldableBook(a) && isHoldableBook(b));
 
 /**
  * BOTH HANDS (2026-11-21, user ruling): "spell book must be grasped with both
@@ -246,24 +260,43 @@ export const castRefusal = (actor, item) => {
  * row's hand, an item sheet's Equipped box, the Warden): a book becoming
  * equipped puts away every equipped shield and light, and a shield or light
  * becoming equipped puts away every equipped book (user pick 2026-11-21:
- * put them away, never refuse). On the client that made the change, once.
- * A light put away this way goes out through registerHeldLightSync, its
- * card and Torch included. Equipping one book still puts away the others
- * in the caller's own write, as a light does.
+ * put them away, never refuse). ONE LIGHT AND ONE BOOK too, since 2026-12-15
+ * (user ruling, on a second Torch ticked on its item sheet): a light becoming
+ * equipped puts away every other equipped light, and a book every other book
+ * (`oneAtATime`). On the client that made the change, once. A light put away
+ * this way goes out through registerHeldLightSync, its card and Torch
+ * included. The row's hand puts the other light or book away in its own
+ * write, so there's none of that kind left for this to find.
+ *
+ * SEVERAL EQUIPPED IN ONE WRITE (a macro's) come out as if they'd been
+ * equipped one after another, so the last one is always left in hand. Each
+ * run used to see the others already held, and a book and a shield equipped
+ * together put each other away. `abWasEquipped`'s keys are that order: core's
+ * preUpdate walks the updates one by one, and the options make the trip to
+ * the server and back as they were. The order the updateItem calls come in
+ * isn't it, because the server answers in whatever order it finishes.
  */
 export const registerBothHands = () => {
   const inHand = (i) => isHoldableBook(i) || isHoldableLight(i) || isShield(i);
+  const isHeld = (i) => isHeldBook(i) || isHeldLight(i) || isHeldShield(i);
+  // Two of a kind, or a book against a shield or a light.
+  const clash = (a, b) => oneAtATime(a, b) || isHoldableBook(a) !== isHoldableBook(b);
   Hooks.on("preUpdateItem", (item, _changes, options) => {
     if (!item.parent || !inHand(item)) return;
     options.abWasEquipped ??= {};
-    options.abWasEquipped[item.id] = item.system?.equipped === true && !item.system?.broken;
+    options.abWasEquipped[item.id] = isHeld(item);
   });
   Hooks.on("updateItem", (item, _changes, options, userId) => {
     if (userId !== game.user.id || !item.parent || options.abWasEquipped?.[item.id] !== false) return;
-    const book = isHeldBook(item);
-    if (!book && !isHeldShield(item) && !isHeldLight(item)) return;
-    const away = item.parent.items.filter((i) => i.id !== item.id
-      && (book ? isHeldShield(i) || isHeldLight(i) : isHeldBook(i)));
+    const { items } = item.parent;
+    // What this write put in hand, in its own order. The whole write is in
+    // place before the first updateItem, so the last of them settles it for
+    // all, in one write.
+    const fresh = Object.keys(options.abWasEquipped).filter((id) => options.abWasEquipped[id] === false)
+      .map((id) => items.get(id)).filter((i) => i && isHeld(i));
+    if (fresh.at(-1)?.id !== item.id) return;
+    // Anything held from before counts as earlier than all of them (-1).
+    const away = items.filter((i) => isHeld(i) && fresh.some((f, n) => n > fresh.indexOf(i) && clash(f, i)));
     if (!away.length) return;
     item.parent.updateEmbeddedDocuments("Item", away.map((i) => ({ _id: i.id, "system.equipped": false })))
       .catch((e) => console.error("air-bladder | both hands:", e));

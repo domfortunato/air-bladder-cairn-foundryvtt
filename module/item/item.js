@@ -211,6 +211,22 @@ const isClearing = (value) => !value
   || (value instanceof foundry.data.operators.ForcedDeletion);
 
 /**
+ * Is this an item nobody can have equipped? A broken one, and anything inside
+ * a container or transport: that's cargo (user ruling 2026-12-15, asked
+ * whether a crate or cart can have a Torch equipped and lit: "No."). ONE test
+ * for the three seams below: `_preCreate` and `_preUpdate` keep the stored
+ * flag false, `prepareData` derives `equipped` and `isEquipable` from it. (A
+ * bound Grimoire page can't be equipped either; PAGE_PINNED above holds that.)
+ *
+ * Out here and not a private method on the class, because prepareData runs
+ * while the document is still being constructed, before the instance has any.
+ * @param {CairnItem} item
+ * @param {boolean} [broken]  what a pending write leaves `broken` at
+ * @returns {boolean}
+ */
+const neverEquipped = (item, broken = item._source.system?.broken) => !!broken || !!item.actor?.isThing;
+
+/**
  * Under GLOG WITH GRIMOIRES there are no spellbooks (user ruling 2026-08-09) —
  * only Grimoires, their bound pages, and spellscrolls. Without Grimoires
  * (2026-11-20, the option's default) a book stays a book and only its wording
@@ -511,11 +527,13 @@ export class CairnItem extends Item {
       if (update) this.updateSource(update);
     }
 
-    // A broken item arrives unequipped (the invariant _preUpdate holds on edit).
+    // A broken item arrives unequipped, and so does anything arriving in a
+    // container or transport (`neverEquipped`, the invariant _preUpdate holds
+    // on edit).
     // Read from _source: prepareData has already run on this pending document
-    // and derives `system.equipped` false for a broken item, so the derived
-    // value never showed the stored flag this is here to clear (review #36).
-    if (this._source.system?.broken && this._source.system?.equipped) {
+    // and derives `system.equipped` false for both, so the derived value never
+    // showed the stored flag this is here to clear (review #36).
+    if (neverEquipped(this) && this._source.system?.equipped) {
       this.updateSource({ system: { equipped: false } });
     }
 
@@ -590,11 +608,20 @@ export class CairnItem extends Item {
     // item clears the flag; and when that write is the REPAIR, it lands
     // unequipped too unless it asks to equip itself — nobody pressed the
     // hand, so no Armor counts and no light is lit by a repair alone.
+    //
+    // NOTHING IN A CONTAINER OR TRANSPORT IS EQUIPPED either, by any route
+    // (user ruling 2026-12-15), and the same block holds it (`neverEquipped`):
+    // an equip is stripped and the rest of the edit lands, and any write
+    // clears a flag that's still stored (the crate was created with the item
+    // in it, or was a person until its Role changed). Core runs _preUpdate
+    // before the preUpdateItem hook (client-backend.mjs), so
+    // registerHeldLightSync never sees a Torch lit in a crate: no refusal, no
+    // use spent, no card, no call to Torch.
     {
       const storedEquipped = !!this._source.system?.equipped;
       const willBeBroken = changed.system?.broken !== undefined ? !!changed.system.broken : !!this._source.system?.broken;
-      const staleOnRepair = !!this._source.system?.broken && storedEquipped && changed.system?.equipped === undefined;
-      if ((willBeBroken && (storedEquipped || changed.system?.equipped)) || staleOnRepair) {
+      const stale = neverEquipped(this) && storedEquipped && changed.system?.equipped === undefined;
+      if ((neverEquipped(this, willBeBroken) && (storedEquipped || changed.system?.equipped)) || stale) {
         foundry.utils.setProperty(changed, "system.equipped", false);
       }
     }
@@ -693,12 +720,15 @@ export class CairnItem extends Item {
   prepareData() {
     super.prepareData();
     // Items inside a THING are cargo, never equipped (the drop handler
-    // un-equips on the way in; this is what keeps them that way). The test was
+    // un-equips on the way in; `neverEquipped` is what keeps them that way,
+    // here and in the two write seams above). The test was
     // `actor.type != "container"` until 2026-08-04 — that TYPE was retired
     // 2026-07-31, so the clause compared against a value no actor can hold and
     // was always true: a Warden could re-tick Equipped on armor sitting in a
     // crate and calcArmor counted it. `isThing` is the live rule (role
-    // container/transport), the same test every other site migrated to.
+    // container/transport), the same test every other site migrated to. Until
+    // 2026-12-15 it only took the hand away: the plain item sheet's box still
+    // equipped a Torch in a crate, and lit it.
     // A bound Grimoire page is never equipped: the BOOK is what the character
     // holds, and its pages aren't separately to hand. (A spellscroll couldn't
     // be equipped either until 2026-11-21; it can now, below.)
@@ -709,10 +739,13 @@ export class CairnItem extends Item {
     // _preCreate / _preUpdate keep the stored flag false, but an actor created
     // with its items INLINE runs no item _preCreate, and a broken item stored
     // as equipped stayed bold with its damage roll offered (found walking
-    // CT 123). Every reader — the row, the roll, calcArmor, the Equip
+    // CT 123). An npc whose Role is changed to a container is the other way a
+    // stored flag gets past them: its gear reads unequipped while it's one,
+    // and as it was if the Role is changed back and nothing wrote to the item
+    // between. Every reader — the row, the roll, calcArmor, the Equip
     // badges, the Attack list — reads this. Only types that carry `broken`.
     if (this.system.broken !== undefined) {
-      this.system.equipped = !!this._source.system?.equipped && !this.system.broken;
+      this.system.equipped = !!this._source.system?.equipped && !neverEquipped(this);
     }
     // A light source is held as a shield is (2026-11-20, user ask: "Hold
     // light"): held = equipped, so it gets the hand. Its fuel does not. A
@@ -722,8 +755,7 @@ export class CairnItem extends Item {
       (["weapon", "armor", "spellbook"].includes(this.type) || isHoldableLight(this)
         || isGrimoireBook(this)) &&
       !this.system.bound &&
-      !this.system.broken &&
-      !this.actor?.isThing;
+      !neverEquipped(this);
     this.system.hasPlusMinus = (this.system.uses?.max ?? 0) > 0 && !this.system.broken;
     if (this.system.uses) {
       if (this.system.uses.value > this.system.uses.max)

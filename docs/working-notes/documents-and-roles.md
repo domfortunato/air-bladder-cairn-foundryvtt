@@ -97,9 +97,18 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   lit is one: `lightIt` in in-hand.js, whose own card says it). Gate `dev:changelog`.
 - **What can be equipped** (`system.isEquipable`, derived in item.js): a weapon, an
   armor, a spellbook or scroll, a light (`isHoldableLight`) and, since 2026-11-21, the
-  Grimoire. Never a bound Grimoire page, a broken item, or anything on a thing. One
-  light and one book in hand at a time; the badges and the lighting rules are in
-  `sheets-creation-offers.md`.
+  Grimoire. Never a bound Grimoire page, a broken item, or anything on a thing. The last
+  two are ONE test, `neverEquipped` (item.js), held on the document like the Broken rule
+  above: `_preCreate` and `_preUpdate` keep the stored flag false, prepareData derives it
+  false. Things joined it on 2026-12-15 (user, asked whether a crate or cart can have a
+  Torch equipped and lit: "No. Don't be ridiculous."); before that only the hand went, and
+  the plain item sheet's Equipped box lit a Torch in a crate. Gear on an npc whose Role
+  becomes a container reads unequipped while it's one, and as it was if the Role goes back
+  and nothing wrote to the item between. DON'T gate the plain item sheet's box on
+  `isEquipable`: an `item` with Armor (a homebrew amulet) is worn through that box and has
+  no hand. One light and one book in hand at a time, by every route (`registerBothHands`);
+  the badges and the lighting rules are in `sheets-creation-offers.md`. Gates `dev:broken`
+  leg 23 (things), `dev:light-uses` legs 12-14.
 - **The Token HUD's HP bar** writes through `CairnActor#modifyTokenAttribute`, which
   drops the entry while the rules hold HP at 0 (`hpZeroedByRule`, review #36); see
   `damage-attacks-dice.md`.
