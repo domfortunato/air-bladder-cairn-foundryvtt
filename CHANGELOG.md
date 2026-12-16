@@ -7,7 +7,7 @@ the release with it. `npm run release X.Y.Z -- --dry-run` shows the exact body b
 anything is written. The procedure is in [RELEASE.md](RELEASE.md).
 
 Releases before 0.1.23 have their notes on the
-[releases page](https://github.com/domfortunato/air-bladder/releases) only.
+[releases page](https://github.com/domfortunato/air-bladder-cairn-foundryvtt/releases) only.
 
 ## 0.1.29
 
