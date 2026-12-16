@@ -405,9 +405,13 @@ function installSnapshot({ props, geometry, pseudo, at }) {
     }
   };
 
-  const sha256 = async (text) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))]
-    .map((b) => b.toString(16).padStart(2, "0")).join("");
-  /** What this client was: versions, settings, modules, scheme config, and the system's stylesheets as loaded. */
+  /**
+   * What this client was: versions, settings, modules, scheme config, and the
+   * system's stylesheets as loaded. A long setting and each stylesheet come
+   * back as `{ sha256Of }`, and `hashMeta` hashes them in Node: the page can't,
+   * because `crypto.subtle` exists only in a secure context and the fleet
+   * serves Foundry over plain http.
+   */
   const meta = async () => {
     const ns = game.system.id;
     const settings = {};
@@ -419,7 +423,7 @@ function installSnapshot({ props, geometry, pseudo, at }) {
       } catch {
         json = "\"(unreadable)\"";
       }
-      settings[key.slice(ns.length + 1)] = `${cfg.scope}: ${json.length > 200 ? `sha256 ${(await sha256(json)).slice(0, 16)}, ${json.length} characters` : json}`;
+      settings[key.slice(ns.length + 1)] = json.length > 200 ? { scope: cfg.scope, sha256Of: json } : `${cfg.scope}: ${json}`;
     }
     const hrefs = new Set();
     const visit = (sheet) => {
@@ -435,8 +439,7 @@ function installSnapshot({ props, geometry, pseudo, at }) {
     for (const s of document.styleSheets) visit(s);
     const css = {};
     for (const href of [...hrefs].sort()) {
-      const text = await (await fetch(href)).text();
-      css[new URL(href).pathname] = `sha256 ${await sha256(text)}, ${text.length} characters`;
+      css[new URL(href).pathname] = { sha256Of: await (await fetch(href)).text() };
     }
     let sheetThemes = null;
     try {
@@ -913,6 +916,22 @@ async function repeat(page, viewer, job, stateName, snap) {
   return res.captures.length;
 }
 
+/**
+ * Hash what a page's `meta()` handed back as `{ sha256Of }`, in the form the
+ * meta has always carried: a long setting as `scope: sha256 <16 hex>, N
+ * characters`, a stylesheet as `sha256 <64 hex>, N characters`.
+ */
+function hashMeta(m) {
+  const hex = (text) => createHash("sha256").update(text).digest("hex");
+  for (const [k, v] of Object.entries(m?.settings ?? {})) {
+    if (v && typeof v === "object") m.settings[k] = `${v.scope}: sha256 ${hex(v.sha256Of).slice(0, 16)}, ${v.sha256Of.length} characters`;
+  }
+  for (const [k, v] of Object.entries(m?.css ?? {})) {
+    if (v && typeof v === "object") m.css[k] = `sha256 ${hex(v.sha256Of)}, ${v.sha256Of.length} characters`;
+  }
+  return m;
+}
+
 async function runProbe() {
   const report = createReport();
   const { ok, fail, check } = report;
@@ -928,6 +947,9 @@ async function runProbe() {
   const meta = { url: FOUNDRY_URL, node: process.version, viewport: VIEWPORT, at: AT, pins: PINS, viewers: {} };
   const out = { problems: [], unsettled: [] };
   const counted = { gm: 0, alice: 0 };
+  // Set once a pass has run to its end, so a run that stopped part way can't
+  // read as every surface rendered.
+  const finished = { gm: false, alice: false };
   const repeats = [];
   const install = { props: PROPS, geometry: GEOMETRY, pseudo: PSEUDO_PROPS, at: AT };
 
@@ -967,7 +989,8 @@ async function runProbe() {
           : "");
       const gmRepeat = gmJobs.find((j) => j.key === "pc-2e");
       if (gmRepeat) repeats.push(`gm/pc-2e/creation-off/${SCHEMES[0]}, ${await repeat(gm, "gm", gmRepeat, "creation-off", snap)} page(s)`);
-      meta.viewers.gm = await gm.evaluate(() => globalThis.__abCssSnap.meta());
+      meta.viewers.gm = hashMeta(await gm.evaluate(() => globalThis.__abCssSnap.meta()));
+      finished.gm = true;
 
       console.log("\nAlice's view");
       alice = await (await browser.newContext({ viewport: VIEWPORT })).newPage();
@@ -981,7 +1004,8 @@ async function runProbe() {
       counted.alice = snap.surfaces.length - mid;
       const aliceRepeat = aliceJobs.find((j) => j.key === "item-weapon");
       if (aliceRepeat) repeats.push(`alice/item-weapon/observer/${SCHEMES[0]}, ${await repeat(alice, "alice", aliceRepeat, "observer", snap)} page(s)`);
-      meta.viewers.alice = await alice.evaluate(() => globalThis.__abCssSnap.meta());
+      meta.viewers.alice = hashMeta(await alice.evaluate(() => globalThis.__abCssSnap.meta()));
+      finished.alice = true;
     });
   } catch (e) {
     fail(`the run stopped: ${e.message}`);
@@ -999,7 +1023,10 @@ async function runProbe() {
 
   console.log("\nWhat was recorded");
   for (const p of out.problems) fail(p);
-  if (!out.problems.length) {
+  const unfinished = [finished.gm ? null : "the Warden's", finished.alice ? null : `${PLAYER}'s`].filter(Boolean);
+  if (unfinished.length) {
+    fail(`every pass ran to its end`, `${unfinished.join(" and ")} didn't, so this snapshot is missing surfaces`);
+  } else if (!out.problems.length) {
     ok(`every surface rendered, every page each sheet lists, each at least ${MIN_ELEMENTS} elements (a LIMITED view ${MIN_LIMITED})`,
       `${counted.gm} as the Warden, ${counted.alice} as ${PLAYER}`);
   }
