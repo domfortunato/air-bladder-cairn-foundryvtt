@@ -18,7 +18,7 @@ Releases before 0.1.23 have their notes on the
 - Only one light and one spellbook can be equipped at a time, however you equip them. A second puts the first away.
 - Nothing in a container or transport can be equipped.
 - A weapon or armor from a Barebones background arrives equipped.
-- Weapon and armor sheets have a Quantity box, so you can bring a stack back down to one.
+- Weapon, armor and transport sheets have a Quantity box, so you can bring a stack back down to one. No item's Quantity goes below 1.
 - Re-rolling Starting gear on a character that began as an empty sheet keeps the items you typed in.
 - Fixed: an item offer could get stuck, with no way to accept or cancel it, if handing the item over failed.
 - Fixed: a table row typed into its Name came out blank in the Dashboard's combined draws.
@@ -29,6 +29,11 @@ Releases before 0.1.23 have their notes on the
 - Fixed: on the armor sheet, Cost sat under the picture, away from the other boxes.
 - Fixed: the weapon sheet cut its Damage label short.
 - Fixed: in the dark theme, the die and list button beside a character's Background were hard to see when you pointed at them.
+- Fixed: a player looking at someone else's sheet could read the Warden's Secret blocks in an item's Critical Damage and Recharge.
+- Fixed: a Burial Wagon from the Bonekeeper background had a coffin for its token instead of a wagon.
+- Fixed: a GLoG spell could roll more Magic Dice than you had free slots, if your inventory filled up while you were choosing.
+- Fixed: a GLoG Mishap typed into a table row's Name lost any words in angle brackets.
+- Fixed: a Broken item's own sheet let you tick Equipped, though it did nothing.
 
 ## 0.1.28
 
