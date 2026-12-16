@@ -115,13 +115,22 @@ const misnamed = Object.entries(pkg.scripts ?? {})
   .filter(([name, stem]) => stem && stem !== `e2e-${name.slice(4)}`)
   .map(([name, stem]) => `${name} runs ${stem}.mjs — rename it e2e-${name.slice(4)}.mjs`);
 
-const runList = fs.readFileSync(RUN_LIST, "utf8");
+// Only the run lists count (refactor survey PROBE-13): "## Before tagging",
+// whose two lists give each script a line, and "## After publishing" down to
+// its first subsection, the numbered steps. Each script's notes sit in the
+// appendix at the end, and a note that names a script mustn't stand in for its
+// line. Nor can the prose between the lists: the command has to open its list
+// line, or sit on a numbered step's first line, where a step can set a variable
+// like FOUNDRY_URL before it. No sections, no pass.
+const doc = fs.readFileSync(RUN_LIST, "utf8");
+const section = (head, end) => doc.match(new RegExp(`^${head}\\r?$([\\s\\S]*?)^${end}`, "m"))?.[1];
+const lists = [section("## Before tagging", "## "), section("## After publishing", "#{2,3} ")];
+const runList = lists.includes(undefined) ? null : lists.join("\n");
 const probeScripts = Object.entries(pkg.scripts ?? {})
   .filter(([, cmd]) => /tools[/\\]dev[/\\][\w.-]+\.mjs/.test(cmd))
   .map(([name]) => name);
-const undocumented = probeScripts.filter(
-  (name) => !NOT_RELEASE_RUN.has(name) && !runList.includes(`\`npm run ${name}\``)
-);
+const undocumented = probeScripts.filter((name) => !NOT_RELEASE_RUN.has(name)
+  && !new RegExp("^(?:[-|] |\\d+\\. .*)`(?:[A-Z_]+=\\S+ )*npm run " + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "`", "m").test(runList ?? ""));
 const staleRunExempt = [...NOT_RELEASE_RUN.keys()].filter((n) => !probeScripts.includes(n));
 
 let failed = false;
@@ -140,8 +149,10 @@ staleExempt.length === 0
   ? ok(`${NOT_PROBES.size} non-probe helper(s) exempt, all present`)
   : fail(`stale exemption(s) for files that no longer exist: ${staleExempt.join(", ")}`);
 
-undocumented.length === 0
-  ? ok(`all ${probeScripts.length - NOT_RELEASE_RUN.size} probe scripts appear in docs/release-testing.md`)
+runList === null
+  ? fail("docs/release-testing.md has no run lists to read: it needs a \"## Before tagging\" section that ends at the next ## heading and a \"## After publishing\" section that ends at a heading")
+  : undocumented.length === 0
+  ? ok(`all ${probeScripts.length - NOT_RELEASE_RUN.size} probe scripts are on a run list in docs/release-testing.md`)
   : fail(
     `${undocumented.length} probe script(s) on no run list in docs/release-testing.md — these run only when someone remembers them:\n         ${undocumented.join("\n         ")}`
   );

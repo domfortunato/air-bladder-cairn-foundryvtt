@@ -252,7 +252,7 @@ const r = await page.evaluate(async ({ xssName }) => {
   // painted page numbers (2026-08-11); 0 is the only value known to work.
   // The rule itself is all a probe can see; the visual absence is eyeballed
   // in the print preview, recorded in this probe's docs/release-testing.md
-  // row.
+  // entry.
   const sheetRules = [...(doc?.styleSheets?.[0]?.cssRules ?? [])];
   const pageRule = sheetRules.find((r) => r.constructor?.name === "CSSPageRule");
   out.pageMargins = pageRule
