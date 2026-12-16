@@ -91,12 +91,12 @@ export const promptSetWeather = async ({ windowId } = {}) => {
   // called "undefined".
   const name = weatherTableForToday();
   const table = name ? await findTableByName(name) : null;
-  // `description` is the v14 field and the one every other reader here uses
-  // (see `postSetDraw` in warden-dashboard.js). Tags are stripped because a datalist option
-  // is plain text, and the Cairn tables bold their keyword.
-  const suggestions = (table?.results ?? [])
-    .map((r) => resultPlainText(r))
-    .map((v) => v.replace(/<[^>]*>/g, "").trim()).filter(Boolean);
+  // `resultPlainText`, because a datalist option is plain text and the Cairn
+  // tables bold their keyword. It's the reader Roll Today's Weather stores a
+  // row through, so a suggestion and a roll of the same row say the same
+  // thing. Nothing is stripped after it: the markup is gone by then, and
+  // brackets still in the text are ones the Warden typed ("fog <thick>").
+  const suggestions = (table?.results ?? []).map((r) => resultPlainText(r)).filter(Boolean);
 
   // A BARE <div> WITH NO ATTRIBUTES. DialogV2's constructor throws
   // "config.content element must have no attributes" (dialog.mjs:189) — a

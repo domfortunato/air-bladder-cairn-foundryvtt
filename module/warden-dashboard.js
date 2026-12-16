@@ -437,15 +437,48 @@ const postTableDraw = async (name, messageMode) => {
 };
 
 /**
+ * A row as a card's flag stores it: its English text, and whether that text is
+ * a NAME. A Warden may type a row into Name and leave the description empty
+ * (`resultText`), and a document row only has its name. `description` is a core
+ * `HTMLField` and holds markup; `name` is a plain string
+ * (common/documents/table-result.mjs), so whoever shows it has to know which.
+ * @param {TableResult} result
+ * @returns {{source: string, plain: boolean}}
+ */
+const rowRecord = (result) => ({
+  source: resultText(result),
+  plain: result.type !== "text" || !result.description,
+});
+
+/**
+ * A stored row's words in this viewer's language, as HTML that's safe to
+ * enrich: the combined draw, its rebuild and the reveal all read a row here.
+ *
+ * A name is ESCAPED, as core's own card escapes it, so "fog <thick>" keeps its
+ * bracketed word and an imported table's name is never parsed as HTML.
+ * Anything else is markup (the travel tables carry `<strong>` and `<em>`) and
+ * is CLEANED: the server sanitized it on the table, but nobody sanitizes the
+ * copy in a card's flag. A card posted before `plain` existed has none, and is
+ * cleaned.
+ * @param {{source: string, plain?: boolean}} row
+ * @returns {string} HTML
+ */
+const rowHtml = (row) => {
+  // THROUGH THE OVERLAY, like every other surface that shows a drawn row: it's
+  // keyed on the English, so it's asked before anything is escaped.
+  const text = t("table.result", row.source);
+  return row.plain ? foundry.utils.escapeHTML(String(text ?? "")) : cleanDescription(text);
+};
+
+/**
  * The inside of a combined-draw card: the set's title, then one row per table.
  *
  * One copy for the card as it's posted (`postSetDraw`) and as each viewer
  * rebuilds it (`localizeDashboardCard`), the way `renderTableRows` serves the
  * reveal's popup and card, so the two can't drift. The title and each row's
- * label are escaped here. A row's `html` arrives already enriched, and that's
- * where the two callers differ on purpose: the poster enriches against the
- * drawn row (`relativeTo`), and the rebuild first cleans the flag, which it
- * can't trust.
+ * label are escaped here. A row's `html` arrives already enriched, from
+ * `rowHtml` both times; the poster enriches against the drawn row
+ * (`relativeTo`), and the rebuild has only the flag.
  *
  * @param {string} labelKey  the set's UI key
  * @param {{label: string, html: string}[]} rows
@@ -464,19 +497,13 @@ const setCardInner = (labelKey, rows) => {
  * encounter table — see the file docblock. It is built as a plain string in
  * the poster's language.
  *
- * THE DRAWN VALUE IS ENRICHED, NOT ESCAPED, and the first cut of this got it
- * backwards. It escaped, on the stated reasoning that "the sets cover plain
+ * A DRAWN DESCRIPTION IS ENRICHED, NOT ESCAPED, and the first cut of this got
+ * it backwards. It escaped, on the stated reasoning that "the sets cover plain
  * prose tables only" — which is false: the travel tables carry `<strong>` and
  * `<em>`, so Complete Path posted a card reading "<strong>Trails</strong>" as
- * literal text, tags and all. Reported by the user on the day it shipped.
- *
- * The safety here does not come from us. `TableResult#description` is a CORE
- * `HTMLField` (common/documents/table-result.mjs:52), so Foundry's server
- * sanitizes it on write — which is exactly why core's own card renders it with
- * a triple-stache (templates/dice/table-result.hbs). Enriching through core's
- * own call puts this card at core's trust level for core's own field, no lower
- * and no higher. Review #24's finding was cards trusting PLAYER-authored
- * flags; a table description is not one.
+ * literal text, tags and all. Reported by the user on the day it shipped. A row
+ * read from its NAME is the other way round: plain text, escaped. `rowHtml`
+ * tells the two apart, for this card, each viewer's rebuild and the reveal.
  *
  * `secrets: false` deliberately, where core passes `this.isOwner`: this card
  * can be posted publicly from the visibility dropdown, and a secret block in a
@@ -499,17 +526,16 @@ const postSetDraw = async (labelKey, names, messageMode) => {
     const drawn = await table.draw({ displayChat: false });
     const result = drawn?.results?.[0];
     if (!result) continue;
-    // Core's own treatment of its own field: `TableResult#getHTML` enriches
-    // `description` exactly this way (table-result.mjs). A text row keeps its
-    // prose in `description`; anything else is identified by `name`, which is
-    // `resultText`'s rule and the reason `TableResult#text` is not read.
-    // THROUGH THE OVERLAY, like every other surface that shows a drawn row.
-    // Core's card is swept by `localizeTableResults`, which selects
-    // `.table-results li` — core's markup, which this card does not have. So a
-    // combined draw read English on a Spanish client while the same table
-    // rolled from the button beside it read Spanish.
-    const source = result.type === "text" ? result.description : result.name;
-    const raw = t("table.result", source);
+    // WHICH field is read is `resultText`'s to say: a text row's `description`,
+    // or its `name` when the Warden typed the row there and left the
+    // description empty, and the `name` of any other row.
+    // (`TableResult#text` is deprecated, so it isn't read.)
+    // `rowHtml` sends it through the overlay. Core's card is swept by
+    // `localizeTableResults`, which selects `.table-results li` — core's
+    // markup, which this card does not have. So a combined draw read English
+    // on a Spanish client while the same table rolled from the button beside
+    // it read Spanish.
+    const record = rowRecord(result);
     rows.push({
       label: t("table.name", table.name),
       // The ENGLISH source travels in the flag, never the rendered HTML
@@ -517,10 +543,10 @@ const postSetDraw = async (labelKey, names, messageMode) => {
       // English, so a viewer can only translate what it is given in English;
       // and a flag is client-authored and never server-sanitized, so storing
       // enriched markup for a later `innerHTML` would be review #24's class
-      // exactly. Each viewer cleans, translates and enriches it themselves.
-      source,
+      // exactly. Each viewer translates, cleans and enriches it themselves.
+      ...record,
       tableName: table.name,
-      html: await foundry.applications.ux.TextEditor.implementation.enrichHTML(raw, {
+      html: await foundry.applications.ux.TextEditor.implementation.enrichHTML(rowHtml(record), {
         relativeTo: result,
         secrets: false,
       }),
@@ -554,7 +580,7 @@ const postSetDraw = async (labelKey, names, messageMode) => {
       [FLAG_SCOPE]: {
         [SET_CARD_FLAG]: {
           labelKey,
-          rows: rows.map((r) => ({ tableName: r.tableName, source: r.source })),
+          rows: rows.map((r) => ({ tableName: r.tableName, source: r.source, plain: r.plain })),
         },
       },
     },
@@ -613,16 +639,16 @@ export const _labelForTable = labelForTable;
 
 /**
  * A table as it stands NOW, as a shown table's record: its name, formula, and
- * each row's range and English source (review #34 finding 232). The reveal
+ * each row's range and text (`rowRecord`) (review #34 finding 232). The reveal
  * card stores this and is rebuilt from it, so it stays a copy of what was
  * shown — the combined-draw card's mechanism (`postSetDraw`).
  * @param {RollTable} table
- * @returns {{name: string, formula: string, rows: {range: number[], source: string}[]}}
+ * @returns {{name: string, formula: string, rows: {range: number[], source: string, plain: boolean}[]}}
  */
 const shownTableRecord = (table) => ({
   name: table.name,
   formula: table.formula ?? "",
-  rows: table.results.contents.map((r) => ({ range: [r.range?.[0] ?? null, r.range?.[1] ?? null], source: resultText(r) })),
+  rows: table.results.contents.map((r) => ({ range: [r.range?.[0] ?? null, r.range?.[1] ?? null], ...rowRecord(r) })),
 });
 
 /**
@@ -633,12 +659,9 @@ const shownTableRecord = (table) => ({
  * socket, which is the security design (see `showTableToPlayers`); the card
  * renders the record stored on it.
  *
- * The row text is enriched, not escaped, for the reason `postSetDraw` now
- * carries at length: `TableResult#description` is a core `HTMLField` and the
- * server sanitizes it on write. A record read back off a card is a FLAG,
- * which the server never sanitizes, so every row is cleaned first — the
- * combined-draw card's rule. `secrets: false` because this is being shown to
- * players on purpose and a secret block must not ride along.
+ * The row text is `rowHtml`'s, the combined-draw card's rule: a description is
+ * cleaned and enriched, a name is escaped. `secrets: false` because this is
+ * being shown to players on purpose and a secret block must not ride along.
  *
  * @param {ReturnType<typeof shownTableRecord>} shown
  * @param {TableResult[]} [results]  the live rows, for `relativeTo`, when there are any
@@ -653,12 +676,11 @@ const renderTableRows = async (shown, results = []) => {
     // "3" for a single number, "3-5" for a span. A Warden showing a table is
     // showing the odds — that was the ruling — so the range is never dropped.
     const range = lo === hi ? String(lo ?? "") : `${lo ?? ""}-${hi ?? ""}`;
-    // THROUGH THE OVERLAY — see the same line in `postSetDraw`. This popup is
-    // rendered per client, so it is the one surface here that CAN read in the
-    // viewer's own language, and it was the one throwing English at them.
-    const raw = cleanDescription(t("table.result", r.source));
+    // THROUGH THE OVERLAY (`rowHtml`). This popup is rendered per client, so
+    // it is the one surface here that CAN read in the viewer's own language,
+    // and it was the one throwing English at them.
     rows.push(`<div class="cairn-show-row"><span class="cairn-show-range">${esc(range)}</span>`
-      + `<span class="cairn-show-text">${await enrich(raw, { relativeTo: results[i], secrets: false })}</span></div>`);
+      + `<span class="cairn-show-text">${await enrich(rowHtml(r), { relativeTo: results[i], secrets: false })}</span></div>`);
   }
   return `<div class="cairn-shown-table">
   <div class="cairn-show-title">${esc(labelForTable(shown.name))}</div>
@@ -783,12 +805,12 @@ export const localizeDashboardCard = (message, html) => {
       const enrich = foundry.applications.ux.TextEditor.implementation.enrichHTML;
       const rows = [];
       for (const r of set.rows) {
-        // cleanDescription BEFORE enriching: the flag is client-authored and
-        // the server never sanitizes one, so this is the coercion review #24
-        // made a standing rule. `relativeTo` is deliberately absent — the
-        // TableResult the row came from is not resolved here, and an @UUID in
-        // the text still enriches without it.
-        const text = await enrich(cleanDescription(t("table.result", r.source)), { secrets: false });
+        // `rowHtml` BEFORE enriching: the flag is client-authored and the
+        // server never sanitizes one, so its cleaning (or escaping) is the
+        // coercion review #24 made a standing rule. `relativeTo` is
+        // deliberately absent — the TableResult the row came from is not
+        // resolved here, and an @UUID in the text still enriches without it.
+        const text = await enrich(rowHtml(r), { secrets: false });
         rows.push({ label: t("table.name", r.tableName), html: text });
       }
       // The posted card's own inside (`setCardInner`), in this viewer's words.
@@ -1691,13 +1713,17 @@ class WardenDashboard extends foundry.applications.api.HandlebarsApplicationMixi
    * until the day turns over. The four Vald season buttons on the Travel tab
    * still obey the dropdown and store nothing: only Today's Weather is today's
    * weather.
+   *
+   * The row is stored as `resultPlainText` reads it, and nothing is stripped
+   * after that. Its markup is gone by then, so brackets still in the text are
+   * ones the Warden typed ("fog <thick>"), and every place that shows the
+   * weather escapes it.
    * @this {WardenDashboard}
    */
   static async _onRollWeather(event, target) {
     await this._whileDisabled(target, async () => {
       const drawn = await postTableDraw(target.dataset.table, "public");
-      const text = drawn?.results?.map((r) => resultPlainText(r))
-        .map((v) => v.replace(/<[^>]*>/g, "").trim()).filter(Boolean).join(", ");
+      const text = drawn?.results?.map((r) => resultPlainText(r)).filter(Boolean).join(", ");
       if (text) await setTodayWeather(text);
     });
   }
