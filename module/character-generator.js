@@ -1089,12 +1089,18 @@ export const grantContainers = async (actor, specs) => {
     };
   });
   const payloads = entries.map(({ spec, doc, art, cls, role }) => {
+    // The pack Actor's own token where it has one (review #38): the Burial
+    // Wagon is a coffin in its portrait and a wagon on the map. Foundry's
+    // default token is nobody's choice, and a spec that brings its own picture
+    // (a Kettlewright pet's) wears that for both.
+    const packToken = doc?.prototypeToken?.texture?.src;
+    const token = !spec.img && packToken && packToken !== CONST.DEFAULT_TOKEN ? packToken : art;
     return {
       // The caller's own id (mintPets), kept by `keepId` below.
       ...(spec._id ? { _id: spec._id } : {}),
       type: "npc",
       name: spec.name,
-      ...(art ? { img: art, prototypeToken: { texture: { src: art } } } : {}),
+      ...(art ? { img: art, prototypeToken: { texture: { src: token } } } : {}),
       system: {
         connectedTo: actor.uuid,
         slots: spec.slots ?? doc?.system.slots ?? 0,

@@ -36,7 +36,7 @@
 
 import { isShield, handsFullHack, concealmentWhisper } from "./utils.js";
 import { lightSource, lightSourceKey } from "./light-sources.js";
-import { t, speakerDisplayName, MONSTER_ITEM_NAMESPACES, ITEM_NAMESPACES } from "./i18n-content.js";
+import { t, speakerDisplayName, itemNamespaces, MONSTER_ITEM_NAMESPACES, ITEM_NAMESPACES } from "./i18n-content.js";
 
 /* -------------------------------------------------------------------------- */
 /*  The light vocabulary                                                      */
@@ -345,15 +345,16 @@ const needsFuel = (item) => lightSourceKey(item?.name) === "Lantern";
  * finished sentence: core escapes each value and leaves a known key alone,
  * where a sentence handed over already formatted is cleaned WHOLE as HTML and
  * a name with an angle bracket in it cuts the toast short (review #36). The
- * `preUpdateItem` hook (`registerHeldLightSync`) enforces it for every route;
- * a caller that sends the light in ONE write with something else asks first
+ * light is named as its inventory row names it, through the content overlay
+ * (`itemNamespaces`, review #38). The `preUpdateItem` hook
+ * (`registerHeldLightSync`) enforces it for every route; a caller that sends the light in ONE write with something else asks first
  * (the row's hand, `#onItemToggleEquipped`: review #36).
  * @param {Item} item
  * @returns {{key: String, format: Object}|null}
  */
 export const lightingRefusal = (item) => {
   const npc = item.parent?.type !== "character";
-  const name = item.name;
+  const name = t(itemNamespaces(item.parent).nameNs, item.name);
   if (!hasUseLeft(item)) return { key: npc ? "CAIRN.LightUsedUpNpc" : "CAIRN.LightUsedUp", format: { name } };
   if (needsFuel(item) && !lanternFuel(item.parent)) {
     return { key: npc ? "CAIRN.LanternNoFuelNpc" : "CAIRN.LanternNoFuel", format: { name } };
@@ -510,7 +511,8 @@ const shinesInTorch = (item) => !!lightSource(item?.name);
 /**
  * Keep Torch in step with whatever a light's HELD state does (review #35):
  * the switch, a row's hand, Broken (which unequips), a delete, a gift or a
- * drop to the pile (both delete the giver's copy). Only on the client that
+ * drop to the pile (both delete the giver's copy), and a Role that makes the
+ * holder a container or a transport (review #38). Only on the client that
  * made the change (`userId`), so the call is made once. The held state is
  * read before the write (`preUpdateItem`) and after it. Calls for one actor
  * run one after another: a single write can move two lights (a row's hand
@@ -523,6 +525,15 @@ export const registerHeldLightSync = () => {
     const next = (queues.get(key) ?? Promise.resolve()).then(() => holdLight(actor, item, held));
     queues.set(key, next);
     next.finally(() => { if (queues.get(key) === next) queues.delete(key); });
+  };
+  // Spend and tell the table BEFORE Torch is asked, in the same queue, so a
+  // light's calls stay in order.
+  const turned = (item, held, options) => {
+    const key = item.parent.uuid;
+    const told = (queues.get(key) ?? Promise.resolve()).then(() => (held ? lightIt(item, options) : putItOut(item, options)))
+      .catch((e) => console.error("air-bladder | light card:", e));
+    queues.set(key, told);
+    queue(item.parent, item, held);
   };
   Hooks.on("preUpdateItem", (item, changes, options) => {
     if (isHoldableLight(item) && item.parent) {
@@ -552,13 +563,29 @@ export const registerHeldLightSync = () => {
     const was = options.abHeldLight?.[item.id];
     const now = isHeldLight(item);
     if (was === undefined || was === now) return;
-    // Spend and tell the table BEFORE Torch is asked, in the same queue, so a
-    // light's calls stay in order.
-    const key = item.parent.uuid;
-    const told = (queues.get(key) ?? Promise.resolve()).then(() => (now ? lightIt(item, options) : putItOut(item, options)))
-      .catch((e) => console.error("air-bladder | light card:", e));
-    queues.set(key, told);
-    queue(item.parent, item, now);
+    turned(item, now, options);
+  });
+  // A Role that makes the holder a container or a transport (review #38).
+  // Nothing in a thing is equipped (`neverEquipped`, item.js), so its light
+  // stops being held with no write to the item, and the hooks above never
+  // heard: the light went on shining. It goes out as any other does, and its
+  // stored flag goes with it, or it'd be in hand again, unlit and unpaid for,
+  // the moment the Role went back. Other gear keeps its flag.
+  //
+  // Keyed by uuid: the tokens of one unlinked actor share its id, and core
+  // hands a token actor's update the same options (ActorDelta#_onUpdate).
+  Hooks.on("preUpdateActor", (actor, changes, options) => {
+    if (foundry.utils.getProperty(changes, "system.role") === undefined) return;
+    const lit = actor.items.filter(isHeldLight).map((i) => i.id);
+    if (lit.length) (options.abLitBefore ??= {})[actor.uuid] = lit;
+  });
+  Hooks.on("updateActor", (actor, _changes, options, userId) => {
+    if (userId !== game.user.id) return;
+    const out = (options.abLitBefore?.[actor.uuid] ?? []).map((id) => actor.items.get(id)).filter((i) => i && !isHeldLight(i));
+    if (!out.length) return;
+    for (const item of out) turned(item, false, options);
+    actor.updateEmbeddedDocuments("Item", out.map((i) => ({ _id: i.id, "system.equipped": false })), { abNoStatusCard: true })
+      .catch((e) => console.error("air-bladder | a thing's light:", e));
   });
   Hooks.on("deleteItem", (item, _options, userId) => {
     if (userId !== game.user.id || !item.parent || !isHeldLight(item)) return;

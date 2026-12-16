@@ -44,7 +44,7 @@
  * wiring is `_onRollDamage`.
  */
 
-import { findTableByName, resultText, resultPlainText } from "./compendium.js";
+import { findTableByName, resultText, resultPlainText, readsAsName } from "./compendium.js";
 import { cleanDescription, wireDiceBuilder, damageTargetGroups, appendDamageTargetRows } from "./utils.js";
 import { t } from "./i18n-content.js";
 import { buildForm as buildDamageForm, rollWardenDamage } from "./warden-damage.js";
@@ -439,15 +439,14 @@ const postTableDraw = async (name, messageMode) => {
 /**
  * A row as a card's flag stores it: its English text, and whether that text is
  * a NAME. A Warden may type a row into Name and leave the description empty
- * (`resultText`), and a document row only has its name. `description` is a core
- * `HTMLField` and holds markup; `name` is a plain string
- * (common/documents/table-result.mjs), so whoever shows it has to know which.
+ * (`resultText`), and a document row only has its name. Whoever shows it has
+ * to know which (`readsAsName`, compendium.js).
  * @param {TableResult} result
  * @returns {{source: string, plain: boolean}}
  */
 const rowRecord = (result) => ({
   source: resultText(result),
-  plain: result.type !== "text" || !result.description,
+  plain: readsAsName(result),
 });
 
 /**

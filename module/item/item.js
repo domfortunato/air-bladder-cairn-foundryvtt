@@ -742,8 +742,10 @@ export class CairnItem extends Item {
     // CT 123). An npc whose Role is changed to a container is the other way a
     // stored flag gets past them: its gear reads unequipped while it's one,
     // and as it was if the Role is changed back and nothing wrote to the item
-    // between. Every reader — the row, the roll, calcArmor, the Equip
-    // badges, the Attack list — reads this. Only types that carry `broken`.
+    // between. A light is the exception: it went out, flag and all
+    // (`registerHeldLightSync`, in-hand.js; review #38). Every reader — the
+    // row, the roll, calcArmor, the Equip badges, the Attack list — reads this.
+    // Only types that carry `broken`.
     if (this.system.broken !== undefined) {
       this.system.equipped = !!this._source.system?.equipped && !neverEquipped(this);
     }

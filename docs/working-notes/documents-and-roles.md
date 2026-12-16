@@ -104,11 +104,13 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   Torch equipped and lit: "No. Don't be ridiculous."); before that only the hand went, and
   the plain item sheet's Equipped box lit a Torch in a crate. Gear on an npc whose Role
   becomes a container reads unequipped while it's one, and as it was if the Role goes back
-  and nothing wrote to the item between. DON'T gate the plain item sheet's box on
+  and nothing wrote to the item between. A LIGHT goes out instead, with its card and the
+  Torch call, and stays out (review #38: it had gone on shining, since no write to the item
+  told `registerHeldLightSync`). DON'T gate the plain item sheet's box on
   `isEquipable`: an `item` with Armor (a homebrew amulet) is worn through that box and has
-  no hand. One light and one book in hand at a time, by every route (`registerBothHands`);
+  no hand. It's greyed on a thing and while the item is Broken (review #38). One light and one book in hand at a time, by every route (`registerBothHands`);
   the badges and the lighting rules are in `sheets-creation-offers.md`. Gates `dev:broken`
-  leg 23 (things), `dev:light-uses` legs 12-14.
+  legs 23 (things) and 25 (the box), `dev:light-uses` legs 12-15.
 - **The Token HUD's HP bar** writes through `CairnActor#modifyTokenAttribute`, which
   drops the entry while the rules hold HP at 0 (`hpZeroedByRule`, review #36); see
   `damage-attacks-dice.md`.

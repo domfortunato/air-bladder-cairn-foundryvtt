@@ -260,12 +260,24 @@ export class CairnItemSheet extends HandlebarsApplicationMixin(ItemSheetV2) {
    *
    * AppV1's hook was `_getSubmitData`; ApplicationV2's is `_processFormData`,
    * which returns the already-expanded object.
+   *
+   * ONE IS THE LOWEST QUANTITY (user, 2026-12-16; review #38). A 0, a negative
+   * number or an emptied box is 1: a stored 0 cost no slots while the item
+   * went on giving its Armor, and a negative number handed slots back. To have
+   * none of a thing, delete it. The box is written too, because a 1 over a
+   * stored 1 changes nothing, so nothing would draw the sheet again and the
+   * box would go on showing what was typed.
    * @override
    */
   _processFormData(event, form, formData) {
     const data = super._processFormData(event, form, formData);
     if (data.name !== undefined && data.name === t(this.#nameNs, this.item.name)) {
       data.name = this.item.name;
+    }
+    if (data.system?.quantity !== undefined && !(Number(data.system.quantity) >= 1)) {
+      data.system.quantity = 1;
+      const box = form.elements["system.quantity"];
+      if (box) box.value = "1";
     }
     return data;
   }

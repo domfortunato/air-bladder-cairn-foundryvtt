@@ -167,7 +167,10 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   eleven in the same grid (2026-12-16). Gate `dev:shield`.
 - **Every item type that counts a quantity has a Quantity box on its sheet**
   (user ruling 2026-12-16). Two of a thing stack on one row (`findMatchingStack`),
-  and the weapon, armor and transport sheets had no way back to one. Gate
+  and the weapon, armor and transport sheets had no way back to one. ONE is the lowest
+  the box takes (user, 2026-12-16, review #38): a 0, a negative or an empty box is 1, and
+  to have none you delete the item. Held in the item sheet's `_processFormData`;
+  `itemSlotCost` still prices a stored 0 at nothing, and never below it. Gate
   `dev:sheet-basics`, which takes its list of types from the data models.
 - **Shields are Bulky** (hack option `bulky-shields`, 2026-11-20, user ask): any armor
   ticked Shield costs two slots. Bulky is read through ONE `isBulky(system)`
@@ -379,7 +382,8 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   scroll or Grimoire casts only while EQUIPPED, and never with a shield or
   light equipped: `castRefusal` (in-hand.js), asked by all three casts in
   grimoire.js after their own refusals and again once the dice window is
-  answered (`stillInHand`), and by the sheet, which greys the row's Cast
+  answered (`stillInHand`; the Magic Dice are read again there too, `diceNow`, review
+  #38: a slot filled meanwhile takes its die), and by the sheet, which greys the row's Cast
   (`castBlocked`, `.cast-blocked`, "Equip it first to cast.") but keeps its
   press so a click gives the refusal in full. `registerBothHands` (in-hand.js, on
   `init` in cairn.js) puts away the shield and light when a book becomes equipped, and
@@ -392,7 +396,7 @@ Moved word for word from CLAUDE.md (2026-11-01); CLAUDE.md points here.
   hand; a book and a shield written together used to put each other away. The order is
   `options.abWasEquipped`'s keys, never the order the `updateItem` calls come in: the
   server answers in whatever order it finishes. Casting is character-only, so the
-  refusals have no NPC wording. Gates `dev:glog-books` legs 9 and 10, `dev:light-uses`
+  refusals have no NPC wording. Gates `dev:glog-books` legs 9 to 11, `dev:light-uses`
   legs 12 and 14, `dev:shield` leg 6 (Torch).
 - **Lighting spends a use** (2026-11-21, user ask). On the item hooks
   (`registerHeldLightSync`, in-hand.js), so every route agrees: `preUpdateItem`

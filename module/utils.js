@@ -2366,13 +2366,15 @@ export const isBulky = (sys) => !!sys?.bulky || (!!sys?.shield && bulkyShields()
  * it would offer a trade whose stated price is wrong.
  *
  * `quantity` is `!= undefined` rather than `?? 1`, faithfully to the reduce this
- * came out of: a stored 0 means zero slots, not one.
+ * came out of: a stored 0 means zero slots, not one. Never less than that: a
+ * negative number gave slots back (review #38). The item sheets won't store
+ * either now, but an import or a macro can.
  * @param {Item} item
  * @return {Number}
  */
 export const itemSlotCost = (item) => {
   const sys = item?.system ?? {};
-  const qty = sys.quantity;
+  const qty = sys.quantity != undefined ? Math.max(0, sys.quantity) : undefined;
   if (isBulky(sys)) return qty != undefined ? 2 * qty : 2;
   if (sys.weightless ?? false) return 0;
   return qty != undefined ? qty : 1;

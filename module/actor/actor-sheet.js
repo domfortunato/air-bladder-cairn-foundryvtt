@@ -2763,8 +2763,17 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     }
     const item = this.actor.items.get(row.dataset.itemId);
     if (!item) return null;
-    const crit = holdsProse(item.system.criticalDamage)
-      ? `<div><i class="fa-regular fa-skull"></i> <i>${cleanDescription(item.system.criticalDamage)}</i></div>`
+    // Secret blocks off for a viewer who does not own the item (review #34
+    // finding 126): an OBSERVER of a teammate's sheet, a loot container or
+    // the Dropped Item Pile expands rows too, and cleanDescription keeps
+    // `section.secret`. Core's rule: secrets for the owner only. All three
+    // fields go through it (review #38: the two under the description were
+    // only cleaned), and before `holdsProse`, so a field that's nothing but a
+    // Secret block leaves no bare icon behind.
+    const shown = (html) => concealSecrets(html, item.isOwner);
+    const critText = shown(item.system.criticalDamage);
+    const crit = holdsProse(critText)
+      ? `<div><i class="fa-regular fa-skull"></i> <i>${cleanDescription(critText)}</i></div>`
       : "";
     // A relic's Recharge condition, the crit line's treatment — icon plus
     // italics (Malecho's ask, issue #22). Keyed on the TEXT, not the relic
@@ -2774,7 +2783,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // description — `item.recharge` is extracted since 2026-08-21. Flat ns on
     // every carrier: no monster-embedded item ships recharge text, so a
     // monster-side namespace would be rows nothing fills.
-    const rechargeText = t("item.recharge", item.system.recharge ?? "");
+    const rechargeText = shown(t("item.recharge", item.system.recharge ?? ""));
     const recharge = holdsProse(rechargeText)
       ? `<div><i class="fa-regular fa-arrows-rotate"></i> <i>${cleanDescription(rechargeText)}</i></div>`
       : "";
@@ -2786,11 +2795,7 @@ export class CairnActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     // criticalDamage is not translated because it is not EXTRACTED: no shipped
     // item carries any, so there is nothing for a translator to have filled.
     const desc = t(this._itemNamespaces().descNs, item.system.description);
-    // Secret blocks off for a viewer who does not own the item (review #34
-    // finding 126): an OBSERVER of a teammate's sheet, a loot container or
-    // the Dropped Item Pile expands rows too, and cleanDescription keeps
-    // `section.secret`. Core's rule: secrets for the owner only.
-    div.innerHTML = `${cleanDescription(concealSecrets(desc, item.isOwner))}${crit}${recharge}`;
+    div.innerHTML = `${cleanDescription(shown(desc))}${crit}${recharge}`;
     return div;
   }
 

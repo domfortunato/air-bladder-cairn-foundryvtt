@@ -18,15 +18,17 @@
             {{/unless}}
         </div>
         <!-- Equipped -->
-        {{!-- Greyed only in a container or transport, where nothing is equipped
-              (user ruling 2026-12-15). Not on `system.isEquipable`, as the other
-              sheets' boxes are: a homebrew amulet with Armor has no hand on its
-              inventory row, and this box is how a person wears it. --}}
+        {{!-- Greyed where nothing can be equipped: in a container or transport
+              (user ruling 2026-12-15), and while the item is Broken (review #38:
+              a tick was dropped, and the box went on looking ticked). Not on
+              `system.isEquipable`, as the other sheets' boxes are: a homebrew
+              amulet with Armor has no hand on its inventory row, and this box is
+              how a person wears it. --}}
         <div class="resource-counter long-counter">
             <label class="large-resource-label" for="{{@root.idp}}-system.equipped">{{ localize 'CAIRN.Equipped' }}</label>
             <div class="resource-input-wrapper">
                 <input type="checkbox" {{checked system.equipped}} name="system.equipped" id="{{@root.idp}}-system.equipped"
-                    value="{{system.equipped}}" data-dtype="Boolean" {{ disabled item.actor.isThing }} />
+                    value="{{system.equipped}}" data-dtype="Boolean" {{ disabled (or item.actor.isThing system.broken) }} />
             </div>
         </div>
 

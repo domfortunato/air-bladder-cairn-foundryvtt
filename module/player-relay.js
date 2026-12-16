@@ -146,7 +146,9 @@ async function handleGrantActors(msg, senderId) {
     type: "npc",                                   // forced, never taken from the wire
     name: String(p?.name ?? "").slice(0, 120),
     img: imageOf(p?.img),
-    prototypeToken: { texture: { src: imageOf(p?.img) } },
+    // The token's own picture, as the grant sends it (review #38), or the
+    // portrait when it sends none it can use.
+    prototypeToken: { texture: { src: imageOf(p?.prototypeToken?.texture?.src) || imageOf(p?.img) } },
     system: {
       connectedTo: owner.uuid,                     // forced to the verified owner
       slots: Number(p?.system?.slots) || 0,

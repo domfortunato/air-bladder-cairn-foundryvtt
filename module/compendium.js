@@ -206,6 +206,18 @@ export const resultText = (result) =>
   (result?.type === "text" ? (result.description || result.name) : result?.name) ?? "";
 
 /**
+ * Is what `resultText` answers a row's NAME, rather than its description?
+ * `description` is a core `HTMLField` and holds markup; `name` is a plain
+ * string (common/documents/table-result.mjs), so whoever puts a row on screen
+ * as HTML escapes a name first, or "fog <thick>" loses its bracketed word. The
+ * Dashboard's combined draw asks it (`rowRecord`), and since review #38 the
+ * GLoG Mishap whisper.
+ * @param {TableResult} result
+ * @returns {Boolean}
+ */
+export const readsAsName = (result) => result?.type !== "text" || !result.description;
+
+/**
  * A row as PLAIN TEXT, for a reader that composes it into a name, a list
  * entry or a number rather than chat (review #34 finding 92): the faction
  * generator, the monster generator and the NPC Faction die.

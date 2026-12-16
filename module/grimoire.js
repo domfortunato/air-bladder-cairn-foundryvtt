@@ -6,11 +6,12 @@
  * Magic Dice are the caster's FREE INVENTORY SLOTS, read at the moment of
  * asking and never stored: fill a slot and the next cast's pool shrinks by
  * itself — the hack's feedback loop falls out of the slot math with no
- * bookkeeping to drift. The dice cap at 4 (the hack's limit), the Roll is a
- * real Foundry Roll (DSN animates it) SPOKEN BY THE CHARACTER, and nothing
- * mechanical is automated past the report: the whisper offers ONE button —
- * Add N Fatigue, never refused (`ignoreCapacity`) — and on doubles it carries
- * the drawn Mishap. The Mishaps table resolves WORLD-FIRST, the Faction-die
+ * bookkeeping to drift. They're read again when the dice window is answered
+ * (`diceNow`), because a slot can be filled while it stands. The dice cap at
+ * 4 (the hack's limit), the Roll is a real Foundry Roll (DSN animates it)
+ * SPOKEN BY THE CHARACTER, and nothing mechanical is automated past the
+ * report: the whisper offers ONE button — Add N Fatigue, never refused
+ * (`ignoreCapacity`) — and on doubles it carries the drawn Mishap. The Mishaps table resolves WORLD-FIRST, the Faction-die
  * precedent, so a Warden customizes it by importing a world copy.
  *
  * Three ways in, one back half (`reportCast`): a Grimoire's page (Grimoires
@@ -20,7 +21,7 @@
  * here too (`transmuteToPage`), beside the casts, and shares the spent
  * scroll's one-copy split (`splitOneOff`).
  */
-import { findTableByName, resultText } from "./compendium.js";
+import { findTableByName, resultText, readsAsName } from "./compendium.js";
 import { t, speakerDisplayName } from "./i18n-content.js";
 import { cleanDescription, concealSecrets, formatCount } from "./utils.js";
 import { SETTINGS_NS } from "./settings.js";
@@ -274,6 +275,18 @@ const diceFor = (actor) => {
 };
 
 /**
+ * The Magic Dice an answered cast rolls (review #38): what was picked, or what
+ * the caster's slots still allow if that's fewer. The dice window isn't modal,
+ * so the pack may have filled up while it stood. 0 when no slot is left, once
+ * `diceFor` has said so; every cast asks `< 1` and stops, as it does before
+ * the window.
+ * @param {CairnActor} actor
+ * @param {{dice: Number}} picked  the window's answer
+ * @returns {Number}
+ */
+const diceNow = (actor, picked) => Math.min(picked.dice, diceFor(actor));
+
+/**
  * Where the public cast card keeps its ENGLISH source. Read by
  * `localizeGlogCastCard` on every render; see the card's own comment for why
  * the stored HTML is not the authority.
@@ -424,7 +437,8 @@ const reportCast = async (actor, spell, dice) => {
       // marks a world table's rows, and a mishap belongs in this whisper.
       const results = table.getResultsForRoll(sum);
       for (const r of results) {
-        lines.push(`<div class="grimoire-mishap-text">${t("table.result", resultText(r))}</div>`);
+        const text = t("table.result", resultText(r));
+        lines.push(`<div class="grimoire-mishap-text">${readsAsName(r) ? esc(text) : text}</div>`);
       }
     } else {
       lines.push(`<p>${game.i18n.format("CAIRN.GrimoireMishapNoTable",
@@ -525,11 +539,15 @@ export const castFromGrimoire = async (actor, { windowId } = {}) => {
     maxDice, windowId, pages,
   });
   if (!picked) return null;
+  // Gone, or marked Broken, since the window listed it (review #38): the list
+  // above leaves a broken page out without a word, and so does this.
   const page = actor.items.get(picked.pageId);
-  if (!page) return null;
+  if (!page || page.system.broken) return null;
   if (!stillInHand(actor, book)) return null;
+  const dice = diceNow(actor, picked);
+  if (dice < 1) return null;
 
-  return reportCast(actor, page, picked.dice);
+  return reportCast(actor, page, dice);
 };
 
 /**
@@ -580,10 +598,12 @@ export const castScroll = async (actor, scroll, { windowId } = {}) => {
     return null;
   }
   if (!stillInHand(actor, scroll)) return null;
+  const dice = diceNow(actor, picked);
+  if (dice < 1) return null;
   if (scrollCastInFlight.has(scroll.uuid)) return null;
   scrollCastInFlight.add(scroll.uuid);
   try {
-    return await spendScrollCast(actor, scroll, picked.dice);
+    return await spendScrollCast(actor, scroll, dice);
   } finally {
     scrollCastInFlight.delete(scroll.uuid);
   }
@@ -690,7 +710,9 @@ export const castSpellbook = async (actor, book, { windowId } = {}) => {
   });
   if (!picked) return null;
   if (!stillInHand(actor, book)) return null;
-  return reportCast(actor, book, picked.dice);
+  const dice = diceNow(actor, picked);
+  if (dice < 1) return null;
+  return reportCast(actor, book, dice);
 };
 
 /** Scrolls whose cast is between its answer and its spend on this client,
