@@ -5,7 +5,7 @@
  * `<!-- welcome:start -->`/`<!-- welcome:end -->` and
  * `<!-- licensing:start -->`/`<!-- licensing:end -->` from lang/en.json
  * (CAIRN.Welcome.*) and module/welcome-data.js, so a change to the window is
- * made once. Everything between the blocks (Requirements & Installation, What
+ * made once. Everything between the blocks (Install, Getting started, What
  * you get) is hand-written, and so is README.es.md, which mirrors it by hand.
  *
  * What only the window has stays out: the world's own background line (a
@@ -131,7 +131,7 @@ const next = between(between(readme, "welcome", welcome), "licensing", licensing
 const need = manifest.compatibility?.minimum;
 const requires = `**Requires Foundry VTT v${need} or higher.**`;
 if (!readme.includes(requires)) {
-  console.error(`readme: the Requirements & Installation section must say ${requires} (system.json compatibility.minimum).`);
+  console.error(`readme: the Install section must say ${requires} (system.json compatibility.minimum).`);
   process.exit(1);
 }
 if (check) {

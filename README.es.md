@@ -47,15 +47,25 @@ Este sistema ya incluye las reglas de Cairn 2e: no necesitas comprar ni subir na
 - 📜 **Nada de texto de juego hecho con IA.** Ninguna descripción de trasfondo, tabla, conjuro, objeto o monstruo la ha escrito una IA.
 - 🧠 **El código de Air Bladder se escribe con la ayuda de un asistente de programación con IA.**
 
-## Requisitos e instalación
+## Instalación
 
 **Requiere Foundry VTT v14.368 o superior.**
 
-En Foundry, en **Game Systems → Install System**, pega la URL del manifiesto:
+Air Bladder está [en la web de Foundry](https://foundryvtt.com/packages/air-bladder). En Foundry, abre **Game Systems**, pulsa **Install System**, busca Air Bladder e instálalo. Después crea un mundo y elige Air Bladder como su sistema de juego.
+
+También puedes instalarlo con la URL del manifiesto, al pie de esa misma ventana:
 
 ```
 https://github.com/domfortunato/air-bladder-cairn-foundryvtt/releases/latest/download/system.json
 ```
+
+## Primeros pasos
+
+Cuando cargas el mundo como Guardián, se abre la ventana de bienvenida. Su botón **System Docs** abre una guía de cada función, y **Open the rulebook** abre las reglas básicas de Cairn. Puedes volver a abrirla desde **Welcome & Credits**, en la pestaña de ajustes de la barra lateral.
+
+Para tirar un personaje, pulsa **Crear personaje** arriba en la barra lateral de actores. El botón **Panel del Guardián**, arriba a la izquierda sobre las escenas, abre el grupo, las herramientas de daño y tus tablas. Las opciones están en **Configure Settings**, en el apartado de Air Bladder.
+
+Si algo falla o quieres que se añada algo, [abre una incidencia](https://github.com/domfortunato/air-bladder-cairn-foundryvtt/issues). El [registro de cambios](CHANGELOG.md) dice qué cambió en cada versión.
 
 ## Qué incluye
 

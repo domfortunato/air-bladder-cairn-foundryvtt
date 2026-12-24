@@ -28,15 +28,25 @@ This system already has the Cairn 2e rules and you do not need to buy or upload 
 
 <!-- welcome:end -->
 
-## Requirements & Installation
+## Install
 
 **Requires Foundry VTT v14.368 or higher.**
 
-In Foundry's **Game Systems → Install System**, paste the manifest URL:
+Air Bladder is [listed on Foundry's site](https://foundryvtt.com/packages/air-bladder). In Foundry, open **Game Systems**, click **Install System**, search for Air Bladder and install it. Then create a world and pick Air Bladder as its game system.
+
+You can also install it from the manifest URL, at the bottom of the same window:
 
 ```
 https://github.com/domfortunato/air-bladder-cairn-foundryvtt/releases/latest/download/system.json
 ```
+
+## Getting started
+
+When you load the world as the Warden, the welcome window opens. Its **System Docs** button opens a guide to every feature, and **Open the rulebook** opens Cairn's core rules. You can open the window again from **Welcome & Credits** in the Settings sidebar.
+
+To roll a character, click **Create PC** at the top of the Actors sidebar. The **Warden's Dashboard** button, at the top left above the scenes, opens the party, the damage tools and your tables. Options are in **Configure Settings**, under Air Bladder.
+
+If something breaks, or you want something added, [open an issue](https://github.com/domfortunato/air-bladder-cairn-foundryvtt/issues). The [changelog](CHANGELOG.md) says what changed in each release.
 
 ## What you get
 
